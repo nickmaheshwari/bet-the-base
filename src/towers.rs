@@ -1,0 +1,328 @@
+//! Placeable casino-themed towers (BTD style) with two upgrade paths each.
+use crate::gfx::*;
+use macroquad::prelude::*;
+use std::f32::consts::{PI, TAU};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Fire { Card, Dice, Frost, Farm, Shot, Pulse }
+
+#[derive(Clone, Copy)]
+pub struct Up {
+    pub name: &'static str,
+    pub cost: i32,
+    pub dmg: f32,
+    pub rate: f32, // cooldown multiplier
+    pub range: f32,
+    pub splash: f32,
+    pub slow: f32,
+    pub multi: u32,
+    pub income: i32,
+    pub xp: i32,
+    pub jackpot: f32,
+}
+const NO: Up = Up { name: "", cost: 0, dmg: 0., rate: 1., range: 0., splash: 0., slow: 0., multi: 0, income: 0, xp: 0, jackpot: 0. };
+
+pub struct TowerDef {
+    pub name: &'static str,
+    pub blurb: &'static str,
+    pub cost: i32,
+    pub fire: Fire,
+    pub range: f32,
+    pub cooldown: f32,
+    pub dmg: f32,
+    pub splash: f32,
+    pub slow: f32,
+    pub income: i32,
+    pub unlock: usize, // age index
+    pub path_names: [&'static str; 2],
+    pub paths: [[Up; 3]; 2],
+}
+
+#[rustfmt::skip]
+pub static TOWERS: [TowerDef; 6] = [
+    TowerDef {
+        name: "Card Dealer", blurb: "Fast cards", cost: 140, fire: Fire::Card, range: 125., cooldown: 0.55, dmg: 10., splash: 0., slow: 0., income: 0, unlock: 0,
+        path_names: ["Sharp Cards", "Fast Hands"],
+        paths: [
+            [Up { name: "Razor Edges", cost: 160, dmg: 6., ..NO }, Up { name: "Double Deal", cost: 380, multi: 1, ..NO }, Up { name: "Full House", cost: 1800, dmg: 14., multi: 3, ..NO }],
+            [Up { name: "Quick Shuffle", cost: 150, rate: 0.8, ..NO }, Up { name: "Long Reach", cost: 280, range: 45., ..NO }, Up { name: "Card Storm", cost: 1600, rate: 0.45, ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "Dice Cannon", blurb: "Splash dice", cost: 320, fire: Fire::Dice, range: 115., cooldown: 1.7, dmg: 28., splash: 48., slow: 0., income: 0, unlock: 0,
+        path_names: ["Loaded Dice", "Big Rolls"],
+        paths: [
+            [Up { name: "Weighted", cost: 260, dmg: 16., ..NO }, Up { name: "Heavy Dice", cost: 520, dmg: 25., splash: 10., ..NO }, Up { name: "Snake Eyes", cost: 2400, dmg: 90., ..NO }],
+            [Up { name: "Quick Reload", cost: 240, rate: 0.8, ..NO }, Up { name: "Big Dice", cost: 420, splash: 22., ..NO }, Up { name: "Double Six", cost: 2100, multi: 1, rate: 0.85, ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "Slot Machine", blurb: "Gold each wave", cost: 520, fire: Fire::Farm, range: 0., cooldown: 0., dmg: 0., splash: 0., slow: 0., income: 70, unlock: 0,
+        path_names: ["Bigger Payouts", "Comp Points"],
+        paths: [
+            [Up { name: "Lucky Reels", cost: 480, income: 40, ..NO }, Up { name: "Hot Machine", cost: 1200, income: 90, ..NO }, Up { name: "Jackpot King", cost: 3800, income: 160, jackpot: 2., ..NO }],
+            [Up { name: "Comp Points", cost: 300, xp: 60, ..NO }, Up { name: "Players Club", cost: 850, xp: 150, ..NO }, Up { name: "VIP Suite", cost: 2600, xp: 350, jackpot: 1., ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "Cold Deck", blurb: "Slows goblins", cost: 260, fire: Fire::Frost, range: 95., cooldown: 1.1, dmg: 4., splash: 0., slow: 0.35, income: 0, unlock: 1,
+        path_names: ["Deep Freeze", "Wide Chill"],
+        paths: [
+            [Up { name: "Frostbite", cost: 220, dmg: 8., ..NO }, Up { name: "Deep Freeze", cost: 450, slow: 0.15, ..NO }, Up { name: "Absolute Zero", cost: 1900, slow: 0.15, dmg: 30., ..NO }],
+            [Up { name: "Chill Zone", cost: 200, range: 25., ..NO }, Up { name: "Fast Freeze", cost: 380, rate: 0.75, ..NO }, Up { name: "Blizzard", cost: 1700, range: 45., rate: 0.75, ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "High Roller", blurb: "Long range", cost: 480, fire: Fire::Shot, range: 330., cooldown: 2.1, dmg: 75., splash: 0., slow: 0., income: 0, unlock: 1,
+        path_names: ["Big Bets", "Quick Draw"],
+        paths: [
+            [Up { name: "Raise", cost: 450, dmg: 55., ..NO }, Up { name: "Re-raise", cost: 1100, dmg: 130., ..NO }, Up { name: "All In", cost: 4600, dmg: 420., ..NO }],
+            [Up { name: "Steady Aim", cost: 380, rate: 0.75, ..NO }, Up { name: "Scope", cost: 480, range: 220., ..NO }, Up { name: "Rapid Fire", cost: 3900, rate: 0.4, ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "Roulette", blurb: "Area damage", cost: 700, fire: Fire::Pulse, range: 92., cooldown: 1.5, dmg: 32., splash: 0., slow: 0., income: 0, unlock: 2,
+        path_names: ["Red Hot", "Spin Cycle"],
+        paths: [
+            [Up { name: "Red Hot", cost: 650, dmg: 22., ..NO }, Up { name: "Double Zero", cost: 1500, dmg: 45., ..NO }, Up { name: "Wheel of Fate", cost: 5200, dmg: 140., ..NO }],
+            [Up { name: "Wide Wheel", cost: 520, range: 26., ..NO }, Up { name: "Spin Faster", cost: 1300, rate: 0.7, ..NO }, Up { name: "Perpetual Spin", cost: 4400, rate: 0.5, ..NO }],
+        ],
+    },
+];
+
+pub const MODES: [&str; 3] = ["First", "Last", "Strong"];
+
+pub struct Stats { pub range: f32, pub cooldown: f32, pub dmg: f32, pub splash: f32, pub slow: f32, pub multi: u32, pub income: i32, pub xp: i32, pub jackpot: f32 }
+
+pub struct Tower { pub pos: Vec2, pub def: usize, pub tiers: [usize; 2], pub cd: f32, pub anim: f32, pub aim: f32, pub spent: i32, pub mode: usize, pub spin: f32 }
+
+impl Tower {
+    pub fn new(pos: Vec2, def: usize, spent: i32) -> Self {
+        Tower { pos, def, tiers: [0, 0], cd: 0., anim: 0., aim: 0., spent, mode: 0, spin: 0. }
+    }
+
+    pub fn def(&self) -> &'static TowerDef {
+        &TOWERS[self.def]
+    }
+
+    pub fn stats(&self, dmg_mul: f32) -> Stats {
+        let d = self.def();
+        let mut s = Stats { range: d.range, cooldown: d.cooldown, dmg: d.dmg, splash: d.splash, slow: d.slow, multi: 1, income: d.income, xp: 0, jackpot: 0. };
+        for p in 0..2 {
+            for u in &d.paths[p][..self.tiers[p]] {
+                s.dmg += u.dmg;
+                s.cooldown *= u.rate;
+                s.range += u.range;
+                s.splash += u.splash;
+                s.slow += u.slow;
+                s.multi += u.multi;
+                s.income += u.income;
+                s.xp += u.xp;
+                s.jackpot += u.jackpot;
+            }
+        }
+        s.dmg *= dmg_mul;
+        s.slow = s.slow.min(0.8);
+        s
+    }
+
+    /// BTD-style crosspathing: one path may reach tier 3, the other stops at tier 2.
+    pub fn can_upgrade(&self, p: usize) -> bool {
+        let (t, o) = (self.tiers[p], self.tiers[1 - p]);
+        t < 3 && !(t == 2 && o == 3)
+    }
+}
+
+/// Slot Machine tower payout roll for a uniform `r` in 0..1. Returns (multiplier, jackpot?).
+/// Mean is about 1.5x before jackpot bonuses.
+pub fn farm_roll(r: f32, jackpot_bonus: f32) -> (f32, bool) {
+    let jp = 0.01 * (1. + jackpot_bonus);
+    if r < jp {
+        return (20., true);
+    }
+    let r = (r - jp) / (1. - jp);
+    let m = if r < 0.30 { 0.5 } else if r < 0.65 { 1. } else if r < 0.85 { 1.5 } else if r < 0.96 { 3. } else { 5. };
+    (m, false)
+}
+
+fn pad_color(tiers: usize) -> Color {
+    match tiers {
+        0..=1 => rgb(168, 162, 152),
+        2..=3 => rgb(196, 202, 212),
+        _ => rgb(236, 196, 92),
+    }
+}
+
+/// Draws a tower centered on its pad at `p`. Also used for shop icons.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, spin: f32, time: f32, s: f32) {
+    let (x, y) = (p.x, p.y);
+    let face = if aim.cos() >= 0. { 1. } else { -1. };
+    shadow(x + 2., y + 6. * s, 20. * s, 7. * s);
+    draw_ellipse(x, y + 3. * s, 19. * s, 10. * s, 0., INK);
+    draw_ellipse(x, y + 1. * s, 16.5 * s, 8. * s, 0., shade(pad_color(tiers[0] + tiers[1]), 0.8));
+    draw_ellipse(x, y - 1. * s, 16.5 * s, 7.5 * s, 0., pad_color(tiers[0] + tiers[1]));
+    let accent = if tiers[0] + tiers[1] >= 4 { rgb(250, 205, 60) } else { CREAM };
+    match TOWERS[def].fire {
+        Fire::Card => {
+            let vest = rgb(185, 45, 60);
+            blob(x - 4. * s, y - 2. * s, 3.5 * s, rgb(50, 45, 55));
+            blob(x + 4. * s, y - 2. * s, 3.5 * s, rgb(50, 45, 55));
+            gloss(x, y - 13. * s, 9.5 * s, vest);
+            draw_triangle(vec2(x - 3. * s, y - 21. * s), vec2(x + 3. * s, y - 21. * s), vec2(x, y - 12. * s), CREAM);
+            draw_triangle(vec2(x - 4. * s, y - 20. * s), vec2(x, y - 18. * s), vec2(x - 4. * s, y - 16. * s), INK);
+            draw_triangle(vec2(x + 4. * s, y - 20. * s), vec2(x, y - 18. * s), vec2(x + 4. * s, y - 16. * s), INK);
+            draw_circle(x, y - 9. * s, 1.2 * s, accent);
+            draw_circle(x, y - 6. * s, 1.2 * s, accent);
+            gloss(x, y - 28. * s, 8. * s, rgb(240, 200, 165));
+            draw_ellipse(x + face * 2. * s, y - 32. * s, 10. * s, 3.5 * s, 0., INK);
+            draw_ellipse(x + face * 2. * s, y - 32.5 * s, 8.5 * s, 2.5 * s, 0., rgb(80, 170, 120));
+            draw_circle(x + face * 2. * s, y - 28. * s, 1.4 * s, INK);
+            draw_circle(x + face * 6. * s, y - 28. * s, 1.4 * s, INK);
+            let reach = if anim > 0. { 14. } else { 9. };
+            let (hx, hy) = (x + face * reach * s, y - 15. * s);
+            for c in 0..=tiers[0].min(3) {
+                let off = c as f32 * 2.5 * s;
+                panel(hx - 3. * s + off * face, hy - 5. * s - off * 0.6, 7. * s, 10. * s, 1.5 * s, CREAM);
+                draw_circle(hx + off * face + 0.5 * s, hy - off * 0.6, 1.6 * s, RED_C);
+            }
+        }
+        Fire::Dice => {
+            let recoil = anim * 10. * s;
+            let (dx, dy) = (aim.cos(), aim.sin() * 0.6);
+            let barrel = if tiers[0] >= 2 { rgb(185, 140, 70) } else { rgb(80, 80, 92) };
+            let n = if tiers[1] >= 3 { 2 } else { 1 };
+            for b in 0..n {
+                let off = if n == 2 { (b as f32 - 0.5) * 7. * s } else { 0. };
+                let (ox, oy) = (-dy * off, dx * off);
+                let base = vec2(x + ox, y - 14. * s + oy);
+                stick(base.x, base.y, base.x + dx * (24. * s - recoil), base.y + dy * (24. * s - recoil) - 3. * s, 7. * s, barrel);
+            }
+            gloss(x, y - 12. * s, 12. * s, rgb(70, 70, 84));
+            panel(x - 6. * s, y - 18. * s, 12. * s, 12. * s, 2.5 * s, CREAM);
+            for (px, py) in [(-3., -3.), (0., 0.), (3., 3.)] {
+                draw_circle(x + px * s, y - 12. * s + py * s, 1.3 * s, RED_C);
+            }
+            if anim > 0.2 {
+                blob(x + dx * 27. * s, y - 17. * s + dy * 27. * s, 5. * s, rgb(250, 220, 120));
+            }
+        }
+        Fire::Farm => {
+            let cab = rgb(200, 45, 60);
+            panel(x - 13. * s, y - 34. * s, 26. * s, 32. * s, 4. * s, cab);
+            panel(x - 14. * s, y - 40. * s, 28. * s, 9. * s, 4. * s, accent);
+            for i in 0..4 {
+                let on = ((time * 6.) as i32 + i) % 2 == 0;
+                draw_circle(x - 9. * s + i as f32 * 6. * s, y - 35.5 * s, 1.5 * s, if on { WHITE } else { rgb(200, 120, 60) });
+            }
+            for i in 0..3 {
+                let rx = x - 10. * s + i as f32 * 7. * s;
+                draw_rectangle(rx, y - 27. * s, 6. * s, 9. * s, CREAM);
+                let sym = if anim > 0. { ((time * 20.) as usize + i) % 4 } else { (def + i * 2) % 4 };
+                draw_circle(rx + 3. * s, y - 22.5 * s, 2. * s, [RED_C, GOLD_C, GREEN_C, rgb(90, 130, 210)][sym]);
+            }
+            draw_rectangle(x - 9. * s, y - 13. * s, 18. * s, 5. * s, shade(cab, 0.7));
+            let lever = if anim > 0. { y - 14. * s } else { y - 32. * s };
+            stick(x + 15. * s, y - 18. * s, x + 18. * s, lever, 1.5 * s, rgb(170, 170, 180));
+            gloss(x + 18. * s, lever, 3. * s, RED_C);
+            if tiers[1] > 0 {
+                draw_poly(x, y - 6. * s, 5, 3. * s, -90., GOLD_C);
+            }
+        }
+        Fire::Frost => {
+            let ice = rgb(150, 205, 235);
+            for i in 0..(1 + tiers[0] + tiers[1]).min(5) {
+                let a = i as f32 * TAU / 5. + 0.6;
+                draw_poly(x + a.cos() * 11. * s, y - 4. * s + a.sin() * 4. * s, 6, 4. * s, 0., shade(ice, 0.9));
+            }
+            let bob = (time * 2.).sin() * 2. * s;
+            draw_poly(x, y - 14. * s, 6, 12.5 * s, 90., INK);
+            draw_poly(x, y - 14. * s, 6, 10. * s, 90., ice);
+            draw_poly(x - 2. * s, y - 16. * s, 6, 5. * s, 90., rgb(215, 240, 252));
+            panel(x - 6. * s, y - 42. * s + bob, 12. * s, 16. * s, 2. * s, CREAM);
+            let (fx, fy) = (x, y - 34. * s + bob);
+            for k in 0..3 {
+                let a = k as f32 * PI / 3.;
+                draw_line(fx - a.cos() * 5. * s, fy - a.sin() * 5. * s, fx + a.cos() * 5. * s, fy + a.sin() * 5. * s, 1.5 * s, rgb(70, 140, 200));
+            }
+        }
+        Fire::Shot => {
+            let (dx, dy) = (aim.cos(), aim.sin() * 0.6);
+            blob(x - 4. * s, y - 2. * s, 3.5 * s, INK);
+            blob(x + 4. * s, y - 2. * s, 3.5 * s, INK);
+            gloss(x, y - 13. * s, 9.5 * s, rgb(45, 42, 55));
+            draw_triangle(vec2(x - 3. * s, y - 21. * s), vec2(x + 3. * s, y - 21. * s), vec2(x, y - 13. * s), CREAM);
+            draw_rectangle(x - 1. * s, y - 20. * s, 2. * s, 7. * s, RED_C);
+            gloss(x, y - 28. * s, 8. * s, rgb(240, 200, 165));
+            boxy(x - 7. * s, y - 46. * s, 14. * s, 12. * s, rgb(40, 38, 48));
+            boxy(x - 11. * s, y - 35. * s, 22. * s, 3. * s, rgb(40, 38, 48));
+            draw_rectangle(x - 7. * s, y - 38. * s, 14. * s, 2.5 * s, accent);
+            draw_circle(x + face * 2. * s, y - 28. * s, 1.4 * s, INK);
+            draw_circle_lines(x + face * 6. * s, y - 28. * s, 2.6 * s, 1., GOLD_C);
+            let (gx, gy) = (x + face * 4. * s, y - 15. * s);
+            stick(gx, gy, gx + dx * 30. * s, gy + dy * 30. * s, 2.5 * s, rgb(60, 50, 45));
+            draw_line(gx, gy, gx + dx * 12. * s, gy + dy * 12. * s, 3. * s, rgb(150, 100, 60));
+            if anim > 0.2 {
+                blob(gx + dx * 34. * s, gy + dy * 34. * s, 4. * s, rgb(250, 220, 120));
+            }
+        }
+        Fire::Pulse => {
+            boxy(x - 3. * s, y - 12. * s, 6. * s, 10. * s, rgb(120, 85, 60));
+            let (cx, cy, r) = (x, y - 17. * s, 15. * s);
+            draw_ellipse(cx, cy, r + 4., (r + 4.) * 0.55, 0., INK);
+            draw_ellipse(cx, cy, r + 1.5, (r + 1.5) * 0.55, 0., rgb(150, 100, 65));
+            for i in 0..12 {
+                let a = spin * 3. + i as f32 * TAU / 12.;
+                let b = a + TAU / 12.;
+                let c = if i % 6 == 0 { GREEN_C } else if i % 2 == 0 { RED_C } else { rgb(50, 42, 55) };
+                draw_triangle(vec2(cx, cy), vec2(cx + a.cos() * r, cy + a.sin() * r * 0.55), vec2(cx + b.cos() * r, cy + b.sin() * r * 0.55), c);
+            }
+            draw_ellipse(cx, cy, r * 0.4, r * 0.24, 0., accent);
+            draw_ellipse(cx, cy - 1., r * 0.18, r * 0.11, 0., WHITE);
+            let ba = -spin * 5.;
+            draw_circle(cx + ba.cos() * r * 0.8, cy + ba.sin() * r * 0.44, 1.8 * s, WHITE);
+        }
+    }
+    for (path, col) in [(0, GOLD_C), (1, TEAL)] {
+        for i in 0..tiers[path] {
+            let px = x + if path == 0 { -15. + i as f32 * 5. } else { 5. + i as f32 * 5. } * s;
+            draw_circle(px, y + 9. * s, 2.6 * s, INK);
+            draw_circle(px, y + 9. * s, 1.7 * s, col);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crosspath_rule() {
+        let mut t = Tower::new(Vec2::ZERO, 0, 0);
+        t.tiers = [3, 2];
+        assert!(!t.can_upgrade(0) && !t.can_upgrade(1));
+        t.tiers = [2, 2];
+        assert!(t.can_upgrade(0) && t.can_upgrade(1));
+        t.tiers = [3, 1];
+        assert!(t.can_upgrade(1));
+    }
+
+    #[test]
+    fn upgrades_stack() {
+        let mut t = Tower::new(Vec2::ZERO, 0, 0);
+        let base = t.stats(1.);
+        t.tiers = [3, 0];
+        let up = t.stats(1.);
+        assert_eq!(up.multi, 5);
+        assert!(up.dmg > base.dmg);
+    }
+
+    #[test]
+    fn farm_roll_mean_and_jackpot() {
+        let n = 100_000;
+        let mean: f32 = (0..n).map(|i| farm_roll(i as f32 / n as f32, 0.).0).sum::<f32>() / n as f32;
+        assert!((1.4..1.8).contains(&mean), "mean {mean}");
+        assert!(farm_roll(0.0, 0.).1);
+        assert!(farm_roll(0.025, 2.).1 && !farm_roll(0.025, 0.).1);
+    }
+}
