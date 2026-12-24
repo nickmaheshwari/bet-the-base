@@ -2,17 +2,40 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Bet the Base">
+  <meta name="theme-color" content="#551830">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
   <title>Bet the Base (beta)</title>
   <style>
-    html, body { margin: 0; height: 100%; overflow: hidden; background: #551830; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #3d1023; overscroll-behavior: none;
+                 touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
     /* The game renders at a fixed 1280x720; fit() scales it to the window. */
     canvas { position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; outline: none;
-             transform-origin: center; background: #551830; }
+             transform-origin: center; background: #551830; touch-action: none; }
+    #fs { position: absolute; right: 10px; bottom: 10px; z-index: 2; display: none; padding: 8px 12px; border: 2px solid #342a37;
+          border-radius: 12px; background: #f5c846; color: #462832; font: 600 14px system-ui, sans-serif; }
+    #rotate { position: absolute; inset: 0; z-index: 3; display: none; flex-direction: column; align-items: center; justify-content: center;
+              gap: 14px; background: #551830; color: #faf2de; font: 600 20px system-ui, sans-serif; text-align: center; padding: 24px; }
+    #rotate .phone { width: 46px; height: 80px; border: 4px solid #f5c846; border-radius: 10px; animation: turn 1.6s ease-in-out infinite; }
+    #rotate small { font-weight: 400; font-size: 14px; opacity: .8; max-width: 300px; }
+    @keyframes turn { 0%, 30% { transform: rotate(0) } 60%, 100% { transform: rotate(-90deg) } }
+    @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
   </style>
 </head>
 <body>
   <canvas id="glcanvas" tabindex="1"></canvas>
+  <button id="fs">Fullscreen</button>
+  <div id="rotate">
+    <div class="phone"></div>
+    Turn your phone sideways to play
+    <small id="ios-tip"></small>
+  </div>
   <script src="mq_js_bundle.js"></script>
   <script>
     let scale = 1;
@@ -20,13 +43,49 @@
       scale = Math.min(innerWidth / 1280, innerHeight / 720);
       canvas.style.transform = `translate(-50%, -50%) scale(${scale})`;
     }
-    // The loader reads mouse position from the canvas' on-screen box, so undo our CSS scale.
+    // The loader reads mouse/touch position from the canvas' on-screen box, so undo our CSS scale.
     mouse_relative_position = function (x, y) {
       const r = canvas.getBoundingClientRect();
       return { x: (x - r.left) / scale, y: (y - r.top) / scale };
     };
     addEventListener("resize", fit);
+    addEventListener("orientationchange", () => setTimeout(fit, 200));
     fit();
+
+    // Fullscreen + landscape lock where the browser supports it (Android). iPhone: Add to Home Screen instead.
+    const touch = matchMedia("(pointer: coarse)").matches;
+    const fsBtn = document.getElementById("fs");
+    const canFs = !!document.documentElement.requestFullscreen;
+    const standalone = matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches || navigator.standalone;
+    if (touch && canFs && !standalone) fsBtn.style.display = "block";
+    fsBtn.onclick = async () => {
+      try { await document.documentElement.requestFullscreen(); await screen.orientation.lock("landscape"); } catch (e) {}
+      fit();
+    };
+    document.addEventListener("fullscreenchange", () => { fsBtn.style.display = document.fullscreenElement || !touch || !canFs ? "none" : "block"; fit(); });
+    if (touch && !canFs && !standalone) {
+      document.getElementById("ios-tip").textContent = "Tip: tap Share, then \"Add to Home Screen\" to play fullscreen.";
+    }
+
+    // Save slot for chips/perks (see src/save.rs).
+    const SAVE_KEY = "bet-the-base-save";
+    miniquad_add_plugin({
+      name: "btb_storage", version: 1,
+      register_plugin: function (importObject) {
+        importObject.env.btb_store = function (ptr, len) {
+          const text = new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, ptr, len));
+          try { localStorage.setItem(SAVE_KEY, text); } catch (e) { console.warn("save failed", e); }
+        };
+        importObject.env.btb_load = function (ptr, cap) {
+          let text = "";
+          try { text = localStorage.getItem(SAVE_KEY) || ""; } catch (e) {}
+          const bytes = new TextEncoder().encode(text).subarray(0, cap);
+          new Uint8Array(wasm_memory.buffer, ptr, bytes.length).set(bytes);
+          return bytes.length;
+        };
+      },
+    });
+
     canvas.focus();
     load("bet-the-base.wasm");
   </script>

@@ -94,11 +94,18 @@ pub const MODES: [&str; 3] = ["First", "Last", "Strong"];
 
 pub struct Stats { pub range: f32, pub cooldown: f32, pub dmg: f32, pub splash: f32, pub slow: f32, pub multi: u32, pub income: i32, pub xp: i32, pub jackpot: f32 }
 
-pub struct Tower { pub pos: Vec2, pub def: usize, pub tiers: [usize; 2], pub cd: f32, pub anim: f32, pub aim: f32, pub spent: i32, pub mode: usize, pub spin: f32 }
+pub struct Tower { pub pos: Vec2, pub def: usize, pub tiers: [usize; 2], pub cd: f32, pub anim: f32, pub aim: f32, pub spent: i32, pub mode: usize, pub spin: f32, pub pop: f32 }
+
+pub const POP: f32 = 0.35; // placement/upgrade bounce duration
 
 impl Tower {
     pub fn new(pos: Vec2, def: usize, spent: i32) -> Self {
-        Tower { pos, def, tiers: [0, 0], cd: 0., anim: 0., aim: 0., spent, mode: 0, spin: 0. }
+        Tower { pos, def, tiers: [0, 0], cd: 0., anim: 0., aim: 0., spent, mode: 0, spin: 0., pop: POP }
+    }
+
+    /// Draw scale including the placement bounce.
+    pub fn scale(&self) -> f32 {
+        1. + 0.28 * (self.pop / POP * PI).sin().max(0.)
     }
 
     pub fn def(&self) -> &'static TowerDef {

@@ -1,4 +1,5 @@
 //! Persistent meta progression: chips earned per run, spent on permanent Casino Perks.
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
 pub struct Perk { pub name: &'static str, pub max: u8, pub base: f64, pub per: &'static str }
@@ -29,8 +30,17 @@ pub fn chips_for(wave: u32, mul: f32) -> i64 {
     ((c.powf(1.35) + c) * mul).round() as i64
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn path() -> PathBuf {
     std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("BetTheBase")).unwrap_or_else(|| PathBuf::from(".")).join("save.txt")
+}
+
+// Web build: localStorage via the tiny plugin in web/index.html.
+#[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "env")]
+extern "C" {
+    fn btb_store(ptr: *const u8, len: u32);
+    fn btb_load(ptr: *mut u8, cap: u32) -> u32;
 }
 
 impl Save {
@@ -94,10 +104,27 @@ impl Save {
         s
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub fn load() -> Self {
+        let mut buf = vec![0u8; 4096];
+        // SAFETY: the JS side writes at most `cap` bytes into our buffer and returns the count.
+        let n = unsafe { btb_load(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        Self::from_text(std::str::from_utf8(&buf[..n.min(buf.len())]).unwrap_or(""))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn store(&self) {
+        let t = self.to_text();
+        // SAFETY: the JS side only reads `len` bytes from our string.
+        unsafe { btb_store(t.as_ptr(), t.len() as u32) }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load() -> Self {
         std::fs::read_to_string(path()).map(|t| Self::from_text(&t)).unwrap_or_default()
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn store(&self) {
         let p = path();
         if let Some(dir) = p.parent() {

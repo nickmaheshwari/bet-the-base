@@ -1,0 +1,10 @@
+{
+  "name": "Bet the Base",
+  "short_name": "Bet the Base",
+  "start_url": ".",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#551830",
+  "theme_color": "#551830",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

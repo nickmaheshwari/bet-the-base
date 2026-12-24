@@ -50,7 +50,21 @@ An endless casino-themed tower defense game in Rust (macroquad). Your base is a 
 - `web/mq_js_bundle.js` is macroquad 0.4.16's loader. Re-copy it from the crate's `js/` folder when upgrading macroquad.
 - `web/index.html` CSS-scales the fixed 1280×720 canvas to the window and overrides `mouse_relative_position` to undo that scale.
 - Don't use `std::time::SystemTime` (it panics on wasm); use `miniquad::date::now()`.
-- `std::fs` saving silently no-ops on the web, so browser players don't keep chips/perks yet. The fix would be localStorage via a plugin.
+- Saves: desktop writes a file. Web uses localStorage through the `btb_storage` plugin in `index.html` (`btb_store`/`btb_load`, declared in `save.rs` with `#[link(wasm_import_module = "env")]`).
+
+**Mobile (phone browsers) is a goal:** play is landscape only.
+- `index.html` shows a "turn your phone" screen in portrait, a Fullscreen button (Android, also locks landscape), and home-screen/PWA support (`manifest.webmanifest`, `icon.svg`) for fullscreen on iPhone.
+- Touch arrives as simulated mouse input (macroquad's default).
+- Every control must have an on-screen button; keyboard keys are shortcuts only.
+- Towers place on mouse/finger **release**, so dragging a card onto the map shows a preview. A Cancel button appears while placing.
+- `button()` hit areas are 3px larger than drawn.
+- Keep tap targets ≥ 28px in game units (the canvas scales to about 0.5x on phones).
+
+**Art polish conventions:**
+- `panel()` draws gradient fills (`rrect_grad`), and `gloss()` gives two-tone shading.
+- The battlefield gets cloud shadows, per-biome ambient particles, a vignette and road texture.
+- Juice: coins fly to the gold counter, screen shake (`ShakeCam`) on leaks and boss kills, a red edge flash on leaks, hit sparks, a WAVE banner, and a tower pop on place/upgrade.
+- Effects run on real time (`tick_fx`), so they keep moving while paused.
 
 ## Not built yet (ideas)
 

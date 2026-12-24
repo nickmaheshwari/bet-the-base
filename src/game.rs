@@ -3,10 +3,30 @@ use crate::casino::Casino;
 use crate::gfx::*;
 use crate::maps::{draw_prop, Biome, Prop, Track, MAPS, ROAD_W};
 use crate::save::{chips_for, Boosts, Save};
-use crate::towers::{draw_tower, farm_roll, Fire, Tower, MODES, TOWERS};
+use crate::towers::{draw_tower, farm_roll, Fire, Tower, MODES, POP, TOWERS};
 use crate::units::{crown, draw_figure, Kind, Shot, KINDS};
+use macroquad::camera::Camera;
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
+
+const GOLD_ICON: Vec2 = Vec2::new(30., 500.);
+
+/// Same projection as macroquad's default screen camera, nudged by an offset for screen shake.
+struct ShakeCam(Vec2);
+impl Camera for ShakeCam {
+    fn matrix(&self) -> Mat4 {
+        Mat4::orthographic_rh_gl(self.0.x, W + self.0.x, H + self.0.y, self.0.y, -1., 1.)
+    }
+    fn depth_enabled(&self) -> bool {
+        false
+    }
+    fn render_pass(&self) -> Option<RenderPass> {
+        None
+    }
+    fn viewport(&self) -> Option<(i32, i32, i32, i32)> {
+        None
+    }
+}
 
 pub const AGES: [&str; 3] = ["Stone Age", "Medieval", "Modern"];
 const EVOLVE_XP: [i32; 2] = [4000, 15000];
@@ -119,6 +139,9 @@ struct Pop { pos: Vec2, t: f32, color: Color }
 struct FloatText { pos: Vec2, text: String, t: f32, color: Color, size: f32 }
 struct Ring { pos: Vec2, r: f32, t: f32, color: Color }
 struct Tracer { a: Vec2, b: Vec2, t: f32 }
+struct FlyCoin { from: Vec2, t: f32 }
+struct Spark { pos: Vec2, vel: Vec2, t: f32 }
+struct Mote { pos: Vec2, vel: Vec2, spin: f32, color: Color }
 
 fn ballistic(from: Vec2, to: Vec2, t: f32, grav: f32) -> Vec2 {
     let d = to - from;
@@ -163,6 +186,14 @@ pub struct Game {
     paused: bool,
     over: Option<(i64, bool)>, // (chips earned, cashed out?)
     best_before: u32,
+    clock: f32, // real time, keeps ambience moving while paused
+    coins: Vec<FlyCoin>,
+    sparks: Vec<Spark>,
+    motes: Vec<Mote>,
+    shake: f32,
+    hurt: f32,
+    gold_pulse: f32,
+    banner: f32,
 }
 
 impl Game {
@@ -173,7 +204,56 @@ impl Game {
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
             towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(),
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, paused: false, over: None, best_before: save.best[map],
+            clock: 0., coins: vec![], sparks: vec![], motes: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
         }
+    }
+
+    fn spark(&mut self, pos: Vec2, n: usize) {
+        for _ in 0..n {
+            let a = rand::gen_range(0., TAU);
+            let v = rand::gen_range(60., 160.);
+            self.sparks.push(Spark { pos, vel: vec2(a.cos() * v, a.sin() * v - 40.), t: rand::gen_range(0.15, 0.3) });
+        }
+    }
+
+    /// Ambient particles, fly-to-counter coins and screen effects, on real (unscaled) time.
+    fn tick_fx(&mut self, dt: f32) {
+        self.clock += dt;
+        self.shake = (self.shake - dt).max(0.);
+        self.hurt = (self.hurt - dt).max(0.);
+        self.gold_pulse = (self.gold_pulse - dt).max(0.);
+        self.banner = (self.banner - dt).max(0.);
+        let mut arrived = 0;
+        self.coins.retain_mut(|c| {
+            c.t += dt * 1.5;
+            if c.t >= 1. { arrived += 1; false } else { true }
+        });
+        if arrived > 0 {
+            self.gold_pulse = 0.18;
+        }
+        self.sparks.retain_mut(|s| {
+            s.t -= dt;
+            s.vel.y += 400. * dt;
+            s.pos += s.vel * dt;
+            s.t > 0.
+        });
+        if self.motes.len() < 70 && rand::gen_range(0., 1.) < dt * 9. {
+            let m = match self.track.biome {
+                Biome::Forest => {
+                    let c = [rgb(205, 150, 70), rgb(150, 180, 80), rgb(220, 110, 60)][rand::gen_range(0, 3)];
+                    Mote { pos: vec2(rand::gen_range(-100., W), -10.), vel: vec2(rand::gen_range(15., 35.), rand::gen_range(25., 45.)), spin: rand::gen_range(0., TAU), color: c }
+                }
+                Biome::Desert => Mote { pos: vec2(-10., rand::gen_range(60., FIELD_H)), vel: vec2(rand::gen_range(50., 90.), rand::gen_range(-6., 6.)), spin: 0., color: rgb(245, 225, 180) },
+                Biome::Arctic => Mote { pos: vec2(rand::gen_range(-60., W), -10.), vel: vec2(rand::gen_range(-8., 14.), rand::gen_range(30., 55.)), spin: 0., color: WHITE },
+            };
+            self.motes.push(m);
+        }
+        let t = self.clock;
+        self.motes.retain_mut(|m| {
+            m.pos += (m.vel + vec2((t * 2. + m.spin).sin() * 12., 0.)) * dt;
+            m.spin += dt * 3.;
+            m.pos.y < FIELD_H + 10. && m.pos.x < W + 20.
+        });
     }
 
     fn max_hp(&self) -> f32 {
@@ -239,9 +319,7 @@ impl Game {
         self.spawn_gap = (1.25 - self.wave as f32 * 0.02).max(0.35);
         self.spawn_t = 0.;
         self.wave_live = true;
-        if self.wave % 10 == 0 {
-            self.say(vec2(W / 2., 150.), "A goblin boss approaches!".into(), RED_C, 34.);
-        }
+        self.banner = 2.2;
     }
 
     fn send_now(&mut self) {
@@ -341,6 +419,8 @@ impl Game {
         self.enemies.retain(|e| if e.x <= 0. { leaked += e.dmg * LEAK_MUL; false } else { true });
         if leaked > 0. {
             self.hp -= leaked;
+            self.shake = self.shake.max(0.3);
+            self.hurt = 0.5;
             let door = self.track.start();
             self.pops.push(Pop { pos: door - vec2(-20., 30.), t: 0.4, color: RED_C });
             self.say(door - vec2(-60., 70.), format!("-{}", leaked.round()), RED_C, 28.);
@@ -386,6 +466,7 @@ impl Game {
             p.t > 0.
         });
         for (target, dmg, pos, splash) in landed {
+            self.spark(pos, 3);
             if splash > 0. {
                 let ground = pos + vec2(0., 16.);
                 let ids: Vec<u32> = self.enemies.iter().filter(|e| self.track.pos(e.x).distance(ground) <= splash + e.size).map(|e| e.id).collect();
@@ -415,6 +496,13 @@ impl Game {
         for (p, bounty, boss) in dead {
             self.pops.push(Pop { pos: p - vec2(0., 18.), t: 0.4, color: CREAM });
             self.say(p - vec2(0., 46.), format!("+{bounty}"), GOLD_C, if boss { 32. } else { 22. });
+            let n = 1 + (bounty > 30) as usize + (bounty > 150) as usize + 4 * boss as usize;
+            for i in 0..n {
+                self.coins.push(FlyCoin { from: p - vec2(i as f32 * 6. - 6., 24.), t: -(i as f32) * 0.08 });
+            }
+            if boss {
+                self.shake = 0.45;
+            }
         }
         for u in self.units.iter().filter(|u| u.hp <= 0.) {
             self.pops.push(Pop { pos: self.track.pos(u.x) - vec2(0., 18.), t: 0.4, color: rgb(230, 120, 110) });
@@ -429,9 +517,11 @@ impl Game {
 
     fn fire_towers(&mut self, dt: f32) {
         let mut hits: Vec<(u32, f32)> = vec![];
+        let mut sparks = vec![];
         for t in self.towers.iter_mut() {
             let d = &TOWERS[t.def];
             t.anim = (t.anim - dt).max(0.);
+            t.pop = (t.pop - dt).max(0.);
             t.spin += dt * (0.6 + t.anim * 12.);
             if d.fire == Fire::Farm {
                 continue;
@@ -479,6 +569,7 @@ impl Game {
                             Fire::Shot => {
                                 hits.push((id, st.dmg));
                                 self.tracers.push(Tracer { a: muzzle, b: to, t: 0.15 });
+                                sparks.push(to);
                             }
                             Fire::Card => self.projs.push(Proj { pos: muzzle, vel: ballistic(muzzle, to, 0.22, 0.), t: 0.22, grav: 0., look: PLook::Card, target: Target::Id(id), dmg: st.dmg, splash: 0., spin: 0. }),
                             _ => self.projs.push(Proj { pos: muzzle, vel: ballistic(muzzle, to, 0.55, 500.), t: 0.55, grav: 500., look: PLook::Dice, target: Target::Id(id), dmg: st.dmg, splash: st.splash, spin: 0. }),
@@ -489,6 +580,9 @@ impl Game {
         }
         for (id, dmg) in hits {
             self.damage(Target::Id(id), dmg);
+        }
+        for p in sparks {
+            self.spark(p, 4);
         }
     }
 
@@ -546,10 +640,11 @@ impl Game {
             self.placing = None;
             self.selected = None;
         }
-        if !is_mouse_button_pressed(MouseButton::Left) {
-            return;
-        }
         if let Some(k) = self.placing {
+            // place on release: works as a click, and lets you drag a card onto the map (with preview) on touch
+            if !is_mouse_button_released(MouseButton::Left) {
+                return;
+            }
             let cost = self.price(TOWERS[k].cost);
             if self.can_place(m) && self.gold >= cost {
                 self.gold -= cost;
@@ -559,8 +654,8 @@ impl Game {
                     self.placing = None;
                 }
             }
-        } else {
-            self.selected = self.towers.iter().position(|t| (t.pos - vec2(0., 12.)).distance(m) < 24.);
+        } else if is_mouse_button_pressed(MouseButton::Left) {
+            self.selected = self.towers.iter().position(|t| (t.pos - vec2(0., 12.)).distance(m) < 26.);
         }
     }
 
@@ -583,8 +678,14 @@ impl Game {
                 self.update(total / steps as f32);
             }
         }
+        self.tick_fx(dt);
         clear_background(PANEL_BG);
+        if self.shake > 0. {
+            let k = self.shake * 16.;
+            set_camera(&ShakeCam(vec2(rand::gen_range(-k, k), rand::gen_range(-k, k))));
+        }
         self.draw_world(m);
+        set_default_camera();
         let over_popup = live && self.tower_popup(m);
         if live {
             self.field_input(m, over_popup);
@@ -592,7 +693,17 @@ impl Game {
         self.draw_hud(m, live);
         self.draw_shop(m, live);
         self.casino.ui(&mut self.gold, m, dt, live);
+        self.draw_fly_coins();
         self.overlay(save, m)
+    }
+
+    fn draw_fly_coins(&self) {
+        for c in self.coins.iter().filter(|c| c.t >= 0.) {
+            let t = ease_out(c.t);
+            let ctrl = vec2((c.from.x + GOLD_ICON.x) / 2., c.from.y.min(GOLD_ICON.y) - 140.);
+            let p = c.from.lerp(ctrl, t).lerp(ctrl.lerp(GOLD_ICON, t), t);
+            coin(p.x, p.y, 7. - 2. * t);
+        }
     }
 
     fn end_run(&mut self, save: &mut Save, cashed: bool) {
@@ -612,6 +723,10 @@ impl Game {
     fn draw_world(&self, m: Vec2) {
         self.track.draw_ground(self.time);
         self.track.draw_road();
+        for i in 0..3 {
+            let x = (self.clock * 14. + i as f32 * 560.) % (W + 520.) - 260.;
+            draw_ellipse(x, 130. + i as f32 * 125., 190., 70., 0., Color::new(0.08, 0.1, 0.12, 0.07));
+        }
         self.draw_base(false);
         self.draw_base(true);
 
@@ -631,7 +746,7 @@ impl Game {
         for (_, it) in items {
             match it {
                 Item::Prop(p) => draw_prop(p, self.time),
-                Item::Tower(t) => draw_tower(t.def, t.tiers, t.pos, t.aim, t.anim, t.spin, self.time, 1.),
+                Item::Tower(t) => draw_tower(t.def, t.tiers, t.pos, t.aim, t.anim, t.spin, self.time, t.scale()),
                 Item::Unit(f, enemy) => self.draw_fighter(f, enemy),
             }
         }
@@ -674,9 +789,44 @@ impl Game {
                 draw_circle(p.pos.x + a.cos() * d, p.pos.y + a.sin() * d * 0.7, 4. * (1. - k) + 1., p.color);
             }
         }
+        for s in &self.sparks {
+            let tail = s.pos - s.vel * 0.03;
+            draw_line(tail.x, tail.y, s.pos.x, s.pos.y, 2.5, alpha(rgb(255, 230, 140), (s.t / 0.2).min(1.)));
+        }
         for t in &self.texts {
             let rise = (1.2 - t.t) * 30.;
             text_co(&t.text, t.pos.x, t.pos.y - rise, t.size, alpha(t.color, t.t.min(1.)));
+        }
+        for mo in &self.motes {
+            match self.track.biome {
+                Biome::Forest => draw_ellipse(mo.pos.x, mo.pos.y, 4.5, 2.2 * mo.spin.sin().abs() + 0.6, mo.spin.to_degrees(), mo.color),
+                Biome::Desert => draw_circle(mo.pos.x, mo.pos.y, 1.6, alpha(mo.color, 0.7)),
+                Biome::Arctic => draw_circle(mo.pos.x, mo.pos.y, 2.2, alpha(mo.color, 0.9)),
+            }
+        }
+        vignette(0., 0., W, FIELD_H, 70., 0.3);
+        if self.hurt > 0. {
+            let a = self.hurt * 0.6;
+            let (r, z) = (Color::new(0.9, 0.1, 0.1, a), Color::new(0.9, 0.1, 0.1, 0.));
+            quad_grad(0., 0., 160., FIELD_H, [r, z, z, r]);
+        }
+        if self.banner > 0. {
+            let k = self.banner;
+            let slide = if k > 1.9 { (k - 1.9) / 0.3 } else if k < 0.3 { -(0.3 - k) / 0.3 } else { 0. };
+            let (cx, cy) = (W / 2. + slide * W, 190.);
+            let boss = self.wave % 10 == 0;
+            let fill = if boss { RED_C } else { rgb(120, 28, 48) };
+            rrect(cx - 220. + 4., cy - 38. + 6., 440., 76., 18., Color::new(0., 0., 0., 0.3));
+            panel(cx - 220., cy - 38., 440., 76., 18., fill);
+            for i in 0..16 {
+                let on = ((self.clock * 8.) as i32 + i) % 2 == 0;
+                draw_circle(cx - 200. + i as f32 * 26.7, cy - 31., 2.5, if on { rgb(255, 240, 190) } else { rgb(140, 50, 55) });
+                draw_circle(cx - 200. + i as f32 * 26.7, cy + 31., 2.5, if on { rgb(140, 50, 55) } else { rgb(255, 240, 190) });
+            }
+            text_co(&format!("WAVE {}", self.wave), cx, cy + 8., 46., GOLD_C);
+            if boss {
+                text_c("A goblin boss approaches!", cx, cy + 27., 15., CREAM);
+            }
         }
 
         if let Some(k) = self.placing {
@@ -745,12 +895,7 @@ impl Game {
         draw_triangle(vec2(px, 117. + oy), vec2(px + dir * 28., 126. + oy + wave), vec2(px, 136. + oy), INK);
         draw_triangle(vec2(px + dir * 1.5, 120. + oy), vec2(px + dir * 23., 126. + oy + wave), vec2(px + dir * 1.5, 132. + oy), flag);
         if enemy {
-            let (cx, cy) = (fx(52.), 205. + oy);
-            panel(cx - 6., cy + 4., 12., 8., 3., CREAM);
-            blob(cx, cy - 2., 11., CREAM);
-            draw_circle(cx - 4., cy - 2., 3.2, INK);
-            draw_circle(cx + 4., cy - 2., 3.2, INK);
-            draw_triangle(vec2(cx, cy + 2.), vec2(cx - 1.8, cy + 5.), vec2(cx + 1.8, cy + 5.), INK);
+            skull(fx(52.), 205. + oy, 1.);
         } else {
             panel(6., 194. + oy, 88., 28., 7., rgb(195, 40, 55));
             for i in 0..8 {
@@ -766,14 +911,18 @@ impl Game {
     fn draw_hud(&mut self, m: Vec2, live: bool) {
         let frac = (self.hp / self.max_hp()).clamp(0., 1.);
         bar_pill(14., 12., 330., 30., frac, TEAL, "Your casino", &format!("{} health", self.hp.max(0.).ceil() as i32));
+        gloss(31., 27., 11., rgb(240, 90, 95));
+        suit(1, 31., 27., 5.5, CREAM);
         let ga = goblin_age(self.wave.max(1));
         let (txt, fr) = if ga < 2 {
             let done = self.wave.saturating_sub(ga as u32 * AGE_WAVES) as f32;
-            (format!("evolve at wave {}", (ga as u32 + 1) * AGE_WAVES + 1), done / AGE_WAVES as f32)
+            (format!("next: wave {}", (ga as u32 + 1) * AGE_WAVES + 1), done / AGE_WAVES as f32)
         } else {
-            ("fully evolved".into(), 1.)
+            ("maxed".into(), 1.)
         };
         bar_pill(W - 344., 12., 330., 30., fr, RED_C, &format!("Goblins: {}", AGES[ga]), &txt);
+        gloss(W - 327., 27., 11., rgb(150, 190, 95));
+        skull(W - 327., 27., 0.62);
 
         let left = self.queue.len() + self.enemies.len();
         let title = if self.wave_live {
@@ -792,7 +941,7 @@ impl Game {
         let mut x = W / 2. - total / 2.;
         for (i, (label, w)) in pills.iter().enumerate() {
             let on = self.over.is_none() && (i != 2 || !self.wave_live);
-            if button(Rect::new(x, 46., *w, 24.), label, on, m, PILL, CREAM, 15.) {
+            if button(Rect::new(x, 45., *w, 28.), label, on, m, PILL, CREAM, 15.) {
                 match i {
                     0 => self.paused = !self.paused,
                     1 => self.speed = self.speed % 3 + 1,
@@ -801,17 +950,26 @@ impl Game {
             }
             x += w + 8.;
         }
+        let mut y = 84.;
+        if live && self.placing.is_some() {
+            text_co("Tap or drag onto the map to place", W / 2. - 60., y + 19., 16., CREAM);
+            if button(Rect::new(W / 2. + 100., y, 100., 28.), "Cancel", true, m, RED_C, CREAM, 15.) {
+                self.placing = None;
+            }
+            y += 36.;
+        }
         if live && self.casino.busy() {
-            panel(W / 2. - 150., 80., 300., 22., 11., rgb(240, 175, 70));
-            text_c("Gambling: battle slowed to 0.75x", W / 2., 96., 15., DARK);
+            panel(W / 2. - 150., y, 300., 22., 11., rgb(240, 175, 70));
+            text_c("Gambling: battle slowed to 0.75x", W / 2., y + 16., 15., DARK);
         }
     }
 
     fn draw_shop(&mut self, m: Vec2, live: bool) {
         draw_rectangle(0., FIELD_H, W, H - FIELD_H, PANEL_BG);
         draw_rectangle(0., FIELD_H, W, 4., rgb(205, 170, 95));
-        coin(30., 500., 15.);
-        draw_text(&self.gold.to_string(), 52., 514., 38., CREAM);
+        let pulse = 1. + self.gold_pulse * 1.2;
+        coin(GOLD_ICON.x, GOLD_ICON.y, 15. * pulse);
+        draw_text(&self.gold.to_string(), 52., 514., 38. * pulse, if self.gold_pulse > 0. { rgb(255, 230, 140) } else { CREAM });
         for (i, (tab, name)) in [(ShopTab::Troops, "Troops (Q)"), (ShopTab::Towers, "Towers (T)")].into_iter().enumerate() {
             let sel = self.tab == tab;
             if button(Rect::new(214. + i as f32 * 128., 486., 120., 28.), name, true, m, if sel { GOLD_C } else { rgb(120, 28, 48) }, if sel { DARK } else { CREAM }, 16.) {
@@ -958,6 +1116,7 @@ impl Game {
                 self.gold -= cost;
                 t.tiers[p] += 1;
                 t.spent += cost;
+                t.pop = POP;
                 let pos = t.pos;
                 self.pops.push(Pop { pos: pos - vec2(0., 20.), t: 0.4, color: GOLD_C });
             }

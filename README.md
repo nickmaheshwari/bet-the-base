@@ -28,9 +28,11 @@ cargo build --release --target wasm32-unknown-unknown   # web; serve web/ plus t
 
 Pushing to `main` rebuilds and redeploys the web version via GitHub Actions.
 
+**On a phone:** play in landscape. On Android tap *Fullscreen*; on iPhone use Share → *Add to Home Screen* for a fullscreen app. Tap a tower card, then tap (or drag onto) the map to place it.
+
 ## Known beta limits
 
-- Progress (chips, perks, best waves) is saved on desktop only, not in the browser yet.
+- Progress (chips, perks, best waves) is saved per browser/device.
 - Balance is a first pass.
 
 Font: [Fredoka](https://github.com/googlefonts/Fredoka-One) (SIL Open Font License, see `assets/fonts/OFL.txt`).

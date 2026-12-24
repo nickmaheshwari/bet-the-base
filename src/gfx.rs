@@ -1,7 +1,8 @@
 //! Shared drawing helpers: flat shapes with a thin dark outline, matching assets/reference.png.
+use macroquad::models::{draw_mesh, Mesh, Vertex};
 use macroquad::prelude::*;
 use macroquad::window::get_internal_gl;
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 pub const W: f32 = 1280.;
 pub const H: f32 = 720.;
@@ -42,10 +43,57 @@ pub fn blob(x: f32, y: f32, r: f32, c: Color) {
     draw_circle(x, y, r, c);
 }
 
-/// Blob with a soft highlight, for a little volume.
+/// Blob with two-tone shading (shadowed lower-right, highlight upper-left).
 pub fn gloss(x: f32, y: f32, r: f32, c: Color) {
-    blob(x, y, r, c);
-    draw_circle(x - r * 0.3, y - r * 0.35, r * 0.4, Color::new(1., 1., 1., 0.22));
+    blob(x, y, r, shade(c, 0.86));
+    draw_circle(x - r * 0.12, y - r * 0.14, r * 0.84, c);
+    draw_circle(x - r * 0.32, y - r * 0.36, r * 0.36, Color::new(1., 1., 1., 0.25));
+}
+
+/// Vertical-gradient rounded rectangle, drawn as a single triangle-fan mesh.
+pub fn rrect_grad(x: f32, y: f32, w: f32, h: f32, r: f32, top: Color, bot: Color) {
+    let r = r.min(w / 2.).min(h / 2.).max(0.);
+    let col = |py: f32| mix(top, bot, ((py - y) / h).clamp(0., 1.));
+    let (cx, cy) = (x + w / 2., y + h / 2.);
+    let mut vertices = vec![Vertex::new(cx, cy, 0., 0., 0., col(cy))];
+    for (ox, oy, a0) in [(x + w - r, y + r, -PI / 2.), (x + w - r, y + h - r, 0.), (x + r, y + h - r, PI / 2.), (x + r, y + r, PI)] {
+        for k in 0..=6 {
+            let a = a0 + k as f32 / 6. * PI / 2.;
+            let (px, py) = (ox + a.cos() * r, oy + a.sin() * r);
+            vertices.push(Vertex::new(px, py, 0., 0., 0., col(py)));
+        }
+    }
+    let n = vertices.len() as u16;
+    let indices = (1..n).flat_map(|i| [0, i, if i + 1 < n { i + 1 } else { 1 }]).collect();
+    draw_mesh(&Mesh { vertices, indices, texture: None });
+}
+
+/// Plain gradient quad with independent corner colors (top-left, top-right, bottom-right, bottom-left).
+pub fn quad_grad(x: f32, y: f32, w: f32, h: f32, c: [Color; 4]) {
+    let vertices = vec![
+        Vertex::new(x, y, 0., 0., 0., c[0]),
+        Vertex::new(x + w, y, 0., 0., 0., c[1]),
+        Vertex::new(x + w, y + h, 0., 0., 0., c[2]),
+        Vertex::new(x, y + h, 0., 0., 0., c[3]),
+    ];
+    draw_mesh(&Mesh { vertices, indices: vec![0, 1, 2, 0, 2, 3], texture: None });
+}
+
+/// Darkens the edges of a rectangle for a soft vignette.
+pub fn vignette(x: f32, y: f32, w: f32, h: f32, depth: f32, strength: f32) {
+    let (d, z) = (Color::new(0.1, 0.03, 0.08, strength), Color::new(0.1, 0.03, 0.08, 0.));
+    quad_grad(x, y, w, depth, [d, d, z, z]);
+    quad_grad(x, y + h - depth, w, depth, [z, z, d, d]);
+    quad_grad(x, y, depth, h, [d, z, z, d]);
+    quad_grad(x + w - depth, y, depth, h, [z, d, d, z]);
+}
+
+pub fn skull(cx: f32, cy: f32, k: f32) {
+    panel(cx - 6. * k, cy + 4. * k, 12. * k, 8. * k, 3. * k, CREAM);
+    blob(cx, cy - 2. * k, 11. * k, CREAM);
+    draw_circle(cx - 4. * k, cy - 2. * k, 3.2 * k, INK);
+    draw_circle(cx + 4. * k, cy - 2. * k, 3.2 * k, INK);
+    draw_triangle(vec2(cx, cy + 2. * k), vec2(cx - 1.8 * k, cy + 5. * k), vec2(cx + 1.8 * k, cy + 5. * k), INK);
 }
 
 pub fn boxy(x: f32, y: f32, w: f32, h: f32, c: Color) {
@@ -62,10 +110,10 @@ pub fn rrect(x: f32, y: f32, w: f32, h: f32, r: f32, c: Color) {
     }
 }
 
-/// Outlined rounded rectangle.
+/// Outlined rounded rectangle with a gentle top-to-bottom gradient.
 pub fn panel(x: f32, y: f32, w: f32, h: f32, r: f32, c: Color) {
     rrect(x - 2.5, y - 2.5, w + 5., h + 5., r + 2.5, INK);
-    rrect(x, y, w, h, r, c);
+    rrect_grad(x, y, w, h, r, shade(c, 1.07), shade(c, 0.9));
 }
 
 pub fn stick(x1: f32, y1: f32, x2: f32, y2: f32, t: f32, c: Color) {
@@ -173,7 +221,8 @@ pub fn text_co(t: &str, cx: f32, y: f32, size: f32, c: Color) {
 
 #[allow(clippy::too_many_arguments)]
 pub fn button(r: Rect, label: &str, on: bool, m: Vec2, fill: Color, text: Color, size: f32) -> bool {
-    let hover = on && r.contains(m);
+    // slightly larger hit area than the drawn button, so taps on a phone land
+    let hover = on && Rect::new(r.x - 3., r.y - 3., r.w + 6., r.h + 6.).contains(m);
     let dy = if hover && is_mouse_button_down(MouseButton::Left) { 3. } else { 0. };
     let c = if !on { Color::new(fill.r * 0.4 + 0.3, fill.g * 0.4 + 0.27, fill.b * 0.4 + 0.28, 1.) } else if hover { shade(fill, 1.12) } else { fill };
     let rad = (r.h / 2.).min(10.);
@@ -202,7 +251,7 @@ pub fn bar_pill(x: f32, y: f32, w: f32, h: f32, frac: f32, fill: Color, left: &s
         rrect(x, y, (w * frac.min(1.)).max(h), h, h / 2., fill);
     }
     let size = 17.;
-    draw_text(left, x + 14., y + h / 2. + size * 0.36, size, CREAM);
+    draw_text(left, x + 36., y + h / 2. + size * 0.36, size, CREAM); // room for the caller's icon badge
     text_r(right, x + w - 14., y + h / 2. + size * 0.36, size, CREAM);
 }
 

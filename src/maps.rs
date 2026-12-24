@@ -82,7 +82,8 @@ pub struct Track {
     patches: Vec<(Vec2, f32, f32)>,
     curbs: Vec<Vec2>,
     dashes: Vec<(Vec2, Vec2)>,
-    pebbles: Vec<Vec2>,
+    marks: Vec<(Vec2, f32)>,       // road surface detail: cobbles / pebbles / ice glints (pos, angle)
+    tracks: Vec<(Vec2, Vec2)>,     // desert tire tracks
 }
 
 /// Catmull-Rom spline through the control points.
@@ -110,7 +111,7 @@ impl Track {
             cum.push(cum[cum.len() - 1] + w[0].distance(w[1]));
         }
         let mut t = Track {
-            pts, cum, props: vec![], biome: map.biome, ticks: vec![], patches: vec![], curbs: vec![], dashes: vec![], pebbles: vec![],
+            pts, cum, props: vec![], biome: map.biome, ticks: vec![], patches: vec![], curbs: vec![], dashes: vec![], marks: vec![], tracks: vec![],
         };
         let mut rng = Lcg(seed.wrapping_mul(0x9E3779B97F4A7C15) | 1);
         let len = t.len();
@@ -129,8 +130,14 @@ impl Track {
             if (d / 18.) as i32 % 2 == 0 {
                 t.dashes.push((p, t.pos(d + 9.)));
             }
-            let side = rng.range(-0.38, 0.38) * ROAD_W;
-            t.pebbles.push(p + n * side);
+            for _ in 0..3 {
+                let (side, along) = (rng.range(-0.38, 0.38) * ROAD_W, rng.range(-9., 9.));
+                t.marks.push((p + n * side + tan * along, tan.y.atan2(tan.x)));
+            }
+            let next = t.pos(d + 13.);
+            for side in [-9., 9.] {
+                t.tracks.push((p + n * side, next + n * side));
+            }
             d += 18.;
         }
 
@@ -249,8 +256,27 @@ impl Track {
         for q in &self.pts {
             draw_circle(q.x, q.y - 1.5, r - 2., pal.road);
         }
-        for p in &self.pebbles {
-            draw_circle(p.x, p.y, 1.6, shade(pal.road, 0.82));
+        match self.biome {
+            Biome::Forest => {
+                for &(p, a) in &self.marks {
+                    draw_ellipse(p.x, p.y, 5., 3.4, a.to_degrees(), shade(pal.road, 0.86));
+                    draw_ellipse(p.x - 0.5, p.y - 0.8, 3.8, 2.4, a.to_degrees(), shade(pal.road, 1.06));
+                }
+            }
+            Biome::Desert => {
+                for &(a, b) in &self.tracks {
+                    draw_line(a.x, a.y, b.x, b.y, 3., shade(pal.road, 0.9));
+                }
+                for &(p, _) in self.marks.iter().step_by(2) {
+                    draw_circle(p.x, p.y, 1.6, shade(pal.road, 0.78));
+                }
+            }
+            Biome::Arctic => {
+                for &(p, a) in self.marks.iter().step_by(3) {
+                    let d = vec2((a + 0.8).cos(), (a + 0.8).sin()) * 5.;
+                    draw_line(p.x - d.x, p.y - d.y, p.x + d.x, p.y + d.y, 1.5, Color::new(1., 1., 1., 0.55));
+                }
+            }
         }
         for &(a, b) in &self.dashes {
             draw_line(a.x, a.y - 1., b.x, b.y - 1., 3., pal.line);
@@ -269,18 +295,23 @@ impl Track {
 }
 
 pub fn draw_prop(pr: &Prop, time: f32) {
-    let (x, y, r) = (pr.pos.x, pr.pos.y, pr.r);
+    let (x0, y, r) = (pr.pos.x, pr.pos.y, pr.r);
+    let sway = (time * 1.3 + x0 * 0.07).sin() * 1.6; // canopies drift in the breeze
+    let x = x0;
     match pr.kind {
         PropKind::Tree => {
             shadow(x + 3., y + r * 0.9, r * 0.9, r * 0.32);
             boxy(x - 3., y + r * 0.3, 6., r * 0.6, rgb(125, 90, 65));
+            let x = x + sway;
             blob(x, y, r, rgb(82, 138, 74));
             draw_circle(x + r * 0.25, y + r * 0.2, r * 0.6, rgb(72, 125, 66));
             draw_circle(x - r * 0.3, y - r * 0.3, r * 0.45, rgb(110, 165, 95));
+            draw_circle(x - r * 0.45, y - r * 0.45, r * 0.18, rgb(140, 190, 115));
         }
         PropKind::Pine | PropKind::SnowPine => {
             shadow(x + 3., y + r * 1.0, r * 0.8, r * 0.28);
             boxy(x - 2.5, y + r * 0.5, 5., r * 0.5, rgb(115, 82, 60));
+            let x = x + sway * 0.6;
             let g = if pr.kind == PropKind::Pine { rgb(70, 125, 80) } else { rgb(70, 115, 95) };
             for (i, k) in [1.0f32, 0.78, 0.55].iter().enumerate() {
                 let ty = y + r * 0.55 - i as f32 * r * 0.55;
@@ -319,7 +350,8 @@ pub fn draw_prop(pr: &Prop, time: f32) {
                 let wob = (time * 1.5).sin() * 2.;
                 draw_ellipse(x - r * 0.3 + wob, y - r * 0.1, 6., 3., 0., rgb(95, 160, 85));
                 draw_ellipse(x + r * 0.35, y + r * 0.15 - wob * 0.5, 5., 2.5, 0., rgb(95, 160, 85));
-                draw_ellipse_lines(x, y, r * 0.6, r * 0.3, 0., 1., Color::new(1., 1., 1., 0.35));
+                let k = (time * 0.8 + x * 0.01) % 1.;
+                draw_ellipse_lines(x, y, r * (0.3 + 0.5 * k), r * (0.15 + 0.25 * k), 0., 1., Color::new(1., 1., 1., 0.45 * (1. - k)));
             } else {
                 draw_line(x - r * 0.5, y - r * 0.1, x + r * 0.1, y + r * 0.2, 1.5, WHITE);
                 draw_line(x + r * 0.1, y + r * 0.2, x + r * 0.5, y - r * 0.15, 1.5, WHITE);
