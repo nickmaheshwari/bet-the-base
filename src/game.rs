@@ -237,7 +237,7 @@ fn tower_desc(i: usize) -> &'static str {
         ROBO_DEALER => "Networks the casino: towers in its range fire 20% faster.",
         16 => "A high-rolling whale that lives in lakes and throws splashing showers of coins.",
         PIT_BOSS => "Deals cards and glares. Goblins in his range walk 30% slower.",
-        CARD_SHARK => "A real shark: lives only in lakes. Towers in its range can see and hit Thieves.",
+        CARD_SHARK => "A real shark: lives only in lakes. Lunges for one huge chomp every few seconds, great on big goblins. Towers in its range can see and hit Thieves.",
         _ => "Rakes in the chips. Goblins killed in his range pay +50% gold.",
     }
 }
@@ -280,6 +280,13 @@ fn locked_overlay(r: Rect, y: f32, age: usize) {
 /// Shelf icon for a casino prize.
 fn prize_icon(p: Prize, c: Vec2, t: f32) {
     match p {
+        Prize::Power(i) => {
+            let kind = HEROES[i as usize];
+            draw_circle(c.x, c.y, 18. + (t * 4.).sin(), alpha(GOLD_C, 0.35));
+            if !sprites::draw_legend(kind, c.x, c.y + 19., 40., false, sprites::Pose::Idle, WHITE) {
+                heroes::draw(kind, vec2(c.x, c.y + 17.), 1., 0., 0.55, false);
+            }
+        }
         Prize::Meteor => {
             for k in 0..3 {
                 let o = vec2(-9. - k as f32 * 5., -9. - k as f32 * 5.);
@@ -558,6 +565,10 @@ impl Game {
     /// Uses shelf slot `i`: meteors start aiming, a royal flush blasts every goblin, upgrades wait for a tower popup.
     fn use_prize(&mut self, i: usize) {
         match self.prizes[i] {
+            Prize::Power(k) => {
+                self.prizes.remove(i);
+                self.legend_power(HEROES[k as usize], self.track.start() + vec2(70., -10.));
+            }
             Prize::Meteor => {
                 self.aiming = !self.aiming;
                 self.placing = None;
@@ -651,12 +662,13 @@ impl Game {
             prize_icon(p, r.center(), self.clock);
             if over {
                 let tip = match p {
-                    Prize::Meteor => "Meteor: tap, then tap the road",
-                    _ => "Free upgrade: open any tower",
+                    Prize::Meteor => "Meteor: tap, then tap the road".to_string(),
+                    Prize::Power(k) => format!("Tap to use {}'s ability: {}", HEROES[k as usize].about().name, HEROES[k as usize].about().power),
+                    _ => "Free upgrade: open any tower".to_string(),
                 };
-                let w = text_w(tip, 15.) + 20.;
+                let w = text_w(&tip, 15.) + 20.;
                 rrect(r.right() - w, r.y - 34., w, 26., 8., Color::new(0.1, 0.03, 0.06, 0.85));
-                draw_text(tip, r.right() - w + 10., r.y - 16., 15., CREAM);
+                draw_text(&tip, r.right() - w + 10., r.y - 16., 15., CREAM);
             }
             if pressed && over {
                 used = Some(i);
@@ -1234,7 +1246,7 @@ impl Game {
     fn legend_choice(&mut self, m: Vec2) {
         draw_rectangle(0., 0., W, H, Color::new(0.05, 0.02, 0.04, 0.7));
         let opts = self.legend_options();
-        let (cw, ch, gap) = (190., 250., 16.);
+        let (cw, ch, gap) = (190., 280., 16.);
         let total = opts.len() as f32 * (cw + gap) - gap;
         title_c(&format!("Choose your legend ({})", AGES[self.age]), W / 2., 150., 38., GOLD_C);
         let mut picked = None;
@@ -1251,14 +1263,17 @@ impl Game {
                 heroes::draw(HEROES[i], vec2(cx, y + 126.), 1., 0., 1.5, false);
             }
             title_c(a.name, cx, y + 160., 20., DARK);
-            for (n, line) in wrap(a.bonus, cw - 20., 14.).iter().enumerate() {
+            let (bonus, power) = (format!("Passive: {}", a.bonus), format!("One-time ability: {}", a.power));
+            let passive = wrap(&bonus, cw - 20., 14.);
+            for (n, line) in passive.iter().enumerate() {
                 text_c(line, cx, y + 182. + n as f32 * 16., 14., rgb(40, 130, 80));
             }
-            for (n, line) in wrap(a.power, cw - 20., 13.).iter().take(3).enumerate() {
-                text_c(line, cx, y + 214. + n as f32 * 15., 13., rgb(130, 90, 100));
+            let top = y + 188. + passive.len() as f32 * 16.; // the ability starts under however many lines the passive took
+            for (n, line) in wrap(&power, cw - 20., 13.).iter().take(4).enumerate() {
+                text_c(line, cx, top + n as f32 * 15., 13., rgb(130, 90, 100));
             }
         }
-        text_c("Your legend waits in the Legends tab until you send them", W / 2., 470., 16., CREAM);
+        text_c("Send your legend from the Legends tab, then tap its ability (bottom-right) when you need it", W / 2., 494., 16., CREAM);
         if let Some(i) = picked {
             self.take_legend(i);
         }
@@ -1323,7 +1338,13 @@ impl Game {
         f.dmg = heavy.dmg * TROOP_BUFF.1 * vet * LEGEND_BOOST.1;
         f.legend = Some(kind);
         self.units.push(f); // between rounds it waits at the door with the others
-        self.legend_power(kind, self.track.start() + vec2(70., -10.));
+        // its one-time ability waits on the shelf for the player to fire (straight away if the shelf is full)
+        if self.prizes.len() < SHELF {
+            self.prizes.push(Prize::Power(i as u8));
+            self.say(self.track.start() + vec2(60., -60.), format!("{} ability ready: tap it in the corner", HEROES[i].about().name), GOLD_C, 22.);
+        } else {
+            self.legend_power(kind, self.track.start() + vec2(70., -10.));
+        }
     }
 
     /// (damage multiplier, fire-rate multiplier, can hit Thieves) for a tower at `p`, from staff towers and the hero.
@@ -1449,6 +1470,12 @@ impl Game {
                                 hits.push((id, st.dmg));
                                 self.tracers.push(Tracer { a: muzzle, b: to, t: 0.15 });
                                 sparks.push(to);
+                            }
+                            // the Card Shark bites: one instant, heavy hit
+                            Fire::Card if t.def == CARD_SHARK => {
+                                hits.push((id, st.dmg));
+                                self.rings.push(Ring { pos: p, r: 26., t: 0.3, color: rgb(235, 245, 250) });
+                                sparks.extend([p, p - vec2(8., 10.), p + vec2(8., -6.)]);
                             }
                             Fire::Card => self.projs.push(Proj { pos: muzzle, vel: ballistic(muzzle, to, 0.22, 0.), t: 0.22, grav: 0., look: PLook::Card, target: Target::Id(id), dmg: st.dmg, splash: 0., spin: 0., tower: !sees_thieves }),
                             _ => self.projs.push(Proj { pos: muzzle, vel: ballistic(muzzle, to, 0.55, 500.), t: 0.55, grav: 500., look: PLook::Dice, target: Target::Id(id), dmg: st.dmg, splash: st.splash, spin: 0., tower: !sees_thieves }),
@@ -2171,7 +2198,7 @@ impl Game {
             }
             ShopTab::Heroes => {
                 let a = HEROES[i].about();
-                (format!("{}, {}", a.name, a.who), a.power.to_string(), a.bonus.to_string())
+                (format!("{}, {}", a.name, a.who), format!("One-time ability: {}", a.power), format!("Passive: {}", a.bonus))
             }
         }
     }
@@ -2497,6 +2524,22 @@ mod tests {
     }
 
     #[test]
+    fn card_shark_lands_one_big_chomp() {
+        let mut g = Game::new(0, &Save::default());
+        g.wave_live = true;
+        g.spawn_enemy(2, true); // a tough target: Stone Age heavy boss
+        g.enemies[0].x = g.track.len() * 0.5;
+        let p = g.track.pos(g.enemies[0].x);
+        g.towers.push(Tower::new(p + vec2(0., 70.), CARD_SHARK, 0));
+        let hp = g.enemies[0].hp;
+        for _ in 0..6 {
+            g.update(1. / 30.);
+        }
+        let bitten = hp - g.enemies[0].hp;
+        assert!((bitten - TOWERS[CARD_SHARK].dmg).abs() < 1., "one chomp for its full damage, got {bitten}");
+    }
+
+    #[test]
     fn troops_wait_at_home_until_the_wave_starts() {
         let mut g = Game::new(0, &Save::default());
         g.spawn_troop(0, 0);
@@ -2525,6 +2568,10 @@ mod tests {
         g.age = 0;
         g.send_legend(i);
         assert_eq!(g.legends[i], 0, "sending uses the legend up");
+        assert_eq!(g.prizes, vec![Prize::Power(i as u8)], "its one-time ability waits on the shelf");
+        assert!(g.spell.is_none(), "and hasn't fired yet");
+        g.use_prize(0);
+        assert!(g.prizes.is_empty() && g.spell_on(HEROES[i]), "tapping it fires the ability");
         let l = g.units.iter().find(|u| u.legend.is_some()).expect("the legend marches out");
         assert!(l.max_hp > KINDS[0][2].hp * TROOP_BUFF.0, "legends are tougher than heavy troops");
         let d = l.dmg;

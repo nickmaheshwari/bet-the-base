@@ -19,7 +19,8 @@ const FELT: Color = rgb(28, 118, 72);
 /// Casino prizes: big wins can also drop these (see `prize_for` / `Casino::pay`).
 #[derive(Clone, Copy, PartialEq, Debug)]
 /// `Hero(i)` indexes `heroes::HEROES`; the casino emits `Hero(0)` and the game picks which hero it becomes.
-pub enum Prize { Squad, Upgrade, Meteor, Hero(u8) }
+/// `Power(i)` is a sent legend's one-time ability waiting on the shelf (the game adds it, never the casino).
+pub enum Prize { Squad, Upgrade, Meteor, Hero(u8), Power(u8) }
 
 impl Prize {
     pub fn name(self) -> &'static str {
@@ -28,6 +29,7 @@ impl Prize {
             Prize::Upgrade => "FREE UPGRADE!",
             Prize::Meteor => "METEOR!",
             Prize::Hero(_) => "NEW LEGEND!",
+            Prize::Power(_) => "LEGEND ABILITY READY!",
         }
     }
 }
@@ -752,7 +754,7 @@ impl Casino {
         let ba = self.rot + self.ball_rel;
         gloss(cx + ba.cos() * br, cy + ba.sin() * br, 4., WHITE);
 
-        let picks = [(Pick::Red, "Red pays 2x", rgb(200, 50, 60)), (Pick::Black, "Black pays 2x", rgb(70, 58, 72)), (Pick::Zero, "Zero pays 36x", rgb(60, 150, 90))];
+        let picks = [(Pick::Red, "Red pays 2x", rgb(200, 50, 60)), (Pick::Black, "Black pays 2x", rgb(70, 58, 72)), (Pick::Zero, "Green pays 36x", rgb(60, 150, 90))];
         for (i, (pick, name, c)) in picks.into_iter().enumerate() {
             let rr = Rect::new(CX + 136., Y0 + 56. + i as f32 * 36., CW - 136., 28.);
             if self.pick == pick {

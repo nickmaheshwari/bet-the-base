@@ -145,11 +145,12 @@ pub static TOWERS: [TowerDef; 17] = [
         ],
     },
     TowerDef {
-        name: "Card Shark", blurb: "Lakes only", cost: 300, fire: Fire::Card, range: 130., cooldown: 0.6, dmg: 8., splash: 0., slow: 0., income: 0, unlock: 0,
-        path_names: ["Sharp Eyes", "Quick Deal"],
+        // one big chomp on a long cooldown (`Game` bites instantly instead of throwing a card): ~23 dmg/s vs the Dealer's ~18
+        name: "Card Shark", blurb: "Lakes only", cost: 300, fire: Fire::Card, range: 130., cooldown: 2.6, dmg: 60., splash: 0., slow: 0., income: 0, unlock: 0,
+        path_names: ["Bigger Bite", "Feeding Frenzy"],
         paths: [
-            [Up { name: "Read the Room", cost: 200, range: 20., ..NO }, Up { name: "Eagle Eye", cost: 400, range: 30., ..NO }, Up { name: "Sees All", cost: 1400, range: 45., dmg: 10., ..NO }],
-            [Up { name: "Fast Fingers", cost: 220, rate: 0.8, ..NO }, Up { name: "Double Deal", cost: 420, multi: 1, ..NO }, Up { name: "Card Storm", cost: 1500, rate: 0.5, ..NO }],
+            [Up { name: "Sharp Teeth", cost: 250, dmg: 30., ..NO }, Up { name: "Jaws", cost: 550, dmg: 50., ..NO }, Up { name: "Megalodon", cost: 1700, dmg: 150., ..NO }],
+            [Up { name: "Hungry", cost: 220, rate: 0.8, ..NO }, Up { name: "Long Lunge", cost: 400, range: 40., ..NO }, Up { name: "Frenzy", cost: 1600, rate: 0.6, multi: 1, ..NO }],
         ],
     },
     TowerDef {
