@@ -1,7 +1,6 @@
 //! Front end: title screen -> main menu -> map select / Cash In Chips (permanent perks) / Shop (soon).
 use crate::gfx::*;
-use crate::bases;
-use crate::maps::{draw_prop, Biome, Track, MAPS};
+use crate::maps::{draw_prop, Track, MAPS};
 use crate::save::{Save, PERKS};
 use crate::sprites;
 use macroquad::prelude::*;
@@ -16,7 +15,7 @@ pub enum Page { Title, Main, Maps, Perks }
 /// Render targets come out vertically flipped relative to the screen in macroquad.
 const PREVIEW_FLIP_Y: bool = true;
 
-/// Draws a map exactly as the game does (ground, road, scenery, Stone Age bases) into a texture.
+/// Draw the starting layout with the same terrain, fixtures and entrances as gameplay
 fn render_preview(track: &Track) -> RenderTarget {
     let rt = render_target(W as u32, FIELD_H as u32);
     rt.texture.set_filter(FilterMode::Linear);
@@ -29,14 +28,24 @@ fn render_preview(track: &Track) -> RenderTarget {
     for p in &track.props {
         draw_prop(p, 0.);
     }
-    let snow = track.biome == Biome::Arctic;
-    bases::casino(track.start(), 0, 0., snow);
-    bases::camp(track.end(), 0, 0., snow);
+    track.draw_bases(0, 0, 0.);
     set_default_camera();
     rt
 }
 
+const SHELVES: [&str; 5] = ["Classics", "Easy", "Medium", "Hard", "Expert"];
+const PER_PAGE: usize = 3;
+
+fn shelf_maps(shelf: usize) -> Vec<usize> {
+    MAPS.iter().enumerate().filter_map(|(i, map)| {
+        let group = if i < 3 { "Classics" } else { map.difficulty };
+        (group == SHELVES[shelf]).then_some(i)
+    }).collect()
+}
+
 pub struct Menu {
+    shelf: usize,
+    map_page: usize,
     previews: Vec<RenderTarget>, // kept alive: dropping the render target discards its render pass
     time: f32,
     page: Page,
@@ -45,7 +54,7 @@ pub struct Menu {
 
 impl Menu {
     pub fn new(page: Page) -> Self {
-        Menu { previews: vec![], time: 0., page, next: None }
+        Menu { shelf: 0, map_page: 0, previews: vec![], time: 0., page, next: None }
     }
 
     /// Returns the chosen map index when the player starts a run.
@@ -166,15 +175,29 @@ impl Menu {
     }
 
     fn maps_page(&mut self, save: &mut Save, m: Vec2) -> Option<usize> {
+        let ids = shelf_maps(self.shelf);
+        let pages = ids.len().div_ceil(PER_PAGE);
+        let visible = ids.chunks(PER_PAGE).nth(self.map_page).unwrap();
         if self.previews.is_empty() {
-            // rendered inside a frame (render targets drawn before the first frame stay blank)
-            self.previews = MAPS.iter().enumerate().map(|(i, mp)| render_preview(&Track::new(mp, i as u64 + 1))).collect();
+            // Keep only this page's render targets, using the same scenery seeds as gameplay
+            self.previews = visible.iter().map(|&i| render_preview(&Track::new(&MAPS[i], i as u64 + 1))).collect();
             self.background();
         }
         self.header("Choose Your Table", save, m);
+        let burgundy = rgb(120, 28, 48);
+        let mut next_shelf = self.shelf;
+        for (i, label) in SHELVES.iter().enumerate() {
+            let r = Rect::new(196. + i as f32 * 180., 112., 168., 44.);
+            let (fill, ink) = if i == self.shelf { (GOLD_C, DARK) } else { (burgundy, CREAM) };
+            if button(r, label, true, m, fill, ink, 22.) {
+                next_shelf = i;
+            }
+        }
+        let left = (W - (visible.len() as f32 * 410. - 30.)) / 2.;
         let mut chosen = None;
-        for (i, (map, preview)) in MAPS.iter().zip(&self.previews).enumerate() {
-            let r = Rect::new(40. + i as f32 * 410., 190., 380., 290.);
+        for (slot, (&i, preview)) in visible.iter().zip(&self.previews).enumerate() {
+            let map = &MAPS[i];
+            let r = Rect::new(left + slot as f32 * 410., 204., 380., 290.);
             let (clicked, lift) = card(r, true, m, CREAM);
             if clicked {
                 chosen = Some(i);
@@ -185,15 +208,37 @@ impl Menu {
             let ph = pw * FIELD_H / W;
             rrect(px - 2.5, py - 2.5, pw + 5., ph + 5., 6., INK);
             draw_texture_ex(&preview.texture, px, py, WHITE, DrawTextureParams { dest_size: Some(vec2(pw, ph)), flip_y: PREVIEW_FLIP_Y, ..Default::default() });
-            title_at(map.name, x + 16., y + 182., 30., DARK);
+            let size = 30. * (348. / title_w(map.name, 30.)).min(1.);
+            title_at(map.name, x + 16., y + 182., size, DARK);
             draw_text(map.tagline, x + 16., y + 207., 15., rgb(120, 90, 95));
-            let dc = match map.difficulty { "Easy" => GREEN_C, "Medium" => rgb(235, 165, 60), _ => RED_C };
+            let dc = match map.difficulty { "Easy" => GREEN_C, "Medium" => rgb(235, 165, 60), "Expert" => rgb(117, 57, 168), _ => RED_C };
             panel(x + 16., y + 232., 84., 28., 14., dc);
             title_c(map.difficulty, x + 58., y + 252., 18., CREAM);
             draw_text(&format!("Best: wave {}", save.best[i]), x + 114., y + 252., 16., DARK);
             text_r(&format!("Chips x{:.1}", map.chip_mul), x + r.w - 16., y + 252., 16., rgb(185, 35, 55));
         }
-        text_c("Pick a map to open the casino doors.", W / 2., 560., 16., alpha(CREAM, 0.6));
+        let mut page = self.map_page;
+        if pages > 1 {
+            if button(Rect::new(270., 546., 150., 46.), "Previous", page > 0, m, burgundy, CREAM, 22.) || is_key_pressed(KeyCode::Left) {
+                page = page.saturating_sub(1);
+            }
+            if button(Rect::new(860., 546., 150., 46.), "Next", page + 1 < pages, m, burgundy, CREAM, 22.) || is_key_pressed(KeyCode::Right) {
+                page = (page + 1).min(pages - 1);
+            }
+            for p in 0..pages {
+                let x = W / 2. - pages as f32 * 32. + p as f32 * 64.;
+                let (fill, ink) = if p == self.map_page { (GOLD_C, DARK) } else { (burgundy, CREAM) };
+                if button(Rect::new(x + 5., 546., 54., 46.), &(p + 1).to_string(), true, m, fill, ink, 22.) {
+                    page = p;
+                }
+            }
+        }
+        if next_shelf != self.shelf || page != self.map_page {
+            self.map_page = if next_shelf == self.shelf { page } else { 0 };
+            self.shelf = next_shelf;
+            self.previews.clear();
+        }
+        text_c("Pick a map to open the casino doors.", W / 2., 642., 18., alpha(CREAM, 0.75));
         chosen
     }
 
@@ -221,5 +266,22 @@ impl Menu {
                 save.buy(i);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_table_is_selectable_once() {
+        let mut seen = vec![];
+        for shelf in 0..SHELVES.len() {
+            let ids = shelf_maps(shelf);
+            assert!(!ids.is_empty());
+            seen.extend(ids);
+        }
+        seen.sort_unstable();
+        assert_eq!(seen, (0..MAPS.len()).collect::<Vec<_>>());
     }
 }

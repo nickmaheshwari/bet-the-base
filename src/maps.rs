@@ -4,15 +4,26 @@ use crate::sprites;
 use macroquad::prelude::*;
 
 pub const ROAD_W: f32 = 46.;
+const SPLINE_STEPS: usize = 32;
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Biome { Forest, Desert, Arctic }
+pub enum Biome { Forest, Desert, Arctic, Casino }
 
+mod floor;
+mod terrain;
+mod water;
+use floor::Fixture;
+use terrain::{Landmark, Style, Terrain};
+use water::Water;
+
+#[derive(Clone, Copy)]
 pub struct MapDef {
     pub name: &'static str,
     pub tagline: &'static str,
     pub difficulty: &'static str,
-    pub biome: Biome,
+    pub terrain: Terrain,
+    /// Each waterway follows (x, y, radius) samples, with ends outside the field for rivers and inlets
+    pub water: &'static [&'static [(f32, f32, f32)]],
     /// Road control points from the casino door (left) to the goblin camp (right).
     pub pts: &'static [(f32, f32)],
     pub hp_mul: f32,
@@ -21,11 +32,12 @@ pub struct MapDef {
 }
 
 #[rustfmt::skip]
-pub static MAPS: [MapDef; 3] = [
+const CLASSICS: [MapDef; 3] = [
     // Easy: a maze. Five tight vertical switchbacks, then a three-row snake. The longest road by far, and the
     // pockets between lanes let one tower cover two or three lanes, so beginners have time and great spots.
     MapDef {
-        name: "Royal Flush Forest", tagline: "A winding maze. Plenty of time to build.", difficulty: "Easy", biome: Biome::Forest,
+        name: "Royal Flush Forest", tagline: "A winding maze. Plenty of time to build.", difficulty: "Easy", terrain: Terrain::Classic(Biome::Forest),
+        water: &[],
         pts: &[(61., 300.), (150., 300.), (190., 260.), (190., 160.), (220., 115.), (270., 115.), (300., 160.), (300., 390.),
                (330., 435.), (380., 435.), (410., 390.), (410., 160.), (440., 115.), (490., 115.), (520., 160.), (520., 390.),
                (550., 435.), (600., 435.), (630., 390.), (630., 180.), (665., 140.), (720., 135.), (1040., 135.), (1085., 165.),
@@ -34,7 +46,8 @@ pub static MAPS: [MapDef; 3] = [
     },
     // Medium: a wide three-row snake. Roomier lanes mean fewer multi-lane spots, so placement starts to matter.
     MapDef {
-        name: "Snake Eyes Sands", tagline: "A long snake with fewer sweet spots.", difficulty: "Medium", biome: Biome::Desert,
+        name: "Snake Eyes Sands", tagline: "A long snake with fewer sweet spots.", difficulty: "Medium", terrain: Terrain::Classic(Biome::Desert),
+        water: &[],
         pts: &[(61., 230.), (180., 230.), (260., 160.), (420., 120.), (760., 120.), (960., 140.), (1080., 220.), (1060., 300.),
                (900., 330.), (560., 300.), (380., 330.), (300., 400.), (420., 440.), (800., 440.), (1100., 420.), (1219., 330.)],
         hp_mul: 1.6, speed_mul: 1.05, chip_mul: 1.3,
@@ -42,12 +55,50 @@ pub static MAPS: [MapDef; 3] = [
     // Hard: one short sweeping S with long straights hugging the edges. Goblins arrive fast and almost no
     // spot covers more than one stretch of road.
     MapDef {
-        name: "Cold Deck Glacier", tagline: "Short, icy and brutal. Big chip payouts.", difficulty: "Hard", biome: Biome::Arctic,
+        name: "Cold Deck Glacier", tagline: "Short, icy and brutal. Big chip payouts.", difficulty: "Hard", terrain: Terrain::Classic(Biome::Arctic),
+        water: &[],
         pts: &[(61., 380.), (260., 410.), (470., 380.), (600., 300.), (700., 190.), (820., 120.), (1020., 115.), (1140., 160.),
                (1219., 240.)],
         hp_mul: 1.85, speed_mul: 1.1, chip_mul: 1.7,
     },
 ];
+
+mod grove;
+mod oasis;
+mod fjord;
+mod canopy;
+mod mesa;
+mod shelf;
+mod thicket;
+mod canyon;
+mod summit;
+mod vault;
+
+const PACKS: [[MapDef; 5]; 10] = [
+    grove::GROVE, oasis::OASIS, fjord::FJORD,
+    canopy::CANOPY, mesa::MESA, shelf::SHELF,
+    thicket::THICKET, canyon::CANYON, summit::SUMMIT,
+    vault::VAULT,
+];
+
+// Indices are save keys and scenery seeds, so append new maps after the original packs
+const PACK_END: usize = CLASSICS.len() + PACKS.len() * PACKS[0].len();
+pub const MAP_COUNT: usize = PACK_END + 1;
+pub static MAPS: [MapDef; MAP_COUNT] = {
+    let mut maps = [CLASSICS[0]; MAP_COUNT];
+    let mut i = 0;
+    while i < PACK_END {
+        maps[i] = if i < CLASSICS.len() {
+            CLASSICS[i]
+        } else {
+            let n = i - CLASSICS.len();
+            PACKS[n / PACKS[0].len()][n % PACKS[0].len()]
+        };
+        i += 1;
+    }
+    maps[PACK_END] = floor::VELVET_ROYALE;
+    maps
+};
 
 pub struct Palette { pub ground: Color, pub patch: Color, pub tick: Color, pub road: Color, pub edge: Color, pub line: Color }
 
@@ -65,6 +116,7 @@ pub fn palette(b: Biome) -> Palette {
             ground: rgb(226, 236, 246), patch: rgb(210, 225, 240), tick: rgb(186, 204, 224),
             road: rgb(156, 182, 206), edge: rgb(90, 112, 142), line: rgb(206, 224, 242),
         },
+        Biome::Casino => floor::PALETTE,
     }
 }
 
@@ -73,14 +125,24 @@ pub enum PropKind {
     Tree, Pine, Bush, Rock, Pond, Flowers, Mushroom, Dice,
     Cactus, Mesa, Barrel, Sandstone, Skull, Bones, Tumbleweed, Chips,
     SnowPine, Snowman, IceRock, IcePond, Tuft, Drift, Card,
+    Fixture(Fixture),
 }
 
-pub struct Prop { pub pos: Vec2, pub r: f32, pub kind: PropKind }
+pub struct Prop { pub pos: Vec2, pub r: f32, pub kind: PropKind, landmark: Option<Landmark> }
 
 impl Prop {
     /// Big props block tower placement, like obstacles in BTD.
     pub fn blocks(&self) -> bool {
         !matches!(self.kind, PropKind::Flowers | PropKind::Mushroom | PropKind::Bones | PropKind::Tuft | PropKind::Skull | PropKind::Tumbleweed | PropKind::Chips)
+    }
+
+    /// Furniture uses its full rectangular footprint, outdoor props use a radius
+    pub fn overlaps(&self, p: Vec2, radius: f32) -> bool {
+        if let PropKind::Fixture(item) = self.kind {
+            let delta = (p - self.pos).abs() - item.size() * 0.5;
+            return delta.max(Vec2::ZERO).length_squared() <= radius * radius;
+        }
+        self.blocks() && self.pos.distance(p) <= self.r + radius
     }
 }
 
@@ -89,6 +151,8 @@ pub struct Track {
     cum: Vec<f32>,
     pub props: Vec<Prop>,
     pub biome: Biome,
+    style: Option<Style>,
+    water: Water,
     ticks: Vec<Vec2>,
     patches: Vec<(Vec2, f32, f32)>,
     dashes: Vec<(Vec2, Vec2)>,
@@ -102,8 +166,8 @@ fn spline(ctrl: &[Vec2]) -> Vec<Vec2> {
     let mut out = vec![];
     for i in 0..n - 1 {
         let (p0, p1, p2, p3) = (ctrl[i.saturating_sub(1)], ctrl[i], ctrl[i + 1], ctrl[(i + 2).min(n - 1)]);
-        for k in 0..32 {
-            let t = k as f32 / 32.;
+        for k in 0..SPLINE_STEPS {
+            let t = k as f32 / SPLINE_STEPS as f32;
             let (t2, t3) = (t * t, t * t * t);
             out.push(0.5 * ((2. * p1) + (p2 - p0) * t + (2. * p0 - 5. * p1 + 4. * p2 - p3) * t2 + (3. * p1 - p0 - 3. * p2 + p3) * t3));
         }
@@ -120,9 +184,16 @@ impl Track {
         for w in pts.windows(2) {
             cum.push(cum[cum.len() - 1] + w[0].distance(w[1]));
         }
+        let (biome, style) = map.terrain.style(seed);
+        let water = Water::new(map.water, seed);
         let mut t = Track {
-            pts, cum, props: vec![], biome: map.biome, ticks: vec![], patches: vec![], dashes: vec![], marks: vec![], tracks: vec![],
+            pts, cum, props: vec![], biome, style, water, ticks: vec![], patches: vec![], dashes: vec![], marks: vec![], tracks: vec![],
         };
+        t.find_bridges();
+        if biome == Biome::Casino {
+            t.props = floor::furniture();
+            return t;
+        }
         let mut rng = Lcg(seed.wrapping_mul(0x9E3779B97F4A7C15) | 1);
         let len = t.len();
 
@@ -146,18 +217,24 @@ impl Track {
         }
 
         let rnd = |rng: &mut Lcg| vec2(rng.range(10., W - 10.), rng.range(64., FIELD_H - 8.));
+        // Consume the same ground samples on every style to keep obstacle positions stable
         for _ in 0..14 {
             let p = rnd(&mut rng);
-            t.patches.push((p, rng.range(60., 140.), rng.range(25., 55.)));
+            let patch = (p, rng.range(60., 140.), rng.range(25., 55.));
+            if t.style.is_none() {
+                t.patches.push(patch);
+            }
         }
+        let ticks = t.style.is_none() || biome == Biome::Arctic;
         for _ in 0..420 {
             let p = rnd(&mut rng);
-            if t.dist_to(p) > ROAD_W / 2. + 10. {
+            if ticks && t.dist_to(p) > ROAD_W / 2. + 10. {
                 t.ticks.push(p);
             }
         }
 
-        let (big, small): (&[(PropKind, f32, f32, f32)], &[PropKind]) = match map.biome {
+        let (big, small): (&[(PropKind, f32, f32, f32)], &[PropKind]) = match biome {
+            Biome::Casino => unreachable!(),
             Biome::Forest => (&[(PropKind::Tree, 5., 17., 23.), (PropKind::Pine, 3., 14., 18.), (PropKind::Bush, 2., 10., 13.), (PropKind::Rock, 2., 9., 13.), (PropKind::Pond, 0.6, 26., 32.), (PropKind::Dice, 0.5, 10., 12.)], &[PropKind::Flowers, PropKind::Mushroom]),
             Biome::Desert => (&[(PropKind::Cactus, 5., 12., 16.), (PropKind::Mesa, 2., 20., 27.), (PropKind::Sandstone, 2., 9., 14.), (PropKind::Barrel, 2., 9., 11.)], &[PropKind::Bones, PropKind::Skull, PropKind::Tumbleweed, PropKind::Chips]),
             Biome::Arctic => (&[(PropKind::SnowPine, 5., 13., 18.), (PropKind::IceRock, 2., 10., 15.), (PropKind::Snowman, 1., 12., 13.), (PropKind::IcePond, 0.7, 26., 32.), (PropKind::Drift, 1.5, 12., 16.), (PropKind::Card, 0.5, 11., 13.)], &[PropKind::Tuft]),
@@ -177,13 +254,16 @@ impl Track {
                 break;
             };
             let near_base = p.x < 130. || p.x > W - 130.;
-            if p.y < 80. + r || near_base || t.dist_to(p) < ROAD_W / 2. + r + 10. || t.props.iter().any(|q| q.pos.distance(p) < q.r + r + 14.) {
+            if p.y < 80. + r || near_base || t.water.touches(p, r + 8.) || t.dist_to(p) < ROAD_W / 2. + r + 10. || t.props.iter().any(|q| q.pos.distance(p) < q.r + r + 14.) {
                 continue;
             }
-            t.props.push(Prop { pos: p, r, kind });
+            t.props.push(Prop { pos: p, r, kind, landmark: None });
             if is_big { nbig += 1 } else { nsmall += 1 }
         }
         t.props.sort_by(|a, b| a.pos.y.total_cmp(&b.pos.y));
+        if let Some(style) = &t.style {
+            style.dress(&mut t.props);
+        }
         t
     }
 
@@ -216,14 +296,34 @@ impl Track {
         }).fold(f32::INFINITY, f32::min)
     }
 
+    pub fn draw_bases(&self, age: usize, goblin_age: usize, time: f32) {
+        if self.biome == Biome::Casino {
+            floor::entrance(self.start(), false, age, time);
+            floor::entrance(self.end(), true, goblin_age, time);
+        } else {
+            let snow = self.biome == Biome::Arctic;
+            crate::bases::casino(self.start(), age, time, snow);
+            crate::bases::camp(self.end(), goblin_age, time, snow);
+        }
+    }
+
     pub fn draw_ground(&self, time: f32) {
+        if self.biome == Biome::Casino {
+            floor::carpet(time);
+            return;
+        }
         let pal = palette(self.biome);
-        draw_rectangle(0., 0., W, FIELD_H, pal.ground);
-        for &(c, w, h) in &self.patches {
-            draw_ellipse(c.x, c.y, w, h, 0., pal.patch);
+        if let Some(style) = &self.style {
+            style.draw_ground();
+        } else {
+            draw_rectangle(0., 0., W, FIELD_H, pal.ground);
+            for &(c, w, h) in &self.patches {
+                draw_ellipse(c.x, c.y, w, h, 0., pal.patch);
+            }
         }
         for (i, p) in self.ticks.iter().enumerate() {
             match self.biome {
+                Biome::Casino => unreachable!(),
                 Biome::Forest => {
                     draw_line(p.x - 3., p.y - 4., p.x, p.y, 1.5, pal.tick);
                     draw_line(p.x + 3., p.y - 4., p.x, p.y, 1.5, pal.tick);
@@ -243,10 +343,14 @@ impl Track {
                 }
             }
         }
+        self.water.draw(self.biome, time);
     }
 
     pub fn draw_road(&self) {
-        let pal = palette(self.biome);
+        let mut pal = palette(self.biome);
+        if let Some(style) = &self.style {
+            pal = style.road_palette(pal);
+        }
         let r = ROAD_W / 2.;
         for q in &self.pts {
             draw_circle(q.x, q.y + 4., r + 5., Color::new(0., 0., 0., 0.08));
@@ -261,6 +365,7 @@ impl Track {
             draw_circle(q.x, q.y - 1.5, r - 2., pal.road);
         }
         match self.biome {
+            Biome::Casino => floor::runner(self),
             Biome::Forest => {
                 for &(p, a) in &self.marks {
                     draw_ellipse(p.x, p.y, 5., 3.4, a.to_degrees(), shade(pal.road, 0.86));
@@ -285,6 +390,7 @@ impl Track {
         for &(a, b) in &self.dashes {
             draw_line(a.x, a.y - 1., b.x, b.y - 1., 3., pal.line);
         }
+        self.draw_bridges();
     }
 }
 
@@ -292,6 +398,7 @@ impl Track {
 fn painted(kind: PropKind, r: f32) -> (Biome, u8, f32, f32, bool, bool) {
     use PropKind::*;
     match kind {
+        Fixture(_) => unreachable!(),
         Tree => (Biome::Forest, 0, 2.6, 0.9, true, true),
         Pine => (Biome::Forest, 1, 2.2, 1.0, true, true),
         Bush => (Biome::Forest, 2, 2.4, 0.6, true, true),
@@ -319,8 +426,16 @@ fn painted(kind: PropKind, r: f32) -> (Biome, u8, f32, f32, bool, bool) {
 }
 
 pub fn draw_prop(pr: &Prop, time: f32) {
+    if let PropKind::Fixture(item) = pr.kind {
+        item.draw(pr.pos, time);
+        return;
+    }
     let (x0, y, r) = (pr.pos.x, pr.pos.y, pr.r);
     let sway = (time * 1.3 + x0 * 0.07).sin() * 1.6; // canopies drift in the breeze
+    if let Some(landmark) = pr.landmark {
+        landmark.draw(pr.pos, r, sway);
+        return;
+    }
     let (biome, cell, wk, base, sways, shadowed) = painted(pr.kind, r);
     let gy = y + base * r;
     if shadowed {
@@ -331,6 +446,7 @@ pub fn draw_prop(pr: &Prop, time: f32) {
     }
     let x = x0;
     match pr.kind {
+        PropKind::Fixture(_) => unreachable!(),
         PropKind::Tree => {
             shadow(x + 3., y + r * 0.9, r * 0.9, r * 0.32);
             boxy(x - 3., y + r * 0.3, 6., r * 0.6, rgb(125, 90, 65));
@@ -449,6 +565,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn terrain_keeps_build_sites_and_uses_every_landmark() {
+        let mut seen = [false; 12];
+        for (i, map) in MAPS.iter().enumerate() {
+            let seed = i as u64 + 1;
+            let track = Track::new(map, seed);
+            if i < CLASSICS.len() {
+                assert!(track.style.is_none() && track.props.iter().all(|p| p.landmark.is_none()));
+                continue;
+            }
+            if track.biome == Biome::Casino {
+                assert!(track.props.iter().all(|p| matches!(p.kind, PropKind::Fixture(_))));
+                continue;
+            }
+            let plain = MapDef { terrain: Terrain::Classic(track.biome), ..*map };
+            let base = Track::new(&plain, seed);
+            assert_eq!(track.props.len(), base.props.len(), "{}", map.name);
+            assert!(track.props.iter().any(|p| p.landmark.is_some()), "{}", map.name);
+            for (p, q) in track.props.iter().zip(&base.props) {
+                assert_eq!((p.pos, p.r, p.blocks()), (q.pos, q.r, q.blocks()), "{}", map.name);
+                if let Some(cell) = p.landmark {
+                    assert!(p.blocks());
+                    let row = match track.biome { Biome::Forest => 0, Biome::Desert => 1, Biome::Arctic => 2, Biome::Casino => unreachable!() };
+                    assert_eq!(cell as usize / 4, row, "{}", map.name);
+                    seen[cell as usize] = true;
+                }
+            }
+        }
+        assert!(seen.into_iter().all(|used| used));
+    }
+
+    #[test]
     fn roads_run_from_casino_to_camp() {
         for (i, m) in MAPS.iter().enumerate() {
             let t = Track::new(m, i as u64 + 1);
@@ -474,7 +621,7 @@ mod tests {
 
     #[test]
     fn difficulty_curve_shortens_the_road() {
-        let lens: Vec<f32> = MAPS.iter().enumerate().map(|(i, m)| Track::new(m, i as u64 + 1).len()).collect();
+        let lens: Vec<f32> = CLASSICS.iter().enumerate().map(|(i, m)| Track::new(m, i as u64 + 1).len()).collect();
         assert!(lens[0] > lens[1] * 1.15 && lens[1] > lens[2] * 1.3, "easy > medium > hard road length: {lens:?}");
     }
 }
