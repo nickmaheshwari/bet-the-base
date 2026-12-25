@@ -1,4 +1,5 @@
 //! Shared drawing helpers: flat shapes with a thin dark outline, matching assets/reference.png.
+use macroquad::camera::Camera;
 use macroquad::models::{draw_mesh, Mesh, Vertex};
 use macroquad::prelude::*;
 use macroquad::window::get_internal_gl;
@@ -168,16 +169,6 @@ pub fn chip(x: f32, y: f32, r: f32, c: Color) {
 }
 
 /// Side-on stack of `n` chips with its base at y.
-pub fn chip_stack(x: f32, y: f32, n: usize, c: Color) {
-    for i in 0..n {
-        let cy = y - i as f32 * 4.;
-        draw_ellipse(x, cy, 15., 7., 0., INK);
-        draw_ellipse(x, cy - 1., 12.5, 5., 0., c);
-        draw_rectangle(x - 2., cy - 3., 4., 3., CREAM);
-    }
-    draw_ellipse(x, y - (n as f32 - 1.) * 4. - 1., 6., 2.4, 0., shade(c, 1.3));
-}
-
 /// Card suits: 0 spade, 1 heart, 2 diamond, 3 club. `k` is roughly the half-size.
 pub fn suit(s: u8, x: f32, y: f32, k: f32, c: Color) {
     match s % 4 {
@@ -257,6 +248,43 @@ pub fn wrap(t: &str, max_w: f32, size: f32) -> Vec<String> {
     lines
 }
 
+/// The game is laid out on a fixed W x H canvas. This camera draws it into the window, scaled to fit
+/// with letterbox bars, so the desktop window can be resized, maximized or made fullscreen.
+pub struct ScreenCam(pub Vec2); // .0 = screen-shake offset
+impl Camera for ScreenCam {
+    fn matrix(&self) -> Mat4 {
+        Mat4::orthographic_rh_gl(self.0.x, W + self.0.x, H + self.0.y, self.0.y, -1., 1.)
+    }
+    fn depth_enabled(&self) -> bool {
+        false
+    }
+    fn render_pass(&self) -> Option<RenderPass> {
+        None
+    }
+    fn viewport(&self) -> Option<(i32, i32, i32, i32)> {
+        let (x, y, w, h) = letterbox();
+        let d = screen_dpi_scale();
+        Some(((x * d) as i32, (y * d) as i32, (w * d) as i32, (h * d) as i32))
+    }
+}
+
+/// (x, y, w, h) of the game canvas inside the window.
+pub fn letterbox() -> (f32, f32, f32, f32) {
+    let (sw, sh) = (screen_width(), screen_height());
+    let k = (sw / W).min(sh / H);
+    ((sw - W * k) / 2., (sh - H * k) / 2., W * k, H * k)
+}
+
+/// Window pixels -> game canvas coordinates.
+pub fn to_game(p: Vec2) -> Vec2 {
+    let (x, y, w, _) = letterbox();
+    (p - vec2(x, y)) * (W / w)
+}
+
+pub fn use_screen() {
+    set_camera(&ScreenCam(Vec2::ZERO));
+}
+
 pub fn text_c(t: &str, cx: f32, y: f32, size: f32, c: Color) {
     draw_text(t, cx - text_w(t, size) / 2., y, size, c);
 }
@@ -317,7 +345,11 @@ pub fn bar_pill(x: f32, y: f32, w: f32, h: f32, frac: f32, fill: Color, left: &s
 pub fn clip(r: Option<Rect>) {
     // SAFETY: macroquad's internal GL is only touched from the main thread, between draw calls.
     unsafe {
-        get_internal_gl().quad_gl.scissor(r.map(|r| (r.x as i32, r.y as i32, r.w as i32, r.h as i32)));
+        // the scissor works in window pixels, so map the game-canvas rect through the letterbox
+        let (lx, ly, w, _) = letterbox();
+        let (k, d) = (w / W, screen_dpi_scale());
+        let px = |v: f32| (v * d) as i32;
+        get_internal_gl().quad_gl.scissor(r.map(|r| (px(lx + r.x * k), px(ly + r.y * k), px(r.w * k), px(r.h * k))));
     }
 }
 

@@ -68,6 +68,8 @@ pub static KINDS: [[Kind; 3]; 6] = [
 
 /// Special goblins mixed into later waves (stats are Stone Age; `game::spawn_enemy` scales them by era).
 /// Thieves can't be hit by towers. Saboteurs knock nearby towers out for a few seconds.
+/// Base stats for legends walking the road (their health and damage are set from the current era when sent).
+pub static LEGEND: Kind = Kind { name: "Legend", look: Look::Knight, shot: Shot::Melee, cost: 0, hp: 1., dmg: 1., range: 10., cooldown: 0.9, speed: 46., size: 15., color: rgb(240, 190, 50) };
 pub static THIEF: Kind = Kind { name: "Thief", look: Look::Thief, shot: Shot::Melee, cost: 0, hp: 70., dmg: 8., range: 6., cooldown: 0.8, speed: 58., size: 12., color: rgb(55, 50, 70) };
 pub static SABOTEUR: Kind = Kind { name: "Saboteur", look: Look::Saboteur, shot: Shot::Melee, cost: 0, hp: 90., dmg: 10., range: 6., cooldown: 1.0, speed: 40., size: 13., color: rgb(150, 95, 50) };
 

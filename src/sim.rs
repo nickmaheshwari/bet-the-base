@@ -65,6 +65,9 @@ impl Bot {
 
     fn act(&mut self, g: &mut Game) {
         g.evolve();
+        if !g.wave_live && g.siege.is_none() && g.break_t <= 0. {
+            g.start_wave(); // players start waves themselves; the bot keeps the old break length
+        }
         if self.style == Style::Gambler && g.wave > self.last_wave && !g.wave_live {
             // between waves, put a quarter of the bank on red
             self.last_wave = g.wave;

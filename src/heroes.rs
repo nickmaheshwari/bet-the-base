@@ -1,39 +1,43 @@
-//! Heroes: figures from history (ported from the collaborator's BetTheBase: roster, bonuses, powers and drawings).
-//! Every hero starts locked in the Heroes tab; a full heat bar or three stars on the slots unlocks one.
-//! One hero at a time stands beside the road: it shoots (even at Thieves), gives a bonus just by being there,
-//! and has a power on a cooldown. Unlocking a hero you already have levels yours up.
+//! Legends (called heroes in code): figures from history and the casino/crime world (ported from the collaborator's BetTheBase: roster, bonuses, powers and drawings).
+//! Every hero starts locked in the Legends tab; a full heat bar or three stars on the slots unlocks one.
+//! Legends are won at the casino and sent down the road like super-troops: tough, hard-hitting and temporary.
+//! While one is alive it gives its bonus; its power fires once as it marches out.
 use crate::fig::Fig;
 use crate::gfx::shadow;
 use macroquad::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum HeroKind { Otzi, Gilgamesh, Ramesses, Leonidas, Joan, Leonardo, Lincoln, Napoleon, Turing, Roosevelt, Armstrong }
+pub enum HeroKind {
+    Otzi, Gilgamesh, Ramesses, Leonidas, Joan, Leonardo, Lincoln, Napoleon, Roosevelt, Armstrong,
+    Casanova, DocHolliday, WildBill, Capone, Bugsy, // crime and casino legends
+}
 
 /// In the order of the ages they come from (Bronze Age first).
-pub const HEROES: [HeroKind; 11] = [
-    HeroKind::Otzi, HeroKind::Gilgamesh, HeroKind::Ramesses, HeroKind::Leonidas, HeroKind::Joan, HeroKind::Leonardo,
-    HeroKind::Lincoln, HeroKind::Napoleon, HeroKind::Turing, HeroKind::Roosevelt, HeroKind::Armstrong,
+pub const HEROES: [HeroKind; 15] = [
+    HeroKind::Otzi, HeroKind::Gilgamesh, HeroKind::Ramesses, HeroKind::Leonidas, HeroKind::Joan, HeroKind::Leonardo, HeroKind::Casanova,
+    HeroKind::Lincoln, HeroKind::Napoleon, HeroKind::DocHolliday, HeroKind::WildBill,
+    HeroKind::Roosevelt, HeroKind::Capone, HeroKind::Bugsy, HeroKind::Armstrong,
 ];
-pub const RANGE: f32 = 150.;
-pub const POWER_CD: f32 = 40.;
-const WARM_UP: f32 = 6.;
-
 pub struct About { pub name: &'static str, pub who: &'static str, pub bonus: &'static str, pub power: &'static str, pub age: usize }
 
 impl HeroKind {
     pub fn about(self) -> About {
         let (name, who, bonus, power, age) = match self {
-            HeroKind::Otzi => ("Otzi", "the Iceman of the Alps", "Towers hit 15% harder", "Ice Age: freezes every goblin", 1),
-            HeroKind::Gilgamesh => ("Gilgamesh", "the king of Uruk", "Troops have 20% more health", "Walls of Uruk: heals your casino, which can't be hurt for 10s", 1),
-            HeroKind::Ramesses => ("Ramesses II", "the great pharaoh", "30% more gold for clearing waves", "Sandstorm: hurts and slows every goblin", 1),
+            HeroKind::Otzi => ("Otzi", "the Iceman of the Alps", "Towers hit 15% harder", "Ice Age: freezes every goblin", 0),
+            HeroKind::Gilgamesh => ("Gilgamesh", "the king of Uruk", "Troops have 20% more health", "Walls of Uruk: heals your casino, which can't be hurt for 10s", 0),
+            HeroKind::Ramesses => ("Ramesses II", "the great pharaoh", "30% more gold for clearing waves", "Sandstorm: hurts and slows every goblin", 0),
             HeroKind::Leonidas => ("Leonidas", "the king of Sparta", "Melee troops hit 30% harder", "Last Stand: no troop can fall for 6s", 1),
             HeroKind::Joan => ("Joan of Arc", "the Maid of Orleans", "Troops hit 20% harder", "Miracle: heals all troops, who hit 50% harder for 8s", 2),
             HeroKind::Leonardo => ("Da Vinci", "the Renaissance master", "Towers and upgrades cost 15% less", "War Machines: towers fire 2.5x as fast for 7s", 2),
             HeroKind::Lincoln => ("Lincoln", "the 16th US president", "Troops train 30% faster", "Call to Arms: free volunteers march out", 3),
             HeroKind::Napoleon => ("Napoleon", "the emperor of the French", "Ranged troops hit 25% harder", "Grand Battery: cannonballs rain on the goblins", 3),
-            HeroKind::Turing => ("Alan Turing", "the codebreaker", "Goblins walk 10% slower", "Code Cracked: every goblin walks backwards for 3.5s", 4),
-            HeroKind::Roosevelt => ("Teddy Roosevelt", "the Rough Rider", "Troops walk 25% faster", "Charge!: troops run and strike twice as fast for 7s", 4),
+            HeroKind::Roosevelt => ("Roosevelt", "the Rough Rider", "Troops walk 25% faster", "Charge!: troops run and strike twice as fast for 7s", 4),
             HeroKind::Armstrong => ("Armstrong", "the first on the Moon", "Towers fire 20% faster", "Giant Leap: a rocket hits every goblin", 5),
+            HeroKind::Casanova => ("Casanova", "the gambler and charmer of Venice", "Goblins pay 20% more gold", "Charm: every goblin stops to swoon for 4s", 2),
+            HeroKind::DocHolliday => ("Doc Holliday", "the gambler of the O.K. Corral", "Towers hit 10% harder", "O.K. Corral: 12 revolver shots at random goblins", 3),
+            HeroKind::WildBill => ("Wild Bill", "who held the dead man's hand", "Every tower can hit Thieves", "Dead Man's Hand: 8 shots at the toughest goblins", 3),
+            HeroKind::Capone => ("Al Capone", "Chicago's most famous gangster", "Slot Machines pay 50% more", "Protection Racket: every goblin on the road pays up", 4),
+            HeroKind::Bugsy => ("Bugsy Siegel", "who built the Flamingo in Las Vegas", "Your casino heals 5% after each wave", "Flamingo Lights: goblins are dazzled and can't hurt troops for 6s", 4),
         };
         About { name, who, bonus, power, age }
     }
@@ -47,28 +51,10 @@ impl HeroKind {
             HeroKind::Leonidas => 6.,
             HeroKind::Joan => 8.,
             HeroKind::Leonardo | HeroKind::Roosevelt => 7.,
-            HeroKind::Turing => 3.5,
+            HeroKind::Casanova => 4.,
+            HeroKind::Bugsy => 6.,
             _ => 0.,
         }
-    }
-}
-
-pub struct Hero { pub kind: HeroKind, pub pos: Vec2, pub cd: f32, pub anim: f32, pub aim: f32, pub power_cd: f32 }
-
-impl Hero {
-    pub fn new(kind: HeroKind, pos: Vec2) -> Self {
-        Hero { kind, pos, cd: 0., anim: 0., aim: 0., power_cd: WARM_UP }
-    }
-    /// Shot damage: grows with level and partly keeps pace with goblin health, so a hero alone can't hold the road.
-    pub fn dmg(level: u32, hp_scale: f32) -> f32 {
-        12. * 1.1f32.powi(level as i32 - 1) * hp_scale.powf(0.55)
-    }
-    pub fn power_ready(&self) -> bool {
-        self.power_cd <= 0.
-    }
-    /// Where the power button floats.
-    pub fn button(&self) -> Rect {
-        Rect::new(self.pos.x - 36., self.pos.y - 96., 72., 22.)
     }
 }
 
@@ -85,7 +71,12 @@ pub fn draw(kind: HeroKind, pos: Vec2, dir: f32, act: f32, s: f32, silhouette: b
     let mut pad = Fig::new(pos.x, pos.y, 1., s);
     pad.cap((-14., 0.), (14., 0.), 5., GOLD);
     pad.draw(0., 1., false);
-    let mut f = Fig::new(pos.x, pos.y + 1., dir, s * 0.85);
+    figure_at(kind, pos + vec2(0., 1.), dir, act, s, silhouette);
+}
+
+/// Just the legend's figure, feet at `pos` (legends walking the road; no pad).
+pub fn figure_at(kind: HeroKind, pos: Vec2, dir: f32, act: f32, s: f32, silhouette: bool) {
+    let mut f = Fig::new(pos.x, pos.y, dir, s * 0.85);
     figure(&mut f, kind, rgb(0x2a9d9a), act);
     if silhouette {
         f.silhouette();
@@ -197,30 +188,6 @@ fn figure(f: &mut Fig, hero: HeroKind, cloth: Color, act: f32) {
                 f.cap((16.5, y + up), (22.0, y + 1.0 + up), 0.7, STONE);
             }
             f.cap((4.0, 29.0), (15.0, 25.0 + up), 3.2, black);
-        }
-        HeroKind::Turing => {
-            // His machine, full of turning drums
-            f.poly(&[(-34.0, 2.0), (-11.0, 2.0), (-11.0, 42.0), (-34.0, 42.0)], GUNMETAL);
-            for i in 0..6 {
-                let (x, y) = (-28.0 + (i % 2) as f32 * 11.0, 10.0 + (i / 2) as f32 * 12.0);
-                f.dot(x, y, 3.6, [gold, cloth, rgb(0xd86a4a)][i / 2]);
-            }
-            let tweed = rgb(0x8a7552);
-            f.legs(0.0, rgb(0x4c4a55));
-            f.cap((0.0, 18.0), (0.0, 29.0), 8.5, tweed);
-            f.poly(&[(2.0, 23.0), (8.0, 25.0), (7.0, 36.0), (3.0, 36.0)], CREAM);
-            f.cap((6.0, 24.0), (6.0, 32.0), 1.3, cloth);
-            f.face(2.0, 43.0, SKIN);
-            // Dark hair with a neat parting
-            f.cap((-6.0, 43.0), (-5.0, 50.0), 3.0, INK);
-            f.cap((-4.0, 51.5), (9.0, 51.0), 3.4, rgb(0x3a2a2c));
-            f.eye(7.5, 43.0);
-            // A strip of code
-            f.poly(&[(13.0, 24.0 + up), (36.0, 28.0 + up), (36.0, 35.0 + up), (13.0, 31.0 + up)], CREAM);
-            for i in 0..4 {
-                f.dot(17.5 + i as f32 * 5.0, 28.4 + i as f32 * 0.9 + up, 0.9, INK);
-            }
-            f.cap((3.0, 28.0), (14.0, 26.0 + up), 3.1, tweed);
         }
         HeroKind::Armstrong => {
             // A flag on a stiff wire, since there is no wind up there
@@ -347,6 +314,92 @@ fn figure(f: &mut Fig, hero: HeroKind, cloth: Color, act: f32) {
             f.cap((14.0, 10.0 + up), (25.0, 46.0 + up), 3.6, WOOD);
             f.dot(26.0, 49.0 + up, 5.0, WOOD);
             f.cap((6.0, 30.0), (17.0, 22.0 + up), 3.6, khaki);
+        }
+        HeroKind::Casanova => {
+            let coat = rgb(0x7a2e5e);
+            f.legs(0.0, rgb(0xe9e0d0));
+            f.poly(&[(-11.0, 8.0), (11.0, 8.0), (8.0, 32.0), (-8.0, 32.0)], coat);
+            f.cap((-1.0, 30.0), (5.0, 30.0), 2.6, CREAM); // lace cravat
+            f.cap((-8.0, 36.0), (-11.0, 48.0), 4.0, rgb(0xe6e2dc)); // powdered wig
+            f.face(2.0, 43.0, SKIN);
+            f.cap((-7.0, 51.0), (8.0, 51.0), 4.0, rgb(0xe6e2dc));
+            f.eye(7.5, 43.0);
+            f.poly(&[(-12.0, 52.0), (14.0, 52.0), (8.0, 58.0), (-6.0, 58.0)], INK); // tricorn
+            // a rose held out
+            f.cap((4.0, 28.0), (16.0, 30.0 + up), 3.0, coat);
+            f.cap((16.0, 30.0 + up), (22.0, 36.0 + up), 0.9, rgb(0x3f8f4a));
+            f.dot(23.0, 37.0 + up, 3.0, rgb(0xd8392f));
+        }
+        HeroKind::DocHolliday => {
+            let black = rgb(0x2c2733);
+            f.legs(0.0, black);
+            f.poly(&[(-10.0, 7.0), (9.0, 7.0), (8.0, 32.0), (-7.0, 32.0)], black);
+            f.poly(&[(1.0, 22.0), (8.0, 22.0), (7.0, 34.0), (3.0, 34.0)], rgb(0x9a7c48)); // waistcoat
+            f.cap((3.0, 33.0), (7.0, 33.0), 1.4, gold); // watch chain
+            f.face(2.0, 43.0, SKIN);
+            f.cap((4.0, 39.0), (11.0, 39.0), 1.8, HAIR); // moustache
+            f.eye(7.5, 44.0);
+            f.cap((-12.0, 50.0), (15.0, 50.0), 2.0, black); // wide hat
+            f.poly(&[(-6.0, 50.0), (9.0, 50.0), (7.0, 58.0), (-4.0, 58.0)], black);
+            f.cap((4.0, 28.0), (15.0, 30.0 + up), 3.0, black);
+            f.cap((15.0, 30.0 + up), (24.0, 32.0 + up), 2.0, GUNMETAL); // revolver
+        }
+        HeroKind::WildBill => {
+            let buck = rgb(0xb08a5a);
+            f.legs(0.0, rgb(0x5a4632));
+            f.cap((0.0, 18.0), (0.0, 30.0), 9.0, buck);
+            for y in [14.0, 19.0, 24.0] {
+                f.cap((-9.0, y), (-12.0, y - 3.0), 1.0, rgb(0x8a6a40)); // fringe
+            }
+            f.cap((-8.0, 36.0), (-10.0, 26.0), 4.5, rgb(0x7a5230)); // long hair
+            f.face(2.0, 43.0, SKIN);
+            f.cap((4.0, 39.5), (11.0, 39.0), 1.8, rgb(0x7a5230));
+            f.eye(7.5, 44.0);
+            f.cap((-11.0, 50.0), (14.0, 50.0), 2.0, rgb(0x4a3624));
+            f.poly(&[(-6.0, 50.0), (9.0, 50.0), (6.0, 59.0), (-4.0, 59.0)], rgb(0x4a3624));
+            // the dead man's hand: aces and eights
+            f.cap((4.0, 28.0), (14.0, 30.0 + up), 3.0, buck);
+            for i in 0..3 {
+                let x = 15.0 + i as f32 * 3.0;
+                f.poly(&[(x, 28.0 + up), (x + 5.0, 29.0 + up), (x + 4.0, 38.0 + up), (x - 1.0, 37.0 + up)], CREAM);
+            }
+        }
+        HeroKind::Capone => {
+            let suit = rgb(0x4a4a5a);
+            f.legs(0.0, suit);
+            f.poly(&[(-11.0, 7.0), (11.0, 7.0), (9.0, 33.0), (-9.0, 33.0)], suit);
+            for x in [-5.0, 0.0, 5.0] {
+                f.cap((x, 9.0), (x, 31.0), 0.6, rgb(0x6c6c80)); // pinstripes
+            }
+            f.poly(&[(1.0, 22.0), (6.0, 22.0), (5.0, 34.0), (2.0, 34.0)], CREAM);
+            f.cap((3.5, 24.0), (3.5, 32.0), 1.2, cloth); // tie
+            f.face(2.0, 44.0, SKIN);
+            f.eye(7.5, 45.0);
+            f.cap((6.0, 38.0), (13.0, 37.0), 1.3, rgb(0x9a6236)); // cigar
+            f.dot(13.5, 37.0, 1.3, rgb(0xf0902c));
+            f.cap((-12.0, 51.0), (15.0, 51.0), 2.0, rgb(0x6a5a48)); // fedora
+            f.poly(&[(-7.0, 51.0), (10.0, 51.0), (8.0, 59.0), (-5.0, 59.0)], rgb(0x6a5a48));
+            f.cap((-6.0, 53.0), (9.0, 53.0), 1.4, INK);
+            // tommy gun
+            f.cap((4.0, 28.0), (12.0, 27.0 + up), 3.0, suit);
+            f.cap((6.0, 26.0 + up), (30.0, 28.0 + up), 2.0, GUNMETAL);
+            f.dot(14.0, 23.0 + up, 4.0, GUNMETAL);
+            f.cap((2.0, 26.0 + up), (8.0, 25.0 + up), 2.4, WOOD);
+        }
+        HeroKind::Bugsy => {
+            let suit = rgb(0xe9e0d0);
+            f.legs(0.0, suit);
+            f.poly(&[(-11.0, 7.0), (11.0, 7.0), (9.0, 33.0), (-9.0, 33.0)], suit);
+            f.dot(-4.0, 29.0, 2.2, rgb(0xf27aa0)); // flamingo-pink carnation
+            f.poly(&[(1.0, 22.0), (6.0, 22.0), (5.0, 34.0), (2.0, 34.0)], rgb(0x2c2733));
+            f.face(2.0, 44.0, SKIN);
+            f.cap((-6.0, 50.0), (8.0, 51.0), 3.6, rgb(0x2a1e1a)); // slick hair
+            f.eye(7.5, 45.0);
+            // a pink flamingo sign
+            f.cap((4.0, 28.0), (15.0, 30.0 + up), 3.0, suit);
+            f.cap((17.0, 30.0 + up), (17.0, 42.0 + up), 0.9, rgb(0xf27aa0));
+            f.dot(17.0, 44.0 + up, 4.0, rgb(0xf27aa0));
+            f.cap((17.0, 47.0 + up), (21.0, 52.0 + up), 1.3, rgb(0xf27aa0));
         }
     }
 }

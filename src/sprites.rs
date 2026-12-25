@@ -2,6 +2,8 @@
 //! Unit frames: 0-3 walk cycle, 4 idle, 5 attack windup, 6 attack release, 7 hurt, 8 dying, 9 dead.
 //! Tower frames: 0-3 idle loop, 4 charge, 5 fire, 6 recoil, 7 special.
 //! Anything without a strip falls back to its procedural drawing.
+use crate::gfx::{FIELD_H, W};
+use crate::heroes::HeroKind;
 use crate::maps::Biome;
 use crate::units::Look;
 use macroquad::prelude::*;
@@ -13,6 +15,13 @@ pub enum Key {
     Tower(usize),     // index into towers::TOWERS
     Base(bool, usize), // (goblin camp?, age)
     Prop(Biome, u8),   // map scenery: cell of that biome's 4x2 prop sheet
+    Legend(HeroKind),  // 10 frames: walk 0-5, windup, attack, follow-through, power (older sheets: 8, walk 0-3)
+    Terrain,
+    Landmarks,
+    CasinoFloor,
+    Chip(u8),     // chips_<i>: 1, 5, 10, 50, 100, then stacks of each
+    SlotIcon(u8), // slot_icons_<i>: 7, star, bell, bomb, cherry, coin
+    Card(u8, u8), // (suit as in gfx::suit, rank - 1): <suit>_cards_<rank - 1>
 }
 
 struct Sheet { key: Key, tex: Texture2D, frames: f32, scale: f32 }
@@ -46,16 +55,26 @@ pub fn load() {
     #[rustfmt::skip]
     let list: Vec<(Key, (&str, &[u8]), f32)> = vec![
         (Key::Base(false, 0), strip!("stone_age_casino"), 1.),
-        (Key::Base(true, 0), strip!("stone_age_goblin_camp"), 1.),
+        (Key::Base(true, 0), strip!("stone_age_goblin_base_sheet"), 1.3),
         (Key::Base(false, 1), strip!("bronze_age_casino"), 1.),
-        (Key::Base(true, 1), strip!("bronze_age_goblin_camp"), 1.),
+        (Key::Base(true, 1), strip!("bronze_age_goblin_base_sheet"), 1.3),
         (Key::Base(false, 2), strip!("medieval_age_casino"), 1.),
-        (Key::Base(true, 2), strip!("medieval_goblin_camp"), 1.),
+        (Key::Base(true, 2), strip!("medieval_age_goblin_base_sheet"), 1.3),
         (Key::Base(false, 3), strip!("gunpowder_age_casino"), 1.),
-        (Key::Base(true, 3), strip!("gunpowder_age_goblin_camp"), 1.),
-        (Key::Base(true, 4), strip!("modern_age_goblin_camp"), 1.),
+        (Key::Base(true, 3), strip!("gunpowder_age_goblin_base_sheet"), 1.3),
+        (Key::Base(true, 4), strip!("modern_age_goblin_base_sheet"), 1.3),
         (Key::Base(false, 5), strip!("future_age_casino"), 1.),
-        (Key::Base(true, 5), strip!("future_age_goblin_camp"), 1.),
+        (Key::Base(true, 5), strip!("future_age_goblin_base_sheet"), 1.3),
+        (Key::Legend(HeroKind::Otzi), strip!("otzi"), 1.15),
+        (Key::Legend(HeroKind::Gilgamesh), strip!("gilgamesh"), 1.15),
+        (Key::Legend(HeroKind::Ramesses), strip!("ramesses"), 1.15),
+        (Key::Legend(HeroKind::Leonidas), strip!("leonidas"), 1.15),
+        (Key::Legend(HeroKind::Joan), strip!("joan"), 1.15),
+        (Key::Legend(HeroKind::Leonardo), strip!("leonardo"), 1.15),
+        (Key::Legend(HeroKind::Lincoln), strip!("lincoln"), 1.15),
+        (Key::Legend(HeroKind::Napoleon), strip!("napoleon"), 1.15),
+        (Key::Legend(HeroKind::Roosevelt), strip!("teddy"), 1.15),
+        (Key::Legend(HeroKind::Armstrong), strip!("armstrong"), 1.15),
         (Key::Unit(Look::Spear, false), strip!("spearman"), 1.),
         (Key::Unit(Look::Spear, true), strip!("goblin_spearman"), 1.),
         (Key::Unit(Look::Hoplite, false), strip!("gladiator"), 1.),
@@ -92,7 +111,74 @@ pub fn load() {
         (Key::Prop(Biome::Arctic, 5), strip!("artic_map_assets_5"), 1.),
         (Key::Prop(Biome::Arctic, 6), strip!("artic_map_assets_6"), 1.),
         (Key::Prop(Biome::Arctic, 7), strip!("artic_map_assets_7"), 1.),
+        (Key::Terrain, ("terrain", include_bytes!("../assets/map_stuff/terrain.png")), 1.),
+        (Key::Landmarks, ("landmarks", include_bytes!("../assets/map_stuff/landmarks.png")), 1.),
+        (Key::CasinoFloor, ("casino_floor", include_bytes!("../assets/map_stuff/casino_floor.png")), 1.),
 
+        (Key::Card(0, 0), strip!("spades_cards_0"), 1.),
+        (Key::Card(0, 1), strip!("spades_cards_1"), 1.),
+        (Key::Card(0, 2), strip!("spades_cards_2"), 1.),
+        (Key::Card(0, 3), strip!("spades_cards_3"), 1.),
+        (Key::Card(0, 4), strip!("spades_cards_4"), 1.),
+        (Key::Card(0, 5), strip!("spades_cards_5"), 1.),
+        (Key::Card(0, 6), strip!("spades_cards_6"), 1.),
+        (Key::Card(0, 7), strip!("spades_cards_7"), 1.),
+        (Key::Card(0, 8), strip!("spades_cards_8"), 1.),
+        (Key::Card(0, 9), strip!("spades_cards_9"), 1.),
+        (Key::Card(0, 10), strip!("spades_cards_10"), 1.),
+        (Key::Card(0, 11), strip!("spades_cards_11"), 1.),
+        (Key::Card(0, 12), strip!("spades_cards_12"), 1.),
+        (Key::Card(1, 0), strip!("heart_cards_0"), 1.),
+        (Key::Card(1, 1), strip!("heart_cards_1"), 1.),
+        (Key::Card(1, 2), strip!("heart_cards_2"), 1.),
+        (Key::Card(1, 3), strip!("heart_cards_3"), 1.),
+        (Key::Card(1, 4), strip!("heart_cards_4"), 1.),
+        (Key::Card(1, 5), strip!("heart_cards_5"), 1.),
+        (Key::Card(1, 6), strip!("heart_cards_6"), 1.),
+        (Key::Card(1, 7), strip!("heart_cards_7"), 1.),
+        (Key::Card(1, 8), strip!("heart_cards_8"), 1.),
+        (Key::Card(1, 9), strip!("heart_cards_9"), 1.),
+        (Key::Card(1, 10), strip!("heart_cards_10"), 1.),
+        (Key::Card(1, 11), strip!("heart_cards_11"), 1.),
+        (Key::Card(1, 12), strip!("heart_cards_12"), 1.),
+        (Key::Card(2, 0), strip!("diamond_cards_0"), 1.),
+        (Key::Card(2, 1), strip!("diamond_cards_1"), 1.),
+        (Key::Card(2, 2), strip!("diamond_cards_2"), 1.),
+        (Key::Card(2, 3), strip!("diamond_cards_3"), 1.),
+        (Key::Card(2, 4), strip!("diamond_cards_4"), 1.),
+        (Key::Card(2, 5), strip!("diamond_cards_5"), 1.),
+        (Key::Card(2, 6), strip!("diamond_cards_6"), 1.),
+        (Key::Card(2, 7), strip!("diamond_cards_7"), 1.),
+        (Key::Card(2, 8), strip!("diamond_cards_8"), 1.),
+        (Key::Card(2, 9), strip!("diamond_cards_9"), 1.),
+        (Key::Card(2, 10), strip!("diamond_cards_10"), 1.),
+        (Key::Card(2, 11), strip!("diamond_cards_11"), 1.),
+        (Key::Card(2, 12), strip!("diamond_cards_12"), 1.),
+        (Key::Card(3, 0), strip!("clubs_cards_0"), 1.),
+        (Key::Card(3, 1), strip!("clubs_cards_1"), 1.),
+        (Key::Card(3, 2), strip!("clubs_cards_2"), 1.),
+        (Key::Card(3, 3), strip!("clubs_cards_3"), 1.),
+        (Key::Card(3, 4), strip!("clubs_cards_4"), 1.),
+        (Key::Card(3, 5), strip!("clubs_cards_5"), 1.),
+        (Key::Card(3, 6), strip!("clubs_cards_6"), 1.),
+        (Key::Card(3, 7), strip!("clubs_cards_7"), 1.),
+        (Key::Card(3, 8), strip!("clubs_cards_8"), 1.),
+        (Key::Card(3, 9), strip!("clubs_cards_9"), 1.),
+        (Key::Card(3, 10), strip!("clubs_cards_10"), 1.),
+        (Key::Card(3, 11), strip!("clubs_cards_11"), 1.),
+        (Key::Card(3, 12), strip!("clubs_cards_12"), 1.),
+        (Key::Chip(0), strip!("chips_0"), 1.),
+        (Key::Chip(1), strip!("chips_1"), 1.),
+        (Key::Chip(2), strip!("chips_2"), 1.),
+        (Key::Chip(3), strip!("chips_3"), 1.),
+        (Key::Chip(4), strip!("chips_4"), 1.),
+        (Key::SlotIcon(0), strip!("slot_icons_0"), 1.),
+        (Key::SlotIcon(1), strip!("slot_icons_1"), 1.),
+        (Key::SlotIcon(2), strip!("slot_icons_2"), 1.),
+        (Key::SlotIcon(4), strip!("slot_icons_4"), 1.),
+        (Key::SlotIcon(5), strip!("slot_icons_5"), 1.),
+        (Key::Unit(Look::Thief, true), strip!("goblin_thief"), 1.),
+        (Key::Unit(Look::Saboteur, true), strip!("goblin_saboteur"), 1.),
         (Key::Unit(Look::Slinger, false), strip!("slinger_caveman"), 1.),
         (Key::Unit(Look::Slinger, true), strip!("goblin_slinger"), 1.),
         (Key::Unit(Look::Caveman, false), strip!("clubber_caveman"), 1.),
@@ -104,6 +190,16 @@ pub fn load() {
         (Key::Tower(2), strip!("slot_machine_tower"), 1.),
         (Key::Tower(3), strip!("cold_deck_tower"), 1.05),
         (Key::Tower(4), strip!("high_roller_tower"), 1.),
+        (Key::Tower(5), strip!("roulette_wheel_tower"), 1.05),
+        (Key::Tower(6), strip!("lady_luck_tower"), 1.),
+        (Key::Tower(7), strip!("pitboss_tower"), 1.),
+        (Key::Tower(8), strip!("card_shark_tower"), 0.95),
+        (Key::Tower(9), strip!("croupier_tower"), 1.),
+        (Key::Tower(10), strip!("oracle_tower"), 1.),
+        (Key::Tower(13), strip!("mobster_tower"), 1.),
+        (Key::Tower(14), strip!("showgirl_tower"), 1.),
+        (Key::Tower(15), strip!("robo_dealer_tower"), 1.05),
+        (Key::Tower(16), strip!("whale_tower"), 1.1),
     ];
     SHEETS.with(|s| {
         let mut s = s.borrow_mut();
@@ -171,6 +267,56 @@ pub fn draw(look: Look, x: f32, gy: f32, height: f32, enemy: bool, left: bool, p
     .is_some()
 }
 
+/// Draws a single-image icon (`Key::Chip` / `Key::SlotIcon`) `h` px tall, centred on `c`. False without art.
+pub fn draw_icon(key: Key, c: Vec2, h: f32, tint: Color) -> bool {
+    with_sheet(key, |sh, _| {
+        let w = h * sh.tex.width() / sh.tex.height();
+        draw_texture_ex(&sh.tex, c.x - w / 2., c.y - h / 2., tint, DrawTextureParams { dest_size: Some(vec2(w, h)), ..Default::default() });
+    })
+    .is_some()
+}
+
+/// Draws a painted playing card filling `r` (as wide as `r.w` allows, keeping its shape). False without art.
+pub fn draw_card(suit: u8, rank: u8, r: Rect) -> bool {
+    with_sheet(Key::Card(suit, rank - 1), |sh, _| {
+        draw_texture_ex(&sh.tex, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(r.size()), ..Default::default() });
+    })
+    .is_some()
+}
+
+/// Draws a legend walking the road (feet at (x, gy)). Returns false when it has no strip yet.
+pub fn draw_legend(kind: HeroKind, x: f32, gy: f32, height: f32, left: bool, pose: Pose, color: Color) -> bool {
+    with_sheet(Key::Legend(kind), |sh, _| {
+        // 10-frame sheets: a 6-frame walk, windup, attack, follow-through, power; older 8-frame ones have a 4-frame walk
+        let walk = if sh.frames >= 10. { 6 } else { 4 };
+        let mut gy = gy;
+        let frame = match pose {
+            Pose::Walk(phase) if walk == 6 => (phase.max(0.) as usize % walk) as f32,
+            Pose::Walk(phase) => {
+                // older strips have no walk (frames 0-3 are idle poses), so hold the first one and bob
+                gy -= (phase * std::f32::consts::FRAC_PI_2).sin().abs() * height * 0.04;
+                0.
+            }
+            Pose::Idle => 0.,
+            Pose::Windup => walk as f32,
+            Pose::Release => walk as f32 + 1.,
+            Pose::Hurt => walk as f32 + 2.,
+        };
+        blit(sh, frame, x, gy, height, left, color, 0.);
+    })
+    .is_some()
+}
+
+/// A fallen legend tips over and fades, like strips without death frames.
+pub fn draw_legend_corpse(kind: HeroKind, x: f32, gy: f32, height: f32, left: bool, t: f32) -> bool {
+    with_sheet(Key::Legend(kind), |sh, _| {
+        let fade = (1. - (t - 0.6) / (CORPSE_TIME - 0.6)).clamp(0., 1.);
+        let tip = (t / 0.3).min(1.) * std::f32::consts::FRAC_PI_2;
+        blit(sh, 0., x, gy, height, left, Color { a: fade, ..WHITE }, if left { tip } else { -tip });
+    })
+    .is_some()
+}
+
 /// Draws tower `def` (frame per the tower layout above) standing at (x, gy). Returns false without a strip.
 pub fn draw_tower(def: usize, frame: usize, x: f32, gy: f32, height: f32, flip: bool, tint: Color) -> bool {
     with_sheet(Key::Tower(def), |sh, _| blit(sh, frame as f32, x, gy, height, flip, tint, 0.)).is_some()
@@ -178,14 +324,53 @@ pub fn draw_tower(def: usize, frame: usize, x: f32, gy: f32, height: f32, flip: 
 
 /// Draws a base `height` px tall with its doorway (`door_frac` = (x, bottom y) as image fractions)
 /// on the road's door point. Returns the drawn rect, or None without art.
-pub fn draw_base(goblin: bool, age: usize, door: Vec2, height: f32, door_frac: (f32, f32)) -> Option<Rect> {
+/// Goblin camps are 4-frame strips (idle, windup, throw, destroyed), drawn mirrored so their archer faces
+/// the casino; `door_frac` is measured on the unmirrored art. Casinos are single images.
+pub fn draw_base(goblin: bool, age: usize, door: Vec2, height: f32, door_frac: (f32, f32), frame: usize) -> Option<Rect> {
     with_sheet(Key::Base(goblin, age), |sh, _| {
         let h = height * sh.scale;
-        let w = h * sh.tex.width() / sh.tex.height();
-        let r = Rect::new(door.x - door_frac.0 * w, door.y + 6. - door_frac.1 * h, w, h);
-        draw_texture_ex(&sh.tex, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(vec2(w, h)), ..Default::default() });
+        let fw = sh.tex.width() / sh.frames;
+        let w = h * fw / sh.tex.height();
+        let fx = if goblin { 1. - door_frac.0 } else { door_frac.0 };
+        let r = Rect::new(door.x - fx * w, door.y + 6. - door_frac.1 * h, w, h);
+        let source = Some(Rect::new(frame.min(sh.frames as usize - 1) as f32 * fw, 0., fw, sh.tex.height()));
+        draw_texture_ex(&sh.tex, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(vec2(w, h)), source, flip_x: goblin, ..Default::default() });
         r
     })
+}
+
+/// Sample inside each strip so linear filtering never picks up a neighboring biome
+pub fn draw_terrain(row: u8, tint: Color, offset: f32, flip_x: bool) {
+    with_sheet(Key::Terrain, |sh, _| {
+        let (w, h) = (sh.tex.width(), sh.tex.height() / 3.);
+        let source = Rect::new(w * offset, row as f32 * h + 1., w * 0.76, h - 2.);
+        draw_texture_ex(&sh.tex, 0., 0., tint, DrawTextureParams {
+            source: Some(source), dest_size: Some(vec2(W, FIELD_H)), flip_x, ..Default::default()
+        });
+    });
+}
+
+/// Draw one of the nine casino floor sprites at its display aspect ratio
+pub fn draw_fixture(cell: u8, center: Vec2, size: Vec2) {
+    with_sheet(Key::CasinoFloor, |sh, _| {
+        let side = sh.tex.width() / 3.;
+        let source = Rect::new((cell % 3) as f32 * side, (cell / 3) as f32 * side, side, side);
+        let p = center - size * 0.5;
+        draw_texture_ex(&sh.tex, p.x, p.y, WHITE, DrawTextureParams {
+            source: Some(source), dest_size: Some(size), ..Default::default()
+        });
+    });
+}
+
+/// Square cutouts in a 4x3 atlas with transparent gutters
+pub fn draw_landmark(cell: u8, feet: Vec2, size: f32, lean: f32) {
+    with_sheet(Key::Landmarks, |sh, _| {
+        let side = sh.tex.width() / 4.;
+        let source = Rect::new((cell % 4) as f32 * side, (cell / 4) as f32 * side, side, side);
+        draw_texture_ex(&sh.tex, feet.x - size / 2., feet.y - size, WHITE, DrawTextureParams {
+            source: Some(source), dest_size: Some(vec2(size, size)), rotation: lean, pivot: Some(feet), ..Default::default()
+        });
+    });
 }
 
 /// Draws map prop `i` of `biome` `w` px wide, its bottom edge at `gy`, tilted by `lean` radians around

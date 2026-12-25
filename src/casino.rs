@@ -1,5 +1,6 @@
 //! The casino floor: slots, blackjack and roulette, with all the juice.
 use crate::gfx::*;
+use crate::sprites::{self, Key};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 
@@ -18,17 +19,15 @@ const FELT: Color = rgb(28, 118, 72);
 /// Casino prizes: big wins can also drop these (see `prize_for` / `Casino::pay`).
 #[derive(Clone, Copy, PartialEq, Debug)]
 /// `Hero(i)` indexes `heroes::HEROES`; the casino emits `Hero(0)` and the game picks which hero it becomes.
-pub enum Prize { Squad, Heavy, Upgrade, Meteor, RoyalFlush, Hero(u8) }
+pub enum Prize { Squad, Upgrade, Meteor, Hero(u8) }
 
 impl Prize {
     pub fn name(self) -> &'static str {
         match self {
             Prize::Squad => "FREE SQUAD!",
-            Prize::Heavy => "FREE HEAVY TROOP!",
             Prize::Upgrade => "FREE UPGRADE!",
             Prize::Meteor => "METEOR!",
-            Prize::RoyalFlush => "ROYAL FLUSH!",
-            Prize::Hero(_) => "NEW HERO!",
+            Prize::Hero(_) => "NEW LEGEND!",
         }
     }
 }
@@ -50,19 +49,17 @@ pub fn prize_chance(bet: i32, bank: i32, heat: f32) -> f32 {
     (weight * (1. + heat)).min(1.)
 }
 
-const MIN_BET: f32 = 0.05; // smallest bet allowed, as a share of your gold
-const HEAT_AFTER_HERO: f32 = 0.25; // heat left after a full bar turns into a hero
+const MIN_BET: f32 = 0.2; // smallest bet allowed, as a share of your gold
+pub const FIRE_TIME: f32 = 10.; // seconds of double damage when the heat bar fills
 pub const HEAT_IDLE: f32 = 10.; // seconds without a bet before heat starts cooling
 const HEAT_DECAY: f32 = 0.02; // heat lost per second while cooling (a full bar lasts ~50s)
 
-/// Heat after a settled bet: a bit for playing, a big chunk for a win, and a loss cools 15% of
-/// what you have (so a hot bar dips but never empties). Gains scale with the bet's size relative
-/// to the bank, so minimum bets can't farm a full bar.
+/// Heat after a settled bet: every bet warms it a little (about 30 straight losses fill it), a win adds a
+/// big chunk, and losing costs nothing. Bets below the minimum share of the bank count for less.
 pub fn heat_after(heat: f32, bet: i32, bank: i32, win: i32) -> f32 {
-    let weight = (bet as f32 / (bank as f32 * 0.15).max(20.)).clamp(0.25, 1.);
-    let kept = if win < bet { heat * 0.85 } else { heat };
-    let gain = if win > bet { 0.05 + 0.15 } else { 0.05 };
-    (kept + gain * weight).clamp(0., 1.)
+    let weight = (bet as f32 / (bank as f32 * 0.2).max(20.)).clamp(0.25, 1.);
+    let gain = weight * if win > bet { 0.12 } else { 0.035 };
+    (heat + gain).min(1.)
 }
 
 // Slot symbols, drawn as icons: 0 = seven, 1 = coin, 2 = cherries, 3 = bell, 4 = goblin.
@@ -76,7 +73,7 @@ const WHEEL: [u32; 37] = [
     7, 28, 12, 35, 3, 26,
 ];
 const RANKS: [&str; 13] = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
-const CARD_W: f32 = 46.;
+const CARD_W: f32 = 42.; // the painted cards are ~0.66 as wide as tall
 const CARD_H: f32 = 64.;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -86,9 +83,73 @@ enum Tab { Slots, Blackjack, Roulette }
 pub enum Pick { Red, Black, Zero }
 
 /// Total return multiplier. Uniform reels -> ~93.6% RTP.
+const STAR: usize = 4; // the slot symbol whose triple unlocks a legend
+
+/// Chance a spin is turned into three stars, growing with spins since the last three stars
+/// so every player gets legends eventually (on top of the natural 1-in-125).
+pub fn star_pity(spins: u32) -> f32 {
+    (spins as f32 * 0.006).min(0.6)
+}
+
+/// Poker chip denominations, largest first: (value, colour).
+pub const CHIPS: [(i32, Color); 7] = [
+    (1000, rgb(60, 160, 80)),
+    (500, rgb(140, 70, 190)),
+    (100, rgb(240, 190, 50)),
+    (50, rgb(60, 110, 210)),
+    (10, rgb(210, 50, 55)),
+    (5, rgb(40, 35, 45)),
+    (1, rgb(240, 236, 228)),
+];
+
+/// How many of each chip make up `bet`, fewest chips first (largest denominations).
+pub fn chips_for_bet(mut bet: i32) -> Vec<(usize, Color)> {
+    CHIPS.iter().filter_map(|&(v, c)| {
+        let n = bet / v;
+        bet %= v;
+        (n > 0).then_some((n as usize, c))
+    }).collect()
+}
+
+/// The four chip denominations offered for betting: the largest you can afford and the three below it.
+pub fn chip_row(gold: i32) -> Vec<(i32, Color)> {
+    let mut up: Vec<(i32, Color)> = CHIPS.iter().rev().copied().collect(); // smallest first
+    let top = up.iter().rposition(|c| c.0 <= gold.max(1)).unwrap_or(0).max(3);
+    up.drain(top + 1..);
+    up.split_off(top - 3)
+}
+
+/// The painted chip for a denomination (1 to 100; 500 and 1000 are drawn in code).
+fn chip_art(value: i32) -> Option<Key> {
+    [1, 5, 10, 50, 100].iter().position(|&v| v == value).map(|i| Key::Chip(i as u8))
+}
+
+/// A round betting chip with its value; returns true when tapped.
+fn chip_button(r: Rect, value: i32, c: Color, on: bool, m: Vec2) -> bool {
+    let hot = on && r.contains(m);
+    let ctr = r.center() - vec2(0., if hot { 2. } else { 0. });
+    let tint = if on { WHITE } else { Color::new(0.55, 0.55, 0.55, 1.) };
+    if chip_art(value).is_some_and(|k| sprites::draw_icon(k, ctr, r.w + 5., tint)) {
+        return on && is_mouse_button_pressed(MouseButton::Left) && r.contains(m);
+    }
+    let rad = r.w / 2. + 1.;
+    draw_circle(ctr.x, ctr.y, rad + 1.5, INK);
+    draw_circle(ctr.x, ctr.y, rad, if on { c } else { shade(c, 0.55) });
+    for k in 0..6 {
+        let a = k as f32 * std::f32::consts::TAU / 6.;
+        draw_circle(ctr.x + a.cos() * (rad - 2.5), ctr.y + a.sin() * (rad - 2.5), 2., if c.r + c.g + c.b > 2.5 { rgb(200, 60, 60) } else { CREAM });
+    }
+    draw_circle(ctr.x, ctr.y, rad - 5., if on { shade(c, 1.12) } else { shade(c, 0.6) });
+    let label = if value >= 1000 { format!("{}k", value / 1000) } else { value.to_string() };
+    let dark_chip = c.r + c.g + c.b < 1.2;
+    text_c(&label, ctr.x, ctr.y + 4.5, 12., if dark_chip { CREAM } else { DARK });
+    on && is_mouse_button_pressed(MouseButton::Left) && r.contains(m)
+}
+
 pub fn slot_payout(r: [usize; 3]) -> i32 {
     if r[0] == r[1] && r[1] == r[2] {
-        if r[0] == 0 { 25 } else { 8 }
+        // three stars return the bet and always bring a legend (they get likelier over time, so no 8x)
+        if r[0] == 0 { 25 } else if r[0] == STAR { 1 } else { 8 }
     } else if r[0] == r[1] || r[1] == r[2] || r[0] == r[2] {
         1
     } else {
@@ -184,6 +245,9 @@ fn draw_card(cx: f32, cy: f32, c: Card, face_up: bool, sx: f32) {
         }
         return;
     }
+    if sprites::draw_card(c.suit, c.rank, Rect::new(x, y, w, h)) {
+        return; // painted card
+    }
     panel(x, y, w, h, 6., rgb(252, 249, 240));
     if sx < 0.3 {
         return;
@@ -208,6 +272,10 @@ fn draw_card(cx: f32, cy: f32, c: Card, face_up: bool, sx: f32) {
 }
 
 fn draw_symbol(i: usize, cx: f32, cy: f32) {
+    // painted icons: reel symbols 7, coin, cherry, bell, star are cells 0, 5, 4, 2, 1 of slot_icons
+    if sprites::draw_icon(Key::SlotIcon([0, 5, 4, 2, 1][i.min(4)]), vec2(cx, cy), 54., WHITE) {
+        return;
+    }
     match i {
         0 => {
             text_co("7", cx, cy + 22., 62., rgb(220, 55, 65));
@@ -295,7 +363,10 @@ pub struct Casino {
     coins: Vec<Coin>,
     won: bool,
     pub heat: f32, // 0..1, boosts Slot Machine towers and prize odds
+    fire_t: f32,   // seconds of double damage left (a full heat bar sets it, then the bar empties)
     pending: Option<Prize>, // what the bet in play can drop if it wins
+    star_spins: u32,        // slot spins since the last three stars (see `star_pity`)
+    bet_log: Vec<i32>,      // chips added to the bet, newest last (for Undo)
     prizes: Vec<Prize>,     // dropped, waiting for the game to take them
     cold_t: f32,   // seconds since the last bet settled
 }
@@ -303,10 +374,10 @@ pub struct Casino {
 impl Casino {
     pub fn new() -> Self {
         Casino {
-            tab: Tab::Slots, bet: 20, pick: Pick::Red, clock: 0., spin_t: 0., spin_start: 0., spin_win: 0, spin_bet: 0,
+            tab: Tab::Slots, bet: 0, star_spins: 0, bet_log: vec![], pick: Pick::Red, clock: 0., spin_t: 0., spin_start: 0., spin_win: 0, spin_bet: 0,
             reel_pos: [0.; 3], reel_from: [0.; 3], reel_to: [0.; 3], reels: [0, 2, 3], rot: 0., ball_rel: 0.5 * TAU / 37.,
             ball_from: 0., ball_target: 0.5 * TAU / 37., wheel: 0, history: vec![], player: vec![], dealer: vec![], hand_bet: 0,
-            reveal_at: f32::INFINITY, settle: None, msg: "Big wins drop free prizes!".into(), flash: 0., banner: None, coins: vec![], won: false, heat: 0., cold_t: 0., pending: None, prizes: vec![],
+            reveal_at: f32::INFINITY, settle: None, msg: "Big wins drop free prizes!".into(), flash: 0., banner: None, coins: vec![], won: false, heat: 0., fire_t: 0., cold_t: 0., pending: None, prizes: vec![],
         }
     }
 
@@ -325,6 +396,11 @@ impl Casino {
         self.msg = "Spinning...".into();
     }
 
+    /// True while a hot streak gives every tower, troop and legend double damage.
+    pub fn on_fire(&self) -> bool {
+        self.fire_t > 0.
+    }
+
     /// Takes a prize the casino just dropped (the game turns it into troops, upgrades or blasts).
     pub fn take_prize(&mut self) -> Option<Prize> {
         self.prizes.pop()
@@ -333,7 +409,8 @@ impl Casino {
     fn pay(&mut self, gold: &mut i32, win: i32, bet: i32, prefix: &str) {
         let bank = *gold + bet; // bank as it was before the stake
         let candidate = self.pending.take();
-        let dropped = candidate.filter(|_| win > bet && rand::gen_range(0., 1.) < prize_chance(bet, bank, self.heat));
+        // three stars always bring a legend; other prizes need a win and some luck
+        let dropped = candidate.filter(|c| matches!(c, Prize::Hero(_)) || win > bet && rand::gen_range(0., 1.) < prize_chance(bet, bank, self.heat));
         self.heat = heat_after(self.heat, bet, bank, win);
         self.cold_t = 0.;
         *gold += win;
@@ -359,17 +436,20 @@ impl Casino {
             self.msg = format!("Prize: {}", p.name().trim_end_matches('!').to_lowercase());
         }
         if self.heat >= 1. {
-            // a full heat bar summons a hero, then cools back down
-            self.heat = HEAT_AFTER_HERO;
-            self.prizes.push(Prize::Hero(0));
-            self.banner = Some(("HOT STREAK: NEW HERO!".into(), 2.4));
-            self.msg = "Heat maxed! A hero joins you".into();
+            // a full heat bar sets everything on fire: double damage for a while, then it starts over
+            self.heat = 0.;
+            self.fire_t = FIRE_TIME;
+            self.banner = Some(("ON FIRE: DOUBLE DAMAGE!".into(), 2.4));
+            self.msg = "Hot streak! Double damage for 10s".into();
         }
     }
 
     pub fn ui(&mut self, gold: &mut i32, m: Vec2, dt: f32, open: bool) {
         self.clock += dt;
         self.flash = (self.flash - dt).max(0.);
+        if open {
+            self.fire_t = (self.fire_t - dt).max(0.);
+        }
         if open && !self.busy() {
             self.cold_t += dt;
             if self.cold_t > HEAT_IDLE {
@@ -439,25 +519,53 @@ impl Casino {
 
         self.heat_bar(Rect::new(RX, Y0 + 16., RW, 28.));
 
-        let stack_c = match self.bet { 0..=49 => rgb(70, 120, 210), 50..=249 => RED_C, 250..=999 => GREEN_C, _ => rgb(40, 35, 45) };
-        let stacks = ((self.bet as f32 / 5.).log2() as usize + 1).clamp(1, 7);
-        chip_stack(RX + 14., Y0 + 80., stacks, stack_c);
-        text_c(&format!("Bet {}", self.bet), RX + RW / 2. + 12., Y0 + 80., 28., GOLD_C);
-        if button(Rect::new(RX, Y0 + 90., 36., 28.), "-", idle, m, MAROON, CREAM, 22.) {
-            self.bet = (self.bet / 2).max(min_bet(*gold));
+        // the bet as poker chips, one stack per denomination
+        for (i, (n, c)) in chips_for_bet(self.bet).into_iter().enumerate() {
+            let x = RX + 13. + i as f32 * 25.;
+            let art = CHIPS.iter().find(|ch| ch.1 == c).and_then(|ch| chip_art(ch.0));
+            for k in 0..n.min(6) {
+                let y = Y0 + 80. - k as f32 * 5.;
+                if art.is_some_and(|a| sprites::draw_icon(a, vec2(x, y - 4.), 23., WHITE)) {
+                    continue;
+                }
+                draw_ellipse(x, y, 12.5, 6., 0., rgb(235, 225, 210)); // light rim so dark chips read on the red panel
+                draw_ellipse(x, y, 11., 5., 0., INK);
+                draw_ellipse(x, y - 1., 9.5, 4., 0., c);
+                for d in [-6., 0., 6.] {
+                    draw_rectangle(x + d - 1.2, y - 3.6, 2.4, 2.4, if c.r + c.g + c.b > 2.5 { rgb(200, 60, 60) } else { CREAM }); // edge stripes
+                }
+            }
         }
-        if button(Rect::new(RX + 42., Y0 + 90., RW - 84., 28.), "All in (B)", idle, m, CREAM, DARK, 15.) || (idle && is_key_pressed(KeyCode::B)) {
-            self.bet = (*gold).max(5);
+        text_r(&format!("Bet {}", self.bet), RX + RW - 2., Y0 + 82., 24., GOLD_C);
+        // betting chips: tap a chip to add it to the bet, Undo takes the last one back, All goes all in
+        let (bw, gap) = (27., (RW - 27. * 6.) / 5.);
+        let room = (*gold - self.bet).max(0);
+        for (i, (v, c)) in chip_row(*gold).into_iter().enumerate() {
+            let r = Rect::new(RX + i as f32 * (bw + gap), Y0 + 90., bw, 28.);
+            if chip_button(r, v, c, idle && room > 0, m) {
+                let add = v.min(room);
+                self.bet += add;
+                self.bet_log.push(add);
+            }
         }
-        if button(Rect::new(RX + RW - 36., Y0 + 90., 36., 28.), "+", idle, m, MAROON, CREAM, 22.) {
-            self.bet = (self.bet * 2).min(100_000);
+        let all = Rect::new(RX + 4. * (bw + gap), Y0 + 90., bw, 28.);
+        if button(all, "ALL", idle && room > 0, m, CREAM, DARK, 12.) || (idle && room > 0 && is_key_pressed(KeyCode::B)) {
+            self.bet_log.push(room);
+            self.bet = *gold;
+        }
+        let undo = Rect::new(RX + 5. * (bw + gap), Y0 + 90., bw, 28.);
+        if button(undo, "<", idle && !self.bet_log.is_empty(), m, MAROON, CREAM, 18.) {
+            if let Some(last) = self.bet_log.pop() {
+                self.bet -= last;
+            }
         }
 
         if idle {
-            // no tiny bets (they'd farm heat and prizes), and never more than you have
-            self.bet = self.bet.max(min_bet(*gold));
-            if self.bet > *gold {
-                self.bet = (*gold).max(5); // after a loss (or spending), bet what's left
+            // never below the minimum (tiny bets would farm heat and prizes), never more than you have
+            let (lo, hi) = (min_bet(*gold), (*gold).max(5));
+            if self.bet < lo || self.bet > hi {
+                self.bet = self.bet.clamp(lo, hi.max(lo));
+                self.bet_log.clear(); // the chips no longer add up to the bet
             }
         }
         text_r(&format!("min {}", min_bet(*gold)), RX + RW - 2., Y0 + 57., 12., alpha(CREAM, 0.6));
@@ -499,13 +607,15 @@ impl Casino {
     /// Heat meter: fills orange to red, flickers when hot, and says so when it's cooling off.
     /// Heat meter: icy blue with frost when cold, warming through orange to red, with flames when nearly full.
     fn heat_bar(&self, r: Rect) {
-        let (h, t) = (self.heat, self.clock);
-        let cooling = self.cold_t > HEAT_IDLE && h > 0.;
+        // during a hot streak the bar burns down as the double-damage time runs out
+        let (h, t) = (if self.on_fire() { self.fire_t / FIRE_TIME } else { self.heat }, self.clock);
+        let cooling = !self.on_fire() && self.cold_t > HEAT_IDLE && h > 0.;
         let icy = rgb(150, 210, 245);
-        let hot = if h < 0.5 { mix(icy, rgb(250, 160, 50), h * 2.) } else { mix(rgb(250, 160, 50), rgb(235, 45, 35), (h - 0.5) * 2.) };
+        let fire = if self.on_fire() { 1. } else { h }; // colour and flames stay at full blast during a streak
+        let hot = if fire < 0.5 { mix(icy, rgb(250, 160, 50), fire * 2.) } else { mix(rgb(250, 160, 50), rgb(235, 45, 35), (fire - 0.5) * 2.) };
         // flames lick up off the bar once it's past 60%
-        if h > 0.6 && !cooling {
-            let k = (h - 0.6) / 0.4;
+        if fire > 0.6 && !cooling {
+            let k = (fire - 0.6) / 0.4;
             let fill_w = (r.w - 4.) * h;
             let n = (fill_w / 14.) as i32;
             for i in 0..n {
@@ -542,10 +652,12 @@ impl Casino {
                 draw_line(x, y - 3., x, y + 3., 1.2, c);
             }
         }
-        let (text, c) = if cooling {
+        let (text, c) = if self.on_fire() {
+            (format!("DOUBLE DAMAGE  ·  {}s", self.fire_t.ceil() as i32), WHITE)
+        } else if cooling {
             ("Cooling... bet to heat up".to_string(), alpha(rgb(190, 230, 255), 0.75 + 0.25 * (t * 3.).sin()))
         } else if h > 0.01 {
-            (format!("{}  ·  Slot towers x{:.1}", if h > 0.85 { "ON FIRE" } else { "HEAT" }, 1. + h), CREAM)
+            (format!("HEAT  ·  Slot towers x{:.1}", 1. + h), CREAM)
         } else {
             ("ICE COLD  ·  bet to warm up".to_string(), alpha(rgb(210, 235, 255), 0.85))
         };
@@ -588,9 +700,13 @@ impl Casino {
             tri(vec2(x - d * 6., ly - 7.), vec2(x - d * 6., ly + 7.), vec2(x + d * 4., ly), GOLD_C);
         }
         panel(CX, Y0 + 160., CW, 20., 10., GOLD_C);
-        text_c("Pair 1x  ·  Triple 8x  ·  777 pays 25x  ·  3 stars: HERO", CX + CW / 2., Y0 + 175.5, 14., DARK);
+        text_c("Pair 1x  ·  Triple 8x  ·  777 pays 25x  ·  3 stars: LEGEND", CX + CW / 2., Y0 + 175.5, 14., DARK);
         if big_button(action, "SPIN", "Space bar", can_bet, m, self.clock) || (can_bet && is_key_pressed(KeyCode::Space)) {
             self.reels = [rand::gen_range(0, 5), rand::gen_range(0, 5), rand::gen_range(0, 5)];
+            if rand::gen_range(0., 1.) < star_pity(self.star_spins) {
+                self.reels = [STAR; 3];
+            }
+            self.star_spins = if self.reels == [STAR; 3] { 0 } else { self.star_spins + 1 };
             self.pending = slot_prize(self.reels);
             for i in 0..3 {
                 let from = self.reel_pos[i];
@@ -662,7 +778,6 @@ impl Casino {
         }
         if big_button(action, "SPIN", "Space bar", can_bet, m, self.clock) || (can_bet && is_key_pressed(KeyCode::Space)) {
             self.wheel = rand::gen_range(0, 37);
-            self.pending = (self.pick == Pick::Zero).then_some(Prize::RoyalFlush); // only a winning zero pays out
             let slot = WHEEL.iter().position(|&n| n == self.wheel).unwrap_or(0);
             self.ball_target = (slot as f32 + 0.5) * step;
             self.ball_from = self.ball_target + 5. * TAU;
@@ -770,7 +885,6 @@ impl Casino {
         let stake = self.hand_bet;
         let win = blackjack_payout(&ranks(&self.player), &ranks(&self.dealer), stake);
         if natural {
-            self.pending = Some(Prize::Heavy);
         }
         let prefix = if p > 21 { "Bust! " } else if natural && win > stake { "Blackjack! " } else { "" };
         self.settle = Some((t, win, stake, prefix.into()));
@@ -789,24 +903,38 @@ mod tests {
         assert_eq!(slot_prize([3, 3, 3]), Some(Prize::Upgrade));
         assert_eq!(slot_prize([2, 2, 2]), Some(Prize::Squad));
         assert_eq!(slot_prize([4, 4, 4]), Some(Prize::Hero(0)));
+        assert_eq!(slot_payout([4, 4, 4]), 1, "stars return the bet, the legend is the prize");
+        assert!(star_pity(0) == 0. && star_pity(100) > star_pity(10), "three stars get likelier with every spin");
+        assert_eq!(chip_row(250).iter().map(|c| c.0).collect::<Vec<_>>(), vec![5, 10, 50, 100]);
+        assert_eq!(chip_row(3).iter().map(|c| c.0).collect::<Vec<_>>(), vec![1, 5, 10, 50]);
+        assert_eq!(chip_row(99_999).iter().map(|c| c.0).collect::<Vec<_>>(), vec![50, 100, 500, 1000]);
+        assert_eq!(chips_for_bet(3).iter().map(|c| c.0).collect::<Vec<_>>(), vec![3]);
+        assert_eq!(chips_for_bet(1665).iter().map(|c| c.0).collect::<Vec<_>>(), vec![1; 6], "1000+500+100+50+10+5");
         assert_eq!(slot_prize([2, 2, 1]), None);
         assert!(prize_chance(5, 5000, 0.) < 0.3, "minimum bets rarely drop prizes");
-        assert_eq!(min_bet(50), 5);
-        assert_eq!(min_bet(2000), 100, "5% of your gold");
+        assert_eq!(min_bet(50), 10);
+        assert_eq!(min_bet(10), 5, "never below 5");
+        assert_eq!(min_bet(2000), 400, "20% of your gold");
         assert_eq!(prize_chance(500, 1000, 0.), 1.);
         assert!(prize_chance(60, 1000, 1.) > prize_chance(60, 1000, 0.), "heat helps");
     }
 
     #[test]
     fn heat_rises_with_play_and_wins() {
-        assert!(heat_after(0., 100, 500, 0) > 0., "playing warms you up even on a loss");
-        let played = heat_after(0.5, 100, 500, 100); // push: a bit for playing
+        let played = heat_after(0.5, 100, 500, 100);
         let won = heat_after(0.5, 100, 500, 200);
         assert!(won > played && played > 0.5, "{won} {played}");
-        let lost = heat_after(0.9, 100, 500, 0);
-        assert!(lost < 0.9 && lost > 0.7, "a loss when hot dips but doesn't empty: {lost}");
+        assert!(heat_after(0.5, 100, 500, 0) > 0.5, "losing never cools the bar");
+        let mut h = 0.;
+        for _ in 0..12 {
+            h = heat_after(h, 200, 1000, 0); // minimum bets, all lost
+        }
+        assert!(h < 0.5, "a dozen losing bets don't come close: {h}");
+        for _ in 0..20 {
+            h = heat_after(h, 200, 1000, 0);
+        }
+        assert_eq!(h, 1., "steady betting fills it eventually");
         assert!(heat_after(0.5, 5, 5000, 10) - 0.5 < won - 0.5, "tiny bets heat less");
-        assert_eq!(heat_after(0.99, 100, 500, 200), 1.);
     }
 
     #[test]

@@ -47,9 +47,21 @@ pub const LADY_LUCK: usize = 6; // nearby towers hit 25% harder
 pub const PIT_BOSS: usize = 7; // nearby goblins walk 30% slower
 pub const CARD_SHARK: usize = 8; // nearby towers can hit Thieves
 pub const CROUPIER: usize = 9; // goblins killed nearby pay +50% gold
+pub const ORACLE: usize = 10; // goblins in range take 20% more damage (Bronze)
+pub const JESTER: usize = 11; // goblins in range attack 30% slower (Medieval)
+pub const GUNSLINGER: usize = 12; // a fast, hard-hitting revolver (Gunpowder)
+pub const MOBSTER: usize = 13; // a tommy gun that sprays three goblins (Modern)
+pub const SHOWGIRL: usize = 14; // goblins in range deal 30% less damage (Modern)
+pub const ROBO_DEALER: usize = 15; // towers in range fire 20% faster (Future)
+pub const WHALE: usize = 16; // a high-rolling whale in a lake: big coin-splash throws (Medieval)
+
+/// Towers that live in lakes instead of on dry land.
+pub fn in_water(def: usize) -> bool {
+    def == CARD_SHARK || def == WHALE
+}
 
 #[rustfmt::skip]
-pub static TOWERS: [TowerDef; 10] = [
+pub static TOWERS: [TowerDef; 17] = [
     TowerDef {
         name: "Card Dealer", blurb: "Fast cards", cost: 150, fire: Fire::Card, range: 125., cooldown: 0.55, dmg: 10., splash: 0., slow: 0., income: 0, unlock: 0,
         path_names: ["Sharp Cards", "Fast Hands"],
@@ -75,7 +87,7 @@ pub static TOWERS: [TowerDef; 10] = [
         ],
     },
     TowerDef {
-        name: "Cold Deck", blurb: "Slows goblins", cost: 260, fire: Fire::Frost, range: 95., cooldown: 1.1, dmg: 4., splash: 0., slow: 0.35, income: 0, unlock: 1,
+        name: "Cold Deck", blurb: "Slows goblins", cost: 260, fire: Fire::Frost, range: 95., cooldown: 1.1, dmg: 4., splash: 0., slow: 0.35, income: 0, unlock: 0,
         path_names: ["Deep Freeze", "Wide Chill"],
         paths: [
             [Up { name: "Frostbite", cost: 220, dmg: 8., ..NO }, Up { name: "Deep Freeze", cost: 450, slow: 0.15, ..NO }, Up { name: "Absolute Zero", cost: 1900, slow: 0.15, dmg: 30., ..NO }],
@@ -83,7 +95,7 @@ pub static TOWERS: [TowerDef; 10] = [
         ],
     },
     TowerDef {
-        name: "High Roller", blurb: "Long range", cost: 480, fire: Fire::Shot, range: 330., cooldown: 2.1, dmg: 75., splash: 0., slow: 0., income: 0, unlock: 3,
+        name: "High Roller", blurb: "Long range", cost: 480, fire: Fire::Shot, range: 330., cooldown: 2.1, dmg: 75., splash: 0., slow: 0., income: 0, unlock: 0,
         path_names: ["Big Bets", "Quick Draw"],
         paths: [
             [Up { name: "Raise", cost: 450, dmg: 55., ..NO }, Up { name: "Re-raise", cost: 1100, dmg: 130., ..NO }, Up { name: "All In", cost: 4600, dmg: 420., ..NO }],
@@ -91,7 +103,7 @@ pub static TOWERS: [TowerDef; 10] = [
         ],
     },
     TowerDef {
-        name: "Roulette", blurb: "Area damage", cost: 700, fire: Fire::Pulse, range: 92., cooldown: 1.5, dmg: 32., splash: 0., slow: 0., income: 0, unlock: 4,
+        name: "Roulette", blurb: "Area damage", cost: 700, fire: Fire::Pulse, range: 92., cooldown: 1.5, dmg: 32., splash: 0., slow: 0., income: 0, unlock: 0,
         path_names: ["Red Hot", "Spin Cycle"],
         paths: [
             [Up { name: "Red Hot", cost: 650, dmg: 22., ..NO }, Up { name: "Double Zero", cost: 1500, dmg: 45., ..NO }, Up { name: "Wheel of Fate", cost: 5200, dmg: 140., ..NO }],
@@ -99,7 +111,7 @@ pub static TOWERS: [TowerDef; 10] = [
         ],
     },
     TowerDef {
-        name: "Lady Luck", blurb: "+25% tower dmg", cost: 400, fire: Fire::Card, range: 130., cooldown: 0.9, dmg: 10., splash: 0., slow: 0., income: 0, unlock: 0,
+        name: "Lady Luck", blurb: "+25% dmg aura", cost: 400, fire: Fire::Card, range: 130., cooldown: 0.9, dmg: 10., splash: 0., slow: 0., income: 0, unlock: 0,
         path_names: ["Charm", "Fortune"],
         paths: [
             [Up { name: "Wide Charm", cost: 250, range: 20., ..NO }, Up { name: "Lucky Aura", cost: 450, range: 25., ..NO }, Up { name: "Fortune Smiles", cost: 1600, range: 35., dmg: 15., ..NO }],
@@ -115,7 +127,7 @@ pub static TOWERS: [TowerDef; 10] = [
         ],
     },
     TowerDef {
-        name: "Card Shark", blurb: "Spots Thieves", cost: 300, fire: Fire::Card, range: 130., cooldown: 0.6, dmg: 8., splash: 0., slow: 0., income: 0, unlock: 0,
+        name: "Card Shark", blurb: "Lakes only", cost: 300, fire: Fire::Card, range: 130., cooldown: 0.6, dmg: 8., splash: 0., slow: 0., income: 0, unlock: 0,
         path_names: ["Sharp Eyes", "Quick Deal"],
         paths: [
             [Up { name: "Read the Room", cost: 200, range: 20., ..NO }, Up { name: "Eagle Eye", cost: 400, range: 30., ..NO }, Up { name: "Sees All", cost: 1400, range: 45., dmg: 10., ..NO }],
@@ -128,6 +140,62 @@ pub static TOWERS: [TowerDef; 10] = [
         paths: [
             [Up { name: "Long Rake", cost: 250, range: 20., ..NO }, Up { name: "High Stakes Table", cost: 450, range: 25., ..NO }, Up { name: "Grand Casino", cost: 1600, range: 40., ..NO }],
             [Up { name: "Sharp Rake", cost: 240, dmg: 8., ..NO }, Up { name: "Quick Spin", cost: 420, rate: 0.75, ..NO }, Up { name: "House Always Wins", cost: 1600, dmg: 30., ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "Oracle", blurb: "Marks goblins", cost: 380, fire: Fire::Card, range: 125., cooldown: 1.0, dmg: 10., splash: 0., slow: 0., income: 0, unlock: 1,
+        path_names: ["Prophecy", "Omens"],
+        paths: [
+            [Up { name: "Far Sight", cost: 230, range: 20., ..NO }, Up { name: "Sacred Smoke", cost: 420, range: 25., ..NO }, Up { name: "Voice of Delphi", cost: 1500, range: 40., ..NO }],
+            [Up { name: "Dark Omen", cost: 240, dmg: 8., ..NO }, Up { name: "Quick Reading", cost: 420, rate: 0.75, ..NO }, Up { name: "Doom Foretold", cost: 1600, dmg: 30., ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "Jester", blurb: "Distracts", cost: 360, fire: Fire::Card, range: 120., cooldown: 0.8, dmg: 10., splash: 0., slow: 0., income: 0, unlock: 2,
+        path_names: ["Pratfalls", "Juggling"],
+        paths: [
+            [Up { name: "Big Show", cost: 220, range: 20., ..NO }, Up { name: "Royal Court", cost: 420, range: 25., ..NO }, Up { name: "Fool's Gold", cost: 1500, range: 40., ..NO }],
+            [Up { name: "Two Balls", cost: 230, multi: 1, ..NO }, Up { name: "Knife Juggling", cost: 430, dmg: 12., ..NO }, Up { name: "Grand Finale", cost: 1600, multi: 2, rate: 0.7, ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "Gunslinger", blurb: "Quick draw", cost: 520, fire: Fire::Shot, range: 190., cooldown: 0.9, dmg: 38., splash: 0., slow: 0., income: 0, unlock: 3,
+        path_names: ["Sharpshooter", "Six-Shooter"],
+        paths: [
+            [Up { name: "Steady Hand", cost: 380, dmg: 25., ..NO }, Up { name: "Long Barrel", cost: 520, range: 60., ..NO }, Up { name: "Dead Eye", cost: 2600, dmg: 120., ..NO }],
+            [Up { name: "Fan the Hammer", cost: 400, rate: 0.75, ..NO }, Up { name: "Two Guns", cost: 700, multi: 1, ..NO }, Up { name: "Fastest in the West", cost: 2400, rate: 0.5, ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "Mobster", blurb: "Tommy gun", cost: 900, fire: Fire::Shot, range: 160., cooldown: 0.35, dmg: 14., splash: 0., slow: 0., income: 0, unlock: 4,
+        path_names: ["The Outfit", "Drum Mag"],
+        paths: [
+            [Up { name: "Heavy Rounds", cost: 600, dmg: 10., ..NO }, Up { name: "Made Man", cost: 1200, dmg: 18., ..NO }, Up { name: "Boss of Chicago", cost: 4200, dmg: 50., ..NO }],
+            [Up { name: "Drum Magazine", cost: 650, rate: 0.8, ..NO }, Up { name: "Spray and Pray", cost: 1200, multi: 2, ..NO }, Up { name: "Valentine's Day", cost: 4000, rate: 0.5, ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "Showgirl", blurb: "Dazzles", cost: 700, fire: Fire::Card, range: 130., cooldown: 0.8, dmg: 16., splash: 0., slow: 0., income: 0, unlock: 4,
+        path_names: ["Spotlight", "Encore"],
+        paths: [
+            [Up { name: "Feather Fans", cost: 450, range: 20., ..NO }, Up { name: "Big Number", cost: 900, range: 30., ..NO }, Up { name: "Headliner", cost: 3000, range: 45., dmg: 30., ..NO }],
+            [Up { name: "High Kicks", cost: 450, rate: 0.8, ..NO }, Up { name: "Sequins", cost: 900, dmg: 16., ..NO }, Up { name: "Standing Ovation", cost: 3200, rate: 0.5, ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "Robo-Dealer", blurb: "Speeds towers", cost: 1500, fire: Fire::Card, range: 140., cooldown: 0.4, dmg: 22., splash: 0., slow: 0., income: 0, unlock: 5,
+        path_names: ["Network", "Overclock"],
+        paths: [
+            [Up { name: "Wi-Fi", cost: 900, range: 25., ..NO }, Up { name: "Cloud Sync", cost: 1800, range: 35., ..NO }, Up { name: "Casino Mainframe", cost: 6000, range: 60., ..NO }],
+            [Up { name: "Faster Chips", cost: 1000, rate: 0.8, ..NO }, Up { name: "Laser Cards", cost: 2000, dmg: 30., ..NO }, Up { name: "Singularity", cost: 6500, multi: 2, rate: 0.6, ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "The Whale", blurb: "Lakes only", cost: 650, fire: Fire::Dice, range: 140., cooldown: 1.6, dmg: 30., splash: 60., slow: 0., income: 0, unlock: 2,
+        path_names: ["Deep Pockets", "Make It Rain"],
+        paths: [
+            [Up { name: "Gold Coins", cost: 420, dmg: 20., ..NO }, Up { name: "Money Bags", cost: 800, dmg: 30., splash: 15., ..NO }, Up { name: "Old Money", cost: 3200, dmg: 110., ..NO }],
+            [Up { name: "Big Spender", cost: 400, rate: 0.8, ..NO }, Up { name: "Spray Tip", cost: 750, splash: 25., ..NO }, Up { name: "Make It Rain", cost: 3000, multi: 2, rate: 0.75, ..NO }],
         ],
     },
 ];
@@ -242,6 +310,14 @@ fn pips(tiers: [usize; 2], x: f32, y: f32, s: f32) {
 pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, spin: f32, time: f32, s: f32, frame: usize, gray: bool) {
     let (x, y) = (p.x, p.y);
     let face = if aim.cos() >= 0. { 1. } else { -1. };
+    if in_water(def) {
+        let tint = if gray { Color::new(0.6, 0.6, 0.65, 0.85) } else { WHITE };
+        if !sprites::draw_tower(def, frame, x, y + 4. * s, 60. * s, aim.cos() < 0., tint) {
+            shark(x, y, s, face, anim, time, gray);
+        }
+        pips(tiers, x, y, s);
+        return;
+    }
     shadow(x + 2., y + 6. * s, 20. * s, 7. * s);
     draw_ellipse(x, y + 3. * s, 19. * s, 10. * s, 0., INK);
     draw_ellipse(x, y + 1. * s, 16.5 * s, 8. * s, 0., shade(pad_color(tiers[0] + tiers[1]), 0.8));
@@ -249,6 +325,8 @@ pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, s
     let accent = if tiers[0] + tiers[1] >= 4 { rgb(250, 205, 60) } else { CREAM };
     let flip = aim.cos() < 0. && TOWERS[def].fire != Fire::Farm;
     let tint = if gray { Color::new(0.6, 0.6, 0.65, 0.85) } else { WHITE };
+    // the High Roller's idle loop keeps his hand up at the monocle (frames 0 and 2 drop it, which looked odd)
+    let frame = if def == 4 && (frame == 0 || frame == 2) { 1 } else { frame };
     if sprites::draw_tower(def, frame, x, y + 3. * s, 60. * s, flip, tint) {
         pips(tiers, x, y, s);
         return;
@@ -410,12 +488,27 @@ fn staff(def: usize, x: f32, y: f32, s: f32, dir: f32, anim: f32, gray: bool) {
     let up = if anim > 0. { 6. } else { 0. };
     let skin = rgb(232, 168, 120);
     let wood = rgb(140, 100, 65);
-    let c = match def { LADY_LUCK => rgb(60, 170, 100), PIT_BOSS => rgb(45, 45, 60), CARD_SHARK => rgb(60, 90, 170), _ => rgb(170, 40, 50) };
+    let c = match def {
+        LADY_LUCK => rgb(60, 170, 100),
+        PIT_BOSS => rgb(45, 45, 60),
+        CARD_SHARK => rgb(60, 90, 170),
+        CROUPIER => rgb(170, 40, 50),
+        ORACLE => rgb(235, 230, 215),
+        JESTER => rgb(200, 60, 140),
+        GUNSLINGER => rgb(150, 110, 70),
+        MOBSTER => rgb(70, 70, 85),
+        SHOWGIRL => rgb(240, 120, 170),
+        _ => rgb(190, 200, 215),
+    };
     f.cap((-4., 16.), (-4., 3.), 3.6, mix(c, INK, 0.45));
     f.cap((4., 16.), (4., 3.), 3.6, mix(c, INK, 0.45));
-    if def == LADY_LUCK {
-        f.cap((-8., 50.), (-11., 30.), 5., rgb(245, 200, 90)); // long golden hair
-        f.poly(&[(-12., 8.), (12., 8.), (6., 30.), (-6., 30.)], c); // dress
+    if def == LADY_LUCK || def == SHOWGIRL || def == ORACLE {
+        let hair = match def { LADY_LUCK => rgb(245, 200, 90), SHOWGIRL => rgb(150, 50, 40), _ => rgb(60, 40, 30) };
+        f.cap((-8., 50.), (-11., 30.), 5., hair); // long hair
+        f.poly(&[(-12., 8.), (12., 8.), (6., 30.), (-6., 30.)], c); // dress / robe
+    } else if def == ROBO_DEALER {
+        f.cap((0., 18.), (0., 30.), 10., c);
+        f.dot(0., 24., 3.5, rgb(80, 230, 255)); // chest light
     } else {
         f.cap((0., 18.), (0., 29.), 9., c);
     }
@@ -447,6 +540,49 @@ fn staff(def: usize, x: f32, y: f32, s: f32, dir: f32, anim: f32, gray: bool) {
                 f.poly(&[(cx - 3., cy - 4.), (cx + 3., cy - 4.), (cx + 3. + a * 3., cy + 5.), (cx - 3. + a * 3., cy + 5.)], CREAM);
             }
         }
+        ORACLE => {
+            f.cap((-8., 50.), (8., 52.), 3., rgb(240, 200, 80)); // laurel band
+            f.cap((1., 28.), hand, 3.3, skin);
+            f.dot(hand.0 + 2., hand.1 + 5., 5., rgb(160, 120, 220)); // smoking bowl of visions
+            f.dot(hand.0 + 4., hand.1 + 13., 3., Color::new(0.85, 0.8, 0.95, 0.8));
+        }
+        JESTER => {
+            f.poly(&[(-8., 49.), (12., 49.), (18., 60.), (6., 53.), (2., 62.), (-4., 53.), (-14., 58.)], rgb(240, 200, 60)); // fool's cap
+            f.dot(18., 60., 2.4, rgb(200, 60, 140));
+            f.dot(-14., 58., 2.4, rgb(200, 60, 140));
+            f.cap((1., 28.), hand, 3.3, c);
+            for (i, col) in [RED_C, GOLD_C, rgb(80, 170, 230)].into_iter().enumerate() {
+                f.dot(hand.0 + i as f32 * 5. - 3., hand.1 + 9. + (i % 2) as f32 * 5., 2.6, col); // juggling balls
+            }
+        }
+        GUNSLINGER => {
+            f.cap((-12., 50.), (15., 50.), 2., rgb(90, 60, 40)); // cowboy hat
+            f.poly(&[(-6., 50.), (9., 50.), (7., 59.), (-4., 59.)], rgb(90, 60, 40));
+            f.cap((-6., 29.), (6., 27.), 1.4, RED_C); // bandana
+            f.cap((1., 28.), (hand.0, hand.1 - 4.), 3.3, c);
+            f.cap((hand.0, hand.1 - 4.), (hand.0 + 10., hand.1 - 2.), 2., rgb(93, 88, 100)); // revolver
+        }
+        MOBSTER => {
+            f.cap((-12., 51.), (15., 51.), 2., rgb(70, 60, 50)); // fedora
+            f.poly(&[(-7., 51.), (10., 51.), (8., 59.), (-5., 59.)], rgb(70, 60, 50));
+            f.cap((1., 28.), (hand.0 - 2., hand.1 - 6.), 3.3, c);
+            f.cap((hand.0 - 6., hand.1 - 6.), (hand.0 + 14., hand.1 - 4.), 2., rgb(93, 88, 100)); // tommy gun
+            f.dot(hand.0 + 2., hand.1 - 9., 3.5, rgb(93, 88, 100));
+        }
+        SHOWGIRL => {
+            for (dx, col) in [(-4., rgb(240, 120, 170)), (0., rgb(255, 230, 120)), (4., rgb(120, 200, 240))] {
+                f.cap((dx, 52.), (dx * 2.5, 64.), 1.8, col); // feather headdress
+            }
+            f.cap((1., 28.), hand, 3., skin);
+            f.poly(&[(hand.0, hand.1), (hand.0 + 10., hand.1 + 10.), (hand.0 + 12., hand.1 - 2.)], rgb(240, 120, 170)); // fan
+        }
+        ROBO_DEALER => {
+            f.cap((-4., 52.), (-6., 60.), 1., rgb(140, 150, 165)); // antenna
+            f.dot(-6., 61., 2., rgb(80, 230, 255));
+            f.cap((4., 43.), (10., 43.), 2.2, rgb(80, 230, 255)); // visor eye
+            f.cap((1., 28.), hand, 3.3, c);
+            f.poly(&[(hand.0, hand.1 + 2.), (hand.0 + 6., hand.1 + 2.), (hand.0 + 6., hand.1 + 11.), (hand.0, hand.1 + 11.)], rgb(80, 230, 255)); // hologram card
+        }
         _ => {
             f.cap((-4., 31.), (6., 31.), 2., INK); // bow tie
             f.dot(1., 31., 2., RED_C);
@@ -456,5 +592,28 @@ fn staff(def: usize, x: f32, y: f32, s: f32, dir: f32, anim: f32, gray: bool) {
             f.cap((hand.0 + 20., hand.1 + 3.), (hand.0 + 22., hand.1 + 12.), 1.8, wood);
         }
     }
+    f.draw(0., 1., gray);
+}
+
+/// The Card Shark: a real shark in a lake, fin up, a playing card in its teeth.
+fn shark(x: f32, y: f32, s: f32, dir: f32, anim: f32, t: f32, gray: bool) {
+    for k in 0..2 {
+        let r = ((t * 0.7 + k as f32 * 0.5) % 1.) * 14. + 14.;
+        draw_ellipse_lines(x, y + 2., r * s, r * 0.45 * s, 0., 1.5, Color::new(1., 1., 1., 0.5 * (1. - (r - 14.) / 14.)));
+    }
+    let bob = (t * 2.).sin() * 1.5;
+    let bite = if anim > 0. { 4. } else { 0. };
+    let grey = rgb(110, 130, 150);
+    let mut f = Fig::new(x, y + 2., dir, s);
+    f.poly(&[(-14., 2. + bob), (-4., 2. + bob), (-12., 22. + bob)], grey); // dorsal fin
+    f.cap((-6., 4. + bob), (12., 6. + bob), 8., grey); // head out of the water
+    f.cap((0., 2. + bob), (16., 3. + bob), 3.5, rgb(235, 235, 230)); // white belly
+    f.dot(10., 10. + bob, 1.6, INK);
+    for i in 0..3 {
+        let tx = 8. + i as f32 * 4.;
+        f.poly(&[(tx, 4. + bob), (tx + 2., 4. + bob), (tx + 1., 1.5 + bob - bite * 0.2)], WHITE); // teeth
+    }
+    f.poly(&[(17. + bite, 1. + bob), (24. + bite, 2. + bob), (23. + bite, 11. + bob), (16. + bite, 10. + bob)], CREAM); // card
+    f.dot(20. + bite, 6. + bob, 1.6, RED_C);
     f.draw(0., 1., gray);
 }

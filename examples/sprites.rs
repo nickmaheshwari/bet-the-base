@@ -21,7 +21,9 @@ const ROWS: u32 = 2;
 const FRAME_H: u32 = 128; // units draw ~45-70px tall, so this leaves headroom for hi-dpi without bloating the web build
 const SINGLE_MAX: u32 = 760; // the logo draws at most ~600px wide on the 1280x720 canvas
 const PROP_MAX: u32 = 200; // map props draw ~20-70px; ~3x headroom
-const BASE_MAX: u32 = 360; // bases draw ~160px tall; 2x headroom for hi-dpi without bloating the web build
+const ICON_MAX: u32 = 128; // casino icons (chips, slot symbols) draw ~25-60px
+const BASE_MAX: u32 = 360;
+const BASE_FRAME_H: u32 = 300; // base sheet frames draw ~150-190px tall; 2x headroom // bases draw ~160px tall; 2x headroom for hi-dpi without bloating the web build
 const OUTLINE: [u8; 3] = [52, 42, 55];
 const PALETTE_SIZE: usize = 64;
 const OUTLINE_PX: f32 = 1.2; // uniform outer outline on sheets, in output pixels
@@ -32,7 +34,7 @@ const FRAME_SCALES: &[(&str, usize, f32)] = &[("dino", 9, 1.6)];
 
 /// Images kept in their original colors (gradients/glows that a small palette would band).
 fn keeps_colors(name: &str) -> bool {
-    name.contains("logo")
+    name.contains("logo") || name.starts_with("chips") || name.starts_with("slot_icons") || name.ends_with("_cards")
 }
 
 fn main() {
@@ -41,13 +43,17 @@ fn main() {
     // (folder, max size of the longest side for single images; 0 = frame sheet)
     let mut inputs: Vec<(PathBuf, String, u32, RgbaImage)> = vec![];
     // map_stuff holds 4x2 prop sheets that get split into one image per prop
-    for (dir, single) in [("assets/sheets", 0), ("assets/singles", SINGLE_MAX), ("assets/bases", BASE_MAX), ("assets/map_stuff", PROP_MAX)] {
+    for (dir, single) in [("assets/sheets", 0), ("assets/sheets/legends", 0), ("assets/singles", SINGLE_MAX), ("assets/bases", BASE_MAX), ("assets/map_stuff", PROP_MAX), ("assets/icons", ICON_MAX)] {
         let Ok(entries) = std::fs::read_dir(dir) else { continue };
         let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
         paths.sort();
         for path in paths {
             let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
             if !matches!(ext.as_str(), "png" | "jpg" | "jpeg") {
+                continue;
+            }
+            // map_stuff also holds whole-image atlases the game loads directly (terrain, landmarks, casino_floor)
+            if dir == "assets/map_stuff" && !path.to_string_lossy().contains("_map_assets") {
                 continue;
             }
             match image::open(&path) {
@@ -78,10 +84,27 @@ fn main() {
         if !keeps_colors(&name) {
             quantize(&mut img, &palette);
         }
-        if single == PROP_MAX {
-            for (i, prop) in split_props(&img).into_iter().enumerate() {
+        if name.ends_with("_cards") {
+            // a suit of playing cards, A..K: 7 on the top row, 6 below, found by the magenta gaps between them
+            let cards = split_cards(&img);
+            assert_eq!(cards.len(), 13, "{name}: expected 13 cards, found {}", cards.len());
+            for (i, card) in cards.into_iter().enumerate() {
                 let name = format!("{name}_{i}");
-                let result = process_single(prop, &name, PROP_MAX);
+                let k = ICON_MAX as f32 / card.height() as f32;
+                let result = imageops::resize(&card, (card.width() as f32 * k).round() as u32, ICON_MAX, imageops::FilterType::Lanczos3);
+                result.save(out_dir.join(format!("{name}.png"))).expect("write sprite");
+                manifest += &format!("{name} 1
+");
+            }
+            println!("{} -> 13 cards", path.display());
+            continue;
+        }
+        if single == PROP_MAX || single == ICON_MAX {
+            // icon sheets: chips are 5x2 (1, 5, 10, 50, 100; then stacks), slot icons 3x2 (7, star, bell, bomb, cherry, coin)
+            let cols = if name == "slot_icons" { 3 } else if single == ICON_MAX { 5 } else { 4 };
+            for (i, prop) in split_grid(&img, cols).into_iter().enumerate() {
+                let name = format!("{name}_{i}");
+                let result = process_single(prop, &name, single);
                 result.save(out_dir.join(format!("{name}.png"))).expect("write sprite");
                 manifest += &format!("{name} 1
 ");
@@ -89,11 +112,30 @@ fn main() {
             }
             continue;
         }
-        let (result, frames) = if single > 0 { (process_single(img, &name, single), 1) } else { process(img, &name) };
+        // `*_sheet` images in assets/bases are one-row animation strips (idle, windup, throw, destroyed)
+        let (result, frames) = if single == BASE_MAX && name.ends_with("_sheet") {
+            process(img, &name, 1, BASE_FRAME_H, None)
+        } else if single > 0 {
+            (process_single(img, &name, single), 1)
+        } else {
+            // legend sheets are always 5x2 (idle 1-4, walk 5-6, windup, attack, follow-through, power), but their cells are wide
+            let cols = path.parent().is_some_and(|d| d.ends_with("legends")).then_some(5);
+            process(img, &name, ROWS, FRAME_H, cols)
+        };
         let out = out_dir.join(format!("{name}.png"));
         result.save(&out).expect("write sprite");
         manifest += &format!("{name} {frames}\n");
         println!("{} -> {} ({}x{}, {frames} frame{})", path.display(), out.display(), result.width(), result.height(), if frames == 1 { "" } else { "s" });
+    }
+    // keep entries for strips whose source sheet was removed (e.g. older legend strips still in use)
+    let old = std::fs::read_to_string(out_dir.join("manifest.txt")).unwrap_or_default();
+    let have: std::collections::HashSet<String> = manifest.lines().filter_map(|l| l.split(' ').next()).map(String::from).collect();
+    for line in old.lines() {
+        let name = line.split(' ').next().unwrap_or("");
+        if !have.contains(name) && out_dir.join(format!("{name}.png")).exists() {
+            manifest += &format!("{line}
+");
+        }
     }
     std::fs::write(out_dir.join("manifest.txt"), manifest).expect("write manifest");
 }
@@ -215,17 +257,46 @@ fn process_single(img: RgbaImage, name: &str, max: u32) -> RgbaImage {
     imageops::resize(&crop, (crop.width() as f32 * k).round() as u32, (crop.height() as f32 * k).round() as u32, imageops::FilterType::Lanczos3)
 }
 
-/// Cuts a 4x2 prop sheet into its 8 cells (left to right, top row first).
-fn split_props(img: &RgbaImage) -> Vec<RgbaImage> {
-    let (cw, ch) = (img.width() / 4, img.height() / ROWS);
-    (0..8).map(|i| imageops::crop_imm(img, (i % 4) * cw, (i / 4) * ch, cw, ch).to_image()).collect()
+/// Finds the cards on a playing-card sheet: in each half (row), runs of columns with card pixels, each cropped
+/// tight to its card. Left to right, top row first.
+fn split_cards(img: &RgbaImage) -> Vec<RgbaImage> {
+    let half = img.height() / 2;
+    let mut out = vec![];
+    for oy in [0, half] {
+        let solid = |x: u32| (oy..oy + half).filter(|&y| img.get_pixel(x, y)[3] > 128).count() > 40;
+        let mut x = 0;
+        while x < img.width() {
+            if !solid(x) {
+                x += 1;
+                continue;
+            }
+            let x0 = x;
+            while x < img.width() && solid(x) {
+                x += 1;
+            }
+            if x - x0 > 40 {
+                let b = content_box(img, x0, oy, x - x0, half).expect("card");
+                let (bx, by) = (x0 + b.0 as u32, oy + b.1 as u32);
+                out.push(imageops::crop_imm(img, bx, by, (b.2 - b.0) as u32 + 1, (b.3 - b.1) as u32 + 1).to_image());
+            }
+        }
+    }
+    out
+}
+
+/// Cuts a `cols`x2 sheet into its cells (left to right, top row first).
+fn split_grid(img: &RgbaImage, cols: u32) -> Vec<RgbaImage> {
+    let (cw, ch) = (img.width() / cols, img.height() / ROWS);
+    (0..cols * ROWS).map(|i| imageops::crop_imm(img, (i % cols) * cw, (i / cols) * ch, cw, ch).to_image()).collect()
 }
 
 /// Returns the frame strip and its frame count.
-fn process(img: RgbaImage, name: &str) -> (RgbaImage, usize) {
-    let cols = ((img.width() as f32 * ROWS as f32 / img.height() as f32).round() as u32).clamp(4, 5);
-    let n = (cols * ROWS) as usize;
-    let (cw, ch) = (img.width() / cols, img.height() / ROWS);
+/// `rows` = 2 for unit/tower sheets, 1 for base sheets; `frame_h` = output frame height.
+/// `cols` forces the column count; otherwise it's guessed from the aspect ratio (4 or 5).
+fn process(img: RgbaImage, name: &str, rows: u32, frame_h: u32, cols: Option<u32>) -> (RgbaImage, usize) {
+    let cols = cols.unwrap_or(((img.width() as f32 * rows as f32 / img.height() as f32).round() as u32).clamp(4, 5));
+    let n = (cols * rows) as usize;
+    let (cw, ch) = (img.width() / cols, img.height() / rows);
     let scale = |i: usize| FRAME_SCALES.iter().find(|(s, f, _)| name.contains(s) && *f == i).map_or(1., |e| e.2);
     let boxes: Vec<_> = (0..n)
         .map(|i| content_box(&img, (i as u32 % cols) * cw, (i as u32 / cols) * ch, cw, ch).unwrap_or_else(|| panic!("{name}: frame {} is empty (is the background magenta?)", i + 1)))
@@ -243,9 +314,9 @@ fn process(img: RgbaImage, name: &str) -> (RgbaImage, usize) {
     let uy0 = placed.iter().map(|b| b.1).fold(f32::MAX, f32::min) - pad;
     let ux1 = placed.iter().map(|b| b.2).fold(f32::MIN, f32::max) + pad;
     let uy1 = placed.iter().map(|b| b.3).fold(f32::MIN, f32::max) + pad;
-    let s = FRAME_H as f32 / (uy1 - uy0);
+    let s = frame_h as f32 / (uy1 - uy0);
     let fw = ((ux1 - ux0) * s).round() as u32;
-    let mut strip = RgbaImage::new(fw * n as u32, FRAME_H);
+    let mut strip = RgbaImage::new(fw * n as u32, frame_h);
     for i in 0..n {
         let b = boxes[i];
         let (bw, bh) = ((b.2 - b.0 + 1.) as u32, (b.3 - b.1 + 1.) as u32);

@@ -13,24 +13,27 @@ const DARK_DOOR: Color = rgb(40, 28, 34);
 #[rustfmt::skip]
 const PAINTED: &[(bool, usize, (f32, f32), &[(f32, f32)])] = &[
     (false, 0, (0.5, 0.94), &[(0.22, 0.53), (0.77, 0.53)]),
-    (true, 0, (0.5, 0.925), &[(0.77, 0.65)]),
+    (true, 0, (0.51, 0.87), &[(0.75, 0.72)]),
     (false, 1, (0.5, 0.84), &[(0.21, 0.72), (0.78, 0.72)]),
-    (true, 1, (0.78, 0.89), &[(0.88, 0.62)]), // two huts: goblins use the right-hand door
+    (true, 1, (0.245, 0.83), &[(0.86, 0.63)]), // two huts: goblins use the left door (right after mirroring)
     (false, 2, (0.375, 0.84), &[(0.21, 0.61), (0.54, 0.61)]),
-    (true, 2, (0.5, 0.93), &[(0.21, 0.53), (0.79, 0.53)]),
+    (true, 2, (0.505, 0.85), &[(0.22, 0.58), (0.78, 0.58)]),
     (false, 3, (0.5, 0.85), &[(0.22, 0.62), (0.75, 0.62)]),
-    (true, 3, (0.6, 0.91), &[]),
-    (true, 4, (0.49, 0.88), &[(0.63, 0.06)]), // siren light
+    (true, 3, (0.62, 0.91), &[]),
+    (true, 4, (0.49, 0.87), &[(0.64, 0.17)]), // siren light
     (false, 5, (0.51, 0.9), &[]),
-    (true, 5, (0.5, 0.9), &[(0.5, 0.06), (0.5, 0.83)]), // orb + portal
+    (true, 5, (0.5, 0.8), &[(0.5, 0.09), (0.5, 0.77)]), // orb + portal
 ];
 const BASE_H: f32 = 150.;
 
-/// Draws the painted version of a base if one exists, with flickering glows over its torches.
-fn painted(goblin: bool, age: usize, door: Vec2, t: f32) -> bool {
+/// Draws the painted version of a base if one exists, with flickering glows over its torches
+/// (none once a camp is destroyed, frame 3).
+fn painted(goblin: bool, age: usize, door: Vec2, t: f32, frame: usize) -> bool {
     let Some(&(_, _, door_frac, flames)) = PAINTED.iter().find(|p| p.0 == goblin && p.1 == age) else { return false };
-    let Some(r) = sprites::draw_base(goblin, age, door, BASE_H, door_frac) else { return false };
-    for (i, &(fx, fy)) in flames.iter().enumerate() {
+    let Some(r) = sprites::draw_base(goblin, age, door, BASE_H, door_frac, frame) else { return false };
+    let lit = if frame == 3 { &[][..] } else { flames };
+    for (i, &(fx, fy)) in lit.iter().enumerate() {
+        let fx = if goblin { 1. - fx } else { fx }; // camps are drawn mirrored
         let f = 1. + (t * 17. + i as f32 * 2.3).sin() * 0.12 + (t * 29. + i as f32).sin() * 0.06;
         let (x, y) = (r.x + fx * r.w, r.y + fy * r.h);
         draw_circle(x, y, 16. * f, Color::new(1., 0.65, 0.25, 0.16));
@@ -40,7 +43,7 @@ fn painted(goblin: bool, age: usize, door: Vec2, t: f32) -> bool {
 }
 
 pub fn casino(door: Vec2, age: usize, t: f32, snow: bool) {
-    if painted(false, age, door, t) {
+    if painted(false, age, door, t, 0) {
         return;
     }
     let (x, y) = (door.x - 61., door.y); // x = left edge of the lot, y = ground
@@ -54,8 +57,9 @@ pub fn casino(door: Vec2, age: usize, t: f32, snow: bool) {
     }
 }
 
-pub fn camp(door: Vec2, age: usize, t: f32, snow: bool) {
-    if painted(true, age, door, t) {
+/// `frame`: 0 idle, 1 archer winding up, 2 throwing, 3 destroyed.
+pub fn camp(door: Vec2, age: usize, t: f32, snow: bool, frame: usize) {
+    if painted(true, age, door, t, frame) {
         return;
     }
     let (x, y) = (door.x + 61., door.y); // x = right edge of the lot

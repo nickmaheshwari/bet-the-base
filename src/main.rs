@@ -22,7 +22,7 @@ enum Screen {
 }
 
 fn conf() -> Conf {
-    Conf { window_title: "Bet the Base".into(), window_width: gfx::W as i32, window_height: gfx::H as i32, window_resizable: false, ..Default::default() }
+    Conf { window_title: "Bet the Base".into(), window_width: gfx::W as i32, window_height: gfx::H as i32, window_resizable: true, ..Default::default() }
 }
 
 #[macroquad::main(conf)]
@@ -35,9 +35,16 @@ async fn main() {
     rand::srand(macroquad::miniquad::date::now() as u64); // SystemTime panics on the web build
     let mut save = Save::load();
     let mut screen = Screen::Menu(Menu::new(Page::Title));
+    let mut fullscreen = false;
     loop {
+        if is_key_pressed(KeyCode::F11) {
+            fullscreen = !fullscreen;
+            set_fullscreen(fullscreen);
+        }
+        clear_background(BLACK); // letterbox bars
+        gfx::use_screen();
         let dt = get_frame_time().min(0.05);
-        let m: Vec2 = mouse_position().into();
+        let m = gfx::to_game(mouse_position().into());
         let next = match &mut screen {
             Screen::Menu(menu) => menu.frame(&mut save, m, dt).map(|map| Screen::Play(Box::new(Game::new(map, &save)))),
             Screen::Play(g) => match g.frame(&mut save, m, dt) {
