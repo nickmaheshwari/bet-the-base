@@ -39,9 +39,9 @@ pub fn slot_prize(r: [usize; 3]) -> Option<Prize> {
 
 /// Chance a winning bet's prize actually drops: bigger bets (relative to the bank) and more heat win more often,
 /// so minimum bets can't farm prizes.
-/// The smallest bet allowed: a share of your gold, at least 5.
+/// The smallest bet allowed: a share of your gold, at least 1.
 pub fn min_bet(gold: i32) -> i32 {
-    ((gold as f32 * MIN_BET).round() as i32).max(5)
+    ((gold as f32 * MIN_BET).round() as i32).max(1)
 }
 
 pub fn prize_chance(bet: i32, bank: i32, heat: f32) -> f32 {
@@ -557,7 +557,7 @@ impl Casino {
 
         if idle {
             // never below the minimum (tiny bets would farm heat and prizes), never more than you have
-            let (lo, hi) = (min_bet(*gold), (*gold).max(5));
+            let (lo, hi) = (min_bet(*gold), (*gold).max(1));
             if self.bet < lo || self.bet > hi {
                 self.bet = self.bet.clamp(lo, hi.max(lo));
             }
@@ -912,7 +912,8 @@ mod tests {
         assert_eq!(slot_prize([2, 2, 1]), None);
         assert!(prize_chance(5, 5000, 0.) < 0.3, "minimum bets rarely drop prizes");
         assert_eq!(min_bet(100), 10);
-        assert_eq!(min_bet(10), 5, "never below 5");
+        assert_eq!(min_bet(30), 3, "small banks get small minimums");
+        assert_eq!(min_bet(3), 1, "never below 1");
         assert_eq!(min_bet(2000), 200, "10% of your gold");
         assert_eq!(prize_chance(500, 1000, 0.), 1.);
         assert!(prize_chance(60, 1000, 1.) > prize_chance(60, 1000, 0.), "heat helps");
