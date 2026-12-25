@@ -366,7 +366,6 @@ pub struct Casino {
     fire_t: f32,   // seconds of double damage left (a full heat bar sets it, then the bar empties)
     pending: Option<Prize>, // what the bet in play can drop if it wins
     star_spins: u32,        // slot spins since the last three stars (see `star_pity`)
-    bet_log: Vec<i32>,      // chips added to the bet, newest last (for Undo)
     prizes: Vec<Prize>,     // dropped, waiting for the game to take them
     cold_t: f32,   // seconds since the last bet settled
 }
@@ -374,7 +373,7 @@ pub struct Casino {
 impl Casino {
     pub fn new() -> Self {
         Casino {
-            tab: Tab::Slots, bet: 0, star_spins: 0, bet_log: vec![], pick: Pick::Red, clock: 0., spin_t: 0., spin_start: 0., spin_win: 0, spin_bet: 0,
+            tab: Tab::Slots, bet: 0, star_spins: 0, pick: Pick::Red, clock: 0., spin_t: 0., spin_start: 0., spin_win: 0, spin_bet: 0,
             reel_pos: [0.; 3], reel_from: [0.; 3], reel_to: [0.; 3], reels: [0, 2, 3], rot: 0., ball_rel: 0.5 * TAU / 37.,
             ball_from: 0., ball_target: 0.5 * TAU / 37., wheel: 0, history: vec![], player: vec![], dealer: vec![], hand_bet: 0,
             reveal_at: f32::INFINITY, settle: None, msg: "Big wins drop free prizes!".into(), flash: 0., banner: None, coins: vec![], won: false, heat: 0., fire_t: 0., cold_t: 0., pending: None, prizes: vec![],
@@ -413,7 +412,7 @@ impl Casino {
         let dropped = candidate.filter(|c| matches!(c, Prize::Hero(_)) || win > bet && rand::gen_range(0., 1.) < prize_chance(bet, bank, self.heat));
         self.heat = heat_after(self.heat, bet, bank, win);
         self.cold_t = 0.;
-        *gold += win;
+        *gold += win; // the bet stays as it was for the next round (MIN drops it back)
         self.msg = format!("{prefix}{}", result_msg(win, bet));
         self.won = win > bet;
         if win > bet {
@@ -537,7 +536,7 @@ impl Casino {
             }
         }
         text_r(&format!("Bet {}", self.bet), RX + RW - 2., Y0 + 82., 24., GOLD_C);
-        // betting chips: tap a chip to add it to the bet, Undo takes the last one back, All goes all in
+        // betting chips: tap a chip to add it to the bet, ALL goes all in, MIN drops back to the minimum bet
         let (bw, gap) = (27., (RW - 27. * 6.) / 5.);
         let room = (*gold - self.bet).max(0);
         for (i, (v, c)) in chip_row(*gold).into_iter().enumerate() {
@@ -545,19 +544,15 @@ impl Casino {
             if chip_button(r, v, c, idle && room > 0, m) {
                 let add = v.min(room);
                 self.bet += add;
-                self.bet_log.push(add);
             }
         }
         let all = Rect::new(RX + 4. * (bw + gap), Y0 + 90., bw, 28.);
         if button(all, "ALL", idle && room > 0, m, CREAM, DARK, 12.) || (idle && room > 0 && is_key_pressed(KeyCode::B)) {
-            self.bet_log.push(room);
             self.bet = *gold;
         }
-        let undo = Rect::new(RX + 5. * (bw + gap), Y0 + 90., bw, 28.);
-        if button(undo, "<", idle && !self.bet_log.is_empty(), m, MAROON, CREAM, 18.) {
-            if let Some(last) = self.bet_log.pop() {
-                self.bet -= last;
-            }
+        let min = Rect::new(RX + 5. * (bw + gap), Y0 + 90., bw, 28.);
+        if button(min, "MIN", idle && self.bet > min_bet(*gold), m, MAROON, CREAM, 12.) {
+            self.bet = min_bet(*gold);
         }
 
         if idle {
@@ -565,7 +560,6 @@ impl Casino {
             let (lo, hi) = (min_bet(*gold), (*gold).max(5));
             if self.bet < lo || self.bet > hi {
                 self.bet = self.bet.clamp(lo, hi.max(lo));
-                self.bet_log.clear(); // the chips no longer add up to the bet
             }
         }
         text_r(&format!("min {}", min_bet(*gold)), RX + RW - 2., Y0 + 57., 12., alpha(CREAM, 0.6));
@@ -905,6 +899,11 @@ mod tests {
         assert_eq!(slot_prize([4, 4, 4]), Some(Prize::Hero(0)));
         assert_eq!(slot_payout([4, 4, 4]), 1, "stars return the bet, the legend is the prize");
         assert!(star_pity(0) == 0. && star_pity(100) > star_pity(10), "three stars get likelier with every spin");
+        let mut c = Casino::new();
+        let mut gold = 40; // 50 before a 10 bet
+        c.bet = 10;
+        c.pay(&mut gold, 0, 10, "");
+        assert_eq!(c.bet, 10, "the next round repeats the last bet");
         assert_eq!(chip_row(250).iter().map(|c| c.0).collect::<Vec<_>>(), vec![5, 10, 50, 100]);
         assert_eq!(chip_row(3).iter().map(|c| c.0).collect::<Vec<_>>(), vec![1, 5, 10, 50]);
         assert_eq!(chip_row(99_999).iter().map(|c| c.0).collect::<Vec<_>>(), vec![50, 100, 500, 1000]);

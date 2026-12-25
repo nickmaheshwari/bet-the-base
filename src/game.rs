@@ -398,7 +398,7 @@ impl Game {
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
             towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(),
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
-            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: false, legends: [0; HEROES.len()], spell: None, pick_legend: 0, drag: None, new_hero: false, page: 0,
+            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, drag: None, new_hero: false, page: 0,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
         }
     }
@@ -609,12 +609,11 @@ impl Game {
         if let Some(i) = cancel {
             self.cancel_order(i);
         }
-        // pull back / march out, between waves
-        if !self.wave_live && !self.units.is_empty() {
+        // pull back from storming the camp (troops can't march out between rounds: they wait for the next wave)
+        if !self.wave_live && !self.retreat && !self.units.is_empty() {
             let x = 14. + self.training.len().max(1) as f32 * 46. + 6.;
             let r = Rect::new(x, FIELD_H - 50., 150., 30.);
-            let label = if self.retreat { "March out (Z)" } else { "Pull back (Z)" };
-            if button(r, label, live, m, if self.retreat { GREEN_C } else { RED_C }, CREAM, 15.) {
+            if button(r, "Pull back (Z)", live, m, RED_C, CREAM, 15.) {
                 self.toggle_retreat();
             }
             over |= r.contains(m);
@@ -1057,11 +1056,9 @@ impl Game {
     }
 
     fn toggle_retreat(&mut self) {
-        if !self.wave_live && !self.units.is_empty() {
-            self.retreat = !self.retreat;
-            if self.retreat {
-                self.siege = None;
-            }
+        if !self.wave_live && !self.retreat && !self.units.is_empty() {
+            self.retreat = true;
+            self.siege = None;
         }
     }
 
@@ -1304,8 +1301,7 @@ impl Game {
         f.hp = f.max_hp;
         f.dmg = heavy.dmg * TROOP_BUFF.1 * vet * LEGEND_BOOST.1;
         f.legend = Some(kind);
-        self.units.push(f);
-        self.retreat = false;
+        self.units.push(f); // between rounds it waits at the door with the others
         self.legend_power(kind, self.track.start() + vec2(70., -10.));
     }
 
@@ -2434,6 +2430,7 @@ mod tests {
         let mut g = Game::new(0, &Save::default());
         g.wave = 1;
         g.wave_live = true;
+        g.retreat = false; // as `start_wave` does
         g.spawn_troop(0, 2); // a dino rider
         g.units[0].x = g.track.len() - CAMP_FRONT - 5.;
         g.camp_hp = 30.;
@@ -2445,6 +2442,20 @@ mod tests {
         assert!(g.gold > gold + CLEAR_BONUS.0, "clear bonus plus smash bonus");
         assert!(g.siege.is_none());
         assert!(g.retreat, "survivors head home after smashing the camp");
+    }
+
+    #[test]
+    fn troops_wait_at_home_until_the_wave_starts() {
+        let mut g = Game::new(0, &Save::default());
+        g.spawn_troop(0, 0);
+        for _ in 0..60 {
+            g.update(1. / 30.);
+        }
+        assert!(g.units[0].x < 100., "troops bought before wave 1 wait at the door");
+        g.toggle_retreat();
+        assert!(g.retreat, "and can't be marched out early");
+        g.start_wave();
+        assert!(!g.retreat, "they march when the wave starts");
     }
 
     #[test]

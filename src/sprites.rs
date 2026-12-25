@@ -67,7 +67,7 @@ pub fn load() {
         (Key::Base(true, 5), strip!("future_age_goblin_base_sheet"), 1.3),
         (Key::Legend(HeroKind::Otzi), strip!("otzi"), 1.15),
         (Key::Legend(HeroKind::Gilgamesh), strip!("gilgamesh"), 1.15),
-        (Key::Legend(HeroKind::Ramesses), strip!("ramesses"), 1.15),
+        (Key::Legend(HeroKind::Ramesses), strip!("ramses"), 1.15),
         (Key::Legend(HeroKind::Leonidas), strip!("leonidas"), 1.15),
         (Key::Legend(HeroKind::Joan), strip!("joan"), 1.15),
         (Key::Legend(HeroKind::Leonardo), strip!("leonardo"), 1.15),
@@ -290,6 +290,8 @@ pub fn draw_legend(kind: HeroKind, x: f32, gy: f32, height: f32, left: bool, pos
         // 10-frame sheets: a 6-frame walk, windup, attack, follow-through, power; older 8-frame ones have a 4-frame walk
         let walk = if sh.frames >= 10. { 6 } else { 4 };
         let mut gy = gy;
+        // Ramesses' sheet has its extra walk step last (walk 0-4 + 9, windup 5, attack 6, follow-through 7, power 8)
+        let order: [f32; 10] = if kind == HeroKind::Ramesses { [0., 1., 2., 3., 4., 9., 5., 6., 7., 8.] } else { [0., 1., 2., 3., 4., 5., 6., 7., 8., 9.] };
         let frame = match pose {
             Pose::Walk(phase) if walk == 6 => (phase.max(0.) as usize % walk) as f32,
             Pose::Walk(phase) => {
@@ -302,6 +304,7 @@ pub fn draw_legend(kind: HeroKind, x: f32, gy: f32, height: f32, left: bool, pos
             Pose::Release => walk as f32 + 1.,
             Pose::Hurt => walk as f32 + 2.,
         };
+        let frame = if walk == 6 { order[frame as usize] } else { frame };
         blit(sh, frame, x, gy, height, left, color, 0.);
     })
     .is_some()

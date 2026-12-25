@@ -40,6 +40,7 @@ leonidas 10
 lincoln 10
 napoleon 10
 otzi 10
+ramses 10
 teddy 10
 app_logo 1
 bronze_age_casino 1
@@ -152,4 +153,3 @@ spades_cards_10 1
 spades_cards_11 1
 spades_cards_12 1
 joan 8
-ramesses 8
