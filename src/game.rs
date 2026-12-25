@@ -52,6 +52,13 @@ const AGE_WAVES: u32 = 12; // goblins evolve every 12 waves
 const TROOP_KEYS: [KeyCode; 3] = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3];
 const TOWER_KEYS: [KeyCode; 6] = [KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
 
+/// Tower indices in shop order: by the era they unlock in, then by price.
+fn tower_order() -> Vec<usize> {
+    let mut order: Vec<usize> = (0..TOWERS.len()).collect();
+    order.sort_by_key(|&i| (TOWERS[i].unlock, TOWERS[i].cost));
+    order
+}
+
 /// Compact number for tight labels: 9500, 41k, 175k, 1.1M.
 fn short_num(n: i32) -> String {
     match n {
@@ -1006,6 +1013,14 @@ impl Game {
                 u.hp = u.hp.max(1.); // Last Stand
             }
         }
+        // a legend that falls takes its unused one-time ability with it
+        let fallen: Vec<HeroKind> = self.units.iter().filter(|u| u.hp <= 0.).filter_map(|u| u.legend).collect();
+        for kind in fallen {
+            if let Some(i) = self.prizes.iter().position(|&p| matches!(p, Prize::Power(k) if HEROES[k as usize] == kind)) {
+                self.prizes.remove(i);
+                self.say(self.track.start() + vec2(60., -60.), format!("{} fell: ability lost", kind.about().name), RED_C, 22.);
+            }
+        }
         self.units.retain(|u| u.hp > 0.);
         self.pops.retain_mut(|p| { p.t -= dt; p.t > 0. });
         self.texts.retain_mut(|t| { t.t -= dt; t.t > 0. });
@@ -1545,7 +1560,9 @@ impl Game {
         for i in 0..6 {
             if is_key_pressed(TOWER_KEYS[i]) {
                 self.set_tab(ShopTab::Towers);
-                self.choose_tower(i);
+                if let Some(&t) = tower_order().get(self.page * 6 + i) {
+                    self.choose_tower(t); // the card in that slot of the page you're on
+                }
             }
         }
     }
@@ -2048,7 +2065,7 @@ impl Game {
                 }
             }
             ShopTab::Towers => {
-                for (slot, i) in (self.page * 6..TOWERS.len().min(self.page * 6 + 6)).enumerate() {
+                for (slot, &i) in tower_order().iter().skip(self.page * 6).take(6).enumerate() {
                     let d = &TOWERS[i];
                     let cost = self.tower_price(d.cost);
                     let r = Rect::new(14. + slot as f32 * 96., 528., 92., 176.);
@@ -2520,6 +2537,13 @@ mod tests {
     }
 
     #[test]
+    fn tower_shop_is_sorted_by_era_then_price() {
+        let keys: Vec<(usize, i32)> = tower_order().iter().map(|&i| (TOWERS[i].unlock, TOWERS[i].cost)).collect();
+        assert!(keys.windows(2).all(|w| w[0] <= w[1]), "{keys:?}");
+        assert_eq!(tower_order().len(), TOWERS.len());
+    }
+
+    #[test]
     fn short_numbers_fit_the_xp_bar() {
         assert_eq!((short_num(9_500), short_num(41_250), short_num(1_100_000)), ("9500".into(), "41k".into(), "1.1M".into()));
     }
@@ -2571,6 +2595,12 @@ mod tests {
         assert_eq!(g.legends[i], 0, "sending uses the legend up");
         assert_eq!(g.prizes, vec![Prize::Power(i as u8)], "its one-time ability waits on the shelf");
         assert!(g.spell.is_none(), "and hasn't fired yet");
+        let mut lost = Game::new(0, &Save::default());
+        lost.legends[i] = 1;
+        lost.send_legend(i);
+        lost.units[0].hp = 0.;
+        lost.update(1. / 30.);
+        assert!(lost.prizes.is_empty(), "a legend that falls loses its unused ability");
         g.use_prize(0);
         assert!(g.prizes.is_empty() && g.spell_on(HEROES[i]), "tapping it fires the ability");
         let l = g.units.iter().find(|u| u.legend.is_some()).expect("the legend marches out");
