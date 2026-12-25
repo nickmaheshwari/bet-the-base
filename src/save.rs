@@ -1,4 +1,5 @@
 //! Persistent meta progression: chips earned per run, spent on permanent Casino Perks.
+use crate::maps::MAP_COUNT;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
@@ -21,8 +22,14 @@ pub static PERKS: [Perk; 8] = [
 #[derive(Clone, Copy)]
 pub struct Boosts { pub start_gold: i32, pub hp_mul: f32, pub discount: f32, pub interest: f32, pub farm_mul: f32, pub xp_mul: f32, pub troop_mul: f32, pub tower_mul: f32 }
 
-#[derive(Default, Debug, PartialEq)]
-pub struct Save { pub chips: i64, pub perks: [u8; 8], pub best: [u32; 3], pub runs: u32 }
+#[derive(Debug, PartialEq)]
+pub struct Save { pub chips: i64, pub perks: [u8; 8], pub best: [u32; MAP_COUNT], pub runs: u32 }
+
+impl Default for Save {
+    fn default() -> Self {
+        Save { chips: 0, perks: [0; 8], best: [0; MAP_COUNT], runs: 0 }
+    }
+}
 
 /// Chips for reaching `wave`; grows faster than linearly so deep runs feel worth it.
 pub fn chips_for(wave: u32, mul: f32) -> i64 {
@@ -142,9 +149,13 @@ mod tests {
 
     #[test]
     fn save_roundtrip_and_garbage() {
-        let s = Save { chips: 1234, perks: [1, 2, 3, 4, 5, 6, 7, 8], best: [10, 20, 30], runs: 9 };
+        let mut s = Save { chips: 1234, perks: [1, 2, 3, 4, 5, 6, 7, 8], runs: 9, ..Save::default() };
+        let old = Save::from_text("best0=10\nbest1=20\nbest2=30\n");
+        assert_eq!(&old.best[..3], &[10, 20, 30]);
+        assert!(old.best[3..].iter().all(|&b| b == 0));
+        s.best = std::array::from_fn(|i| i as u32 + 1);
         assert_eq!(Save::from_text(&s.to_text()), s);
-        let g = Save::from_text("chips=abc\nperk3=99\nbest7=5\nnonsense\n");
+        let g = Save::from_text("chips=abc\nperk3=99\nbest999=5\nnonsense\n");
         assert_eq!(g.chips, 0);
         assert_eq!(g.perks[3], PERKS[3].max);
     }

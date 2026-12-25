@@ -4,6 +4,16 @@ An endless casino tower defense game. Goblins march down the road toward your ca
 
 **Play in your browser:** https://nickmaheshwari.github.io/bet-the-base/
 
+## Maps
+
+Choose **Classics** for the original three maps and their saved records. The 51 new maps include 15 Easy, 16 Medium, 15 Hard and 5 Expert routes. Use the numbered buttons or left and right arrow keys to browse each difficulty. Expert maps pay double chips.
+
+Find **Velvet Royale** on page 6 of Medium. Its poker, roulette and blackjack tables, velvet ropes, palms and two banks of slots take up floor space. Only the Slot Machine towers you buy pay out gold.
+
+Each new map has a fixed terrain style. Forest routes range from cherry groves to mossy ruins, deserts feature palm oases and gold mines, and arctic routes include snowy passes and amethyst fields. The map cards show the same terrain and obstacles you’ll see in play.
+
+On 22 routes, rivers, lakes, oasis pools and icy inlets shape your defenses. Build towers on dry ground. Troops and goblins follow the road across wooden bridges.
+
 ## Controls
 
 | | |

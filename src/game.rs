@@ -1,5 +1,4 @@
 //! One run on one map: endless waves, marching troops, placed towers, shop, HUD.
-use crate::bases;
 use crate::casino::Casino;
 use crate::gfx::*;
 use crate::maps::{draw_prop, Biome, Prop, Track, MAPS, ROAD_W};
@@ -332,6 +331,7 @@ impl Game {
         });
         if self.motes.len() < 70 && rand::gen_range(0., 1.) < dt * 9. {
             let m = match self.track.biome {
+                Biome::Casino => Mote { pos: vec2(rand::gen_range(0., W), -10.), vel: vec2(0., 45.), spin: rand::gen_range(0., TAU), color: GOLD_C },
                 Biome::Forest => {
                     let c = [rgb(205, 150, 70), rgb(150, 180, 80), rgb(220, 110, 60)][rand::gen_range(0, 3)];
                     Mote { pos: vec2(rand::gen_range(-100., W), -10.), vel: vec2(rand::gen_range(15., 35.), rand::gen_range(25., 45.)), spin: rand::gen_range(0., TAU), color: c }
@@ -404,9 +404,10 @@ impl Game {
         p.x > 24. && p.x < W - 24. && p.y > 82. && p.y < FIELD_H - 14.
             && !(p.x < 130. && (p.y - s.y).abs() < 150.)
             && !(p.x > W - 130. && (p.y - e.y).abs() < 150.)
+            && !self.track.touches_water(p, 12.)
             && self.track.dist_to(p) > ROAD_W / 2. + 16.
             && self.towers.iter().all(|t| t.pos.distance(p) > 36.)
-            && self.track.props.iter().filter(|q| q.blocks()).all(|q| q.pos.distance(p) > q.r + 12.)
+            && self.track.props.iter().all(|q| !q.overlaps(p, 12.))
     }
 
     fn start_wave(&mut self) {
@@ -830,12 +831,13 @@ impl Game {
     fn draw_world(&self, m: Vec2) {
         self.track.draw_ground(self.time);
         self.track.draw_road();
-        for i in 0..3 {
-            let x = (self.clock * 14. + i as f32 * 560.) % (W + 520.) - 260.;
-            draw_ellipse(x, 130. + i as f32 * 125., 190., 70., 0., Color::new(0.08, 0.1, 0.12, 0.07));
+        if self.track.biome != Biome::Casino {
+            for i in 0..3 {
+                let x = (self.clock * 14. + i as f32 * 560.) % (W + 520.) - 260.;
+                draw_ellipse(x, 130. + i as f32 * 125., 190., 70., 0., Color::new(0.08, 0.1, 0.12, 0.07));
+            }
         }
-        self.draw_base(false);
-        self.draw_base(true);
+        self.track.draw_bases(self.age, goblin_age(self.wave.max(1)), self.clock);
         for c in &self.corpses {
             let s = FIG * if c.boss { 1.5 } else { 1. };
             sprites::draw_corpse(c.kind.look, c.pos.x, c.pos.y + 6. * s, 56. * s, c.enemy, c.left, c.t);
@@ -924,6 +926,7 @@ impl Game {
         }
         for mo in &self.motes {
             match self.track.biome {
+                Biome::Casino => draw_poly(mo.pos.x, mo.pos.y, 4, 2.4, mo.spin.to_degrees(), alpha(mo.color, 0.4)),
                 Biome::Forest => draw_ellipse(mo.pos.x, mo.pos.y, 4.5, 2.2 * mo.spin.sin().abs() + 0.6, mo.spin.to_degrees(), mo.color),
                 Biome::Desert => draw_circle(mo.pos.x, mo.pos.y, 1.6, alpha(mo.color, 0.7)),
                 Biome::Arctic => draw_circle(mo.pos.x, mo.pos.y, 2.2, alpha(mo.color, 0.9)),
@@ -991,15 +994,6 @@ impl Game {
             let (w, y) = (if f.boss { 50. } else { 30. }, p.y - 62. * s);
             rrect(p.x - w / 2. - 2., y - 2., w + 4., 8., 4., INK);
             rrect(p.x - w / 2., y, (w * f.hp / f.max_hp).max(4.), 4., 2., if enemy { rgb(225, 85, 80) } else { rgb(110, 200, 120) });
-        }
-    }
-
-    fn draw_base(&self, enemy: bool) {
-        let snow = self.track.biome == Biome::Arctic;
-        if enemy {
-            bases::camp(self.track.end(), goblin_age(self.wave.max(1)), self.clock, snow);
-        } else {
-            bases::casino(self.track.start(), self.age, self.clock, snow);
         }
     }
 
@@ -1354,6 +1348,60 @@ mod tests {
         step_side(&mut units, &[], 1., 0.1, &mut out);
         assert!(units[0].x > 100.);
         assert_eq!(units[1].x, 100.); // blocked by the one ahead
+    }
+
+    #[test]
+    fn velvet_royale_blocks_furniture_but_leaves_gaps_between_tables() {
+        let map = MAPS.iter().position(|m| m.name == "Velvet Royale").unwrap();
+        let g = Game::new(map, &Save::default());
+        assert_eq!(MAPS[map].difficulty, "Medium");
+        assert!(g.towers.is_empty());
+        for item in &g.track.props {
+            assert!(!g.can_place(item.pos));
+            assert!(g.track.pts.iter().all(|&p| !item.overlaps(p, ROAD_W / 2. + 5.)), "fixture on aisle at {:?}", item.pos);
+        }
+        // The roulette table is wider than it is tall
+        assert!(!g.can_place(vec2(698., 194.)));
+        for p in [vec2(508., 194.), vec2(772., 346.)] {
+            assert!(g.can_place(p), "gap blocked at {p:?}");
+        }
+    }
+
+    #[test]
+    fn water_blocks_towers_beyond_the_road() {
+        let save = Save::default();
+        for (i, map) in MAPS.iter().enumerate().filter(|(_, m)| !m.water.is_empty()) {
+            let g = Game::new(i, &save);
+            let mut checked = 0;
+            for path in map.water {
+                for &(x, y, _) in *path {
+                    let p = vec2(x, y);
+                    if y > 82. && y < FIELD_H - 14. && g.track.dist_to(p) > ROAD_W / 2. + 16. {
+                        assert!(g.track.touches_water(p, 0.) && !g.can_place(p), "{}", map.name);
+                        checked += 1;
+                    }
+                }
+            }
+            assert!(checked > 0, "no open water checked on {}", map.name);
+        }
+    }
+
+    #[test]
+    fn every_map_has_room_for_roadside_towers() {
+        let save = Save::default();
+        for (i, map) in MAPS.iter().enumerate() {
+            let g = Game::new(i, &save);
+            let mut spots = 0;
+            for x in (140..=1140).step_by(40) {
+                for y in (90..=450).step_by(40) {
+                    let p = vec2(x as f32, y as f32);
+                    if g.can_place(p) && g.track.dist_to(p) < 120. {
+                        spots += 1;
+                    }
+                }
+            }
+            assert!(spots >= 20, "{} has only {spots} roadside spots", map.name);
+        }
     }
 
     #[test]

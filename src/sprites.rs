@@ -2,6 +2,7 @@
 //! Unit frames: 0-3 walk cycle, 4 idle, 5 attack windup, 6 attack release, 7 hurt, 8 dying, 9 dead.
 //! Tower frames: 0-3 idle loop, 4 charge, 5 fire, 6 recoil, 7 special.
 //! Anything without a strip falls back to its procedural drawing.
+use crate::gfx::{FIELD_H, W};
 use crate::maps::Biome;
 use crate::units::Look;
 use macroquad::prelude::*;
@@ -13,6 +14,9 @@ pub enum Key {
     Tower(usize),     // index into towers::TOWERS
     Base(bool, usize), // (goblin camp?, age)
     Prop(Biome, u8),   // map scenery: cell of that biome's 4x2 prop sheet
+    Terrain,
+    Landmarks,
+    CasinoFloor,
 }
 
 struct Sheet { key: Key, tex: Texture2D, frames: f32, scale: f32 }
@@ -86,6 +90,9 @@ pub fn load() {
         (Key::Prop(Biome::Arctic, 5), strip!("artic_map_assets_5"), 1.),
         (Key::Prop(Biome::Arctic, 6), strip!("artic_map_assets_6"), 1.),
         (Key::Prop(Biome::Arctic, 7), strip!("artic_map_assets_7"), 1.),
+        (Key::Terrain, ("terrain", include_bytes!("../assets/map_stuff/terrain.png")), 1.),
+        (Key::Landmarks, ("landmarks", include_bytes!("../assets/map_stuff/landmarks.png")), 1.),
+        (Key::CasinoFloor, ("casino_floor", include_bytes!("../assets/map_stuff/casino_floor.png")), 1.),
 
         (Key::Unit(Look::Slinger, false), strip!("slinger_caveman"), 1.),
         (Key::Unit(Look::Slinger, true), strip!("goblin_slinger"), 1.),
@@ -180,6 +187,40 @@ pub fn draw_base(goblin: bool, age: usize, door: Vec2, height: f32, door_frac: (
         draw_texture_ex(&sh.tex, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(vec2(w, h)), ..Default::default() });
         r
     })
+}
+
+/// Sample inside each strip so linear filtering never picks up a neighboring biome
+pub fn draw_terrain(row: u8, tint: Color, offset: f32, flip_x: bool) {
+    with_sheet(Key::Terrain, |sh, _| {
+        let (w, h) = (sh.tex.width(), sh.tex.height() / 3.);
+        let source = Rect::new(w * offset, row as f32 * h + 1., w * 0.76, h - 2.);
+        draw_texture_ex(&sh.tex, 0., 0., tint, DrawTextureParams {
+            source: Some(source), dest_size: Some(vec2(W, FIELD_H)), flip_x, ..Default::default()
+        });
+    });
+}
+
+/// Draw one of the nine casino floor sprites at its display aspect ratio
+pub fn draw_fixture(cell: u8, center: Vec2, size: Vec2) {
+    with_sheet(Key::CasinoFloor, |sh, _| {
+        let side = sh.tex.width() / 3.;
+        let source = Rect::new((cell % 3) as f32 * side, (cell / 3) as f32 * side, side, side);
+        let p = center - size * 0.5;
+        draw_texture_ex(&sh.tex, p.x, p.y, WHITE, DrawTextureParams {
+            source: Some(source), dest_size: Some(size), ..Default::default()
+        });
+    });
+}
+
+/// Square cutouts in a 4x3 atlas with transparent gutters
+pub fn draw_landmark(cell: u8, feet: Vec2, size: f32, lean: f32) {
+    with_sheet(Key::Landmarks, |sh, _| {
+        let side = sh.tex.width() / 4.;
+        let source = Rect::new((cell % 4) as f32 * side, (cell / 4) as f32 * side, side, side);
+        draw_texture_ex(&sh.tex, feet.x - size / 2., feet.y - size, WHITE, DrawTextureParams {
+            source: Some(source), dest_size: Some(vec2(size, size)), rotation: lean, pivot: Some(feet), ..Default::default()
+        });
+    });
 }
 
 /// Draws map prop `i` of `biome` `w` px wide, its bottom edge at `gy`, tilted by `lean` radians around
