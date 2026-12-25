@@ -89,7 +89,7 @@ pub static TOWERS: [TowerDef; 17] = [
         ],
     },
     TowerDef {
-        name: "Dice Cannon", blurb: "Splash dice", cost: 320, fire: Fire::Dice, range: 115., cooldown: 1.7, dmg: 28., splash: 48., slow: 0., income: 0, unlock: 0,
+        name: "Dice Cannon", blurb: "Splash dice", cost: 320, fire: Fire::Dice, range: 180., cooldown: 1.7, dmg: 28., splash: 48., slow: 0., income: 0, unlock: 0,
         path_names: ["Loaded Dice", "Big Rolls"],
         paths: [
             [Up { name: "Weighted", cost: 260, dmg: 16., ..NO }, Up { name: "Heavy Dice", cost: 520, dmg: 25., splash: 10., ..NO }, Up { name: "Snake Eyes", cost: 2400, dmg: 90., ..NO }],

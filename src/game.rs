@@ -237,7 +237,7 @@ pub enum Exit { Stay, Menu, Restart }
 fn tower_desc(i: usize) -> &'static str {
     match i {
         0 => "Flicks playing cards at the goblin in front. Cheap, quick and dependable.",
-        1 => "Lobs heavy dice that splash every goblin near the impact.",
+        1 => "Lobs heavy dice over long distances, hitting every goblin near the impact.",
         2 => "Never attacks. Pays gold every wave. Casino heat boosts its payouts and jackpots.",
         3 => "A freezing pulse that slows every goblin in range.",
         4 => "A long-range sharpshooter that lands huge single hits.",
@@ -1597,6 +1597,9 @@ impl Game {
     }
 
     fn field_input(&mut self, m: Vec2, over_popup: bool) {
+        if m.y < HUD_BOTTOM && self.drag.is_none() {
+            return;
+        }
         if self.reorder(m) {
             return;
         }
@@ -1872,7 +1875,8 @@ impl Game {
                 text_co("Drag troops to change their order", door.x + 150., door.y + 58., 15., CREAM);
             }
         }
-        if self.aiming && m.y < FIELD_H {
+        self.draw_base_status();
+        if self.aiming && (HUD_BOTTOM..FIELD_H).contains(&m.y) {
             let pulse = 1. + (self.clock * 6.).sin() * 0.04;
             draw_circle(m.x, m.y, METEOR_R * pulse, Color::new(1., 0.45, 0.2, 0.16));
             draw_circle_lines(m.x, m.y, METEOR_R * pulse, 2.5, rgb(255, 140, 60));
@@ -1880,7 +1884,7 @@ impl Game {
             draw_line(m.x, m.y - 12., m.x, m.y + 12., 2., rgb(255, 140, 60));
         }
         if let Some(k) = self.placing {
-            if m.y < FIELD_H {
+            if (HUD_BOTTOM..FIELD_H).contains(&m.y) {
                 let ok = self.tower_fits(k, m) && self.gold >= self.tower_price(TOWERS[k].cost);
                 let c = if ok { rgb(120, 220, 140) } else { rgb(235, 90, 90) };
                 let r = TOWERS[k].range.max(26.);
@@ -1942,59 +1946,70 @@ impl Game {
         }
     }
 
-    /// Both bases (the camp shows its archer's frames and health), via the map's own base art.
+    /// Both bases and the camp archer, using the map's own art
     fn draw_bases(&self) {
-        let door = self.track.end();
         let stand = self.track.len() - CAMP_FRONT;
         let target = self.units.iter().any(|u| stand - u.x <= CAMP_REACH);
         let frame = if self.camp_hp <= 0. { 3 } else if self.camp_anim > 0. { 2 } else if target && self.camp_cd < 0.4 { 1 } else { 0 };
         self.track.draw_bases(self.age, goblin_age(self.wave.max(1)), self.clock, frame);
+    }
+
+    fn base_badges(&self) -> (Rect, Rect) {
+        let casino = Rect::new(8., (self.track.start().y - 174.).max(HUD_BOTTOM), 150., 24.);
+        let roof = self.track.end().y - if self.track.biome == Biome::Casino { 138. } else { 150. };
+        let camp = Rect::new(W - 176., (roof - CAMP_STATUS_H).max(HUD_BOTTOM + 2.), 168., 24.);
+        (casino, camp)
+    }
+
+    fn goblin_status(&self) -> (&'static str, String, f32) {
+        let ga = goblin_age(self.wave);
+        let progress = if ga == LAST_AGE { 1. } else { (self.wave - ga as u32 * AGE_WAVES) as f32 / AGE_WAVES as f32 };
+        let wave = if self.wave == 0 { "Ready".into() } else { format!("Wave {}", self.wave) };
+        (AGES[ga], wave, progress)
+    }
+
+    fn draw_base_status(&self) {
+        let (casino, camp) = self.base_badges();
+        let frac = (self.hp / self.max_hp()).clamp(0., 1.);
+        bar_pill(casino, frac, TEAL, "Casino", &format!("{} HP", self.hp.max(0.).ceil() as i32));
+        gloss(casino.x + 14., casino.y + 12., 9., rgb(240, 90, 95));
+        suit(1, casino.x + 14., casino.y + 12., 4.5, CREAM);
+
+        let (age, wave, progress) = self.goblin_status();
+        bar_pill(camp, progress, RED_C, age, &wave);
+        gloss(camp.x + 14., camp.y + 12., 9., rgb(150, 190, 95));
+        skull(camp.x + 14., camp.y + 12., 0.52);
         if self.camp_hp > 0. && (self.camp_hp < self.camp_max || self.siege.is_some()) {
-            let (w, x, y) = (110., door.x - 80., door.y - 170.);
+            let (w, x, y) = (110., camp.x + (camp.w - 110.) / 2., camp.y + camp.h + 5.);
             rrect(x - 2., y - 2., w + 4., 12., 6., INK);
             rrect(x, y, w * (self.camp_hp / self.camp_max).clamp(0., 1.), 8., 4., RED_C);
         }
     }
 
     fn draw_hud(&mut self, m: Vec2, live: bool) {
-        let frac = (self.hp / self.max_hp()).clamp(0., 1.);
-        bar_pill(14., 12., 330., 30., frac, TEAL, "Your casino", &format!("{} health", self.hp.max(0.).ceil() as i32));
-        gloss(31., 27., 11., rgb(240, 90, 95));
-        suit(1, 31., 27., 5.5, CREAM);
-        let ga = goblin_age(self.wave.max(1));
-        let (txt, fr) = if ga < LAST_AGE {
-            let done = self.wave.saturating_sub(ga as u32 * AGE_WAVES) as f32;
-            (format!("wave {}", (ga as u32 + 1) * AGE_WAVES + 1), done / AGE_WAVES as f32)
-        } else {
-            ("maxed".into(), 1.)
-        };
-        bar_pill(W - 344., 12., 330., 30., fr, RED_C, &format!("Goblins: {}", AGES[ga]), &txt);
-        gloss(W - 327., 27., 11., rgb(150, 190, 95));
-        skull(W - 327., 27., 0.62);
-
         let left = self.queue.len() + self.enemies.len();
         let title = if self.wave_live {
             if self.wave % 10 == 0 { format!("Wave {}: Boss wave! {left} left", self.wave) } else { format!("Wave {}: {left} goblins left", self.wave) }
         } else if let Some(left) = self.siege {
             format!("Storm the camp! {}s", left.ceil() as i32)
         } else if self.auto_start {
-            format!("Wave {} starts in {}", self.wave + 1, self.break_t.max(0.).ceil() as i32)
+            format!("Next wave starts in {}s", self.break_t.max(0.).ceil() as i32)
         } else if self.wave == 0 {
             "Get ready! Start the first wave when you are".to_string()
         } else {
             format!("Wave {} cleared! Start the next when ready", self.wave)
         };
-        text_co(&title, W / 2., 34., 26., CREAM);
+        text_co(&title, 16. + title_w(&title, 26.) / 2., 34., 26., CREAM);
 
         let send = if self.wave_live { "Wave running".to_string() } else { format!("Start wave {} (N)", self.wave + 1) };
         let auto = format!("Auto: {} (A)", if self.auto_start { "on" } else { "off" });
         let pills = [(if self.paused { "Resume (P)".to_string() } else { "Pause (P)".to_string() }, 110.), (format!("Speed {}x (F)", self.speed), 120.), (send, 170.), (auto, 120.)];
         let total: f32 = pills.iter().map(|p| p.1 + 8.).sum::<f32>() - 8.;
-        let mut x = W / 2. - total / 2.;
+        let mut x = W - 14. - total;
         for (i, (label, w)) in pills.iter().enumerate() {
             let on = self.over.is_none() && (i != 2 || !self.wave_live);
             let fill = if i == 3 && self.auto_start { GREEN_C } else { PILL };
-            if button(Rect::new(x, 45., *w, 28.), label, on, m, fill, CREAM, 15.) {
+            if button(Rect::new(x, 10., *w, 32.), label, on, m, fill, CREAM, 16.) {
                 match i {
                     0 => self.paused = !self.paused,
                     1 => self.speed = self.speed % 3 + 1,
@@ -2004,7 +2019,7 @@ impl Game {
             }
             x += w + 8.;
         }
-        let mut y = 84.;
+        let mut y = HUD_BOTTOM + 4.;
         if live && self.placing.is_some() {
             text_co("Tap or drag onto the map to place", W / 2. - 60., y + 19., 16., CREAM);
             if button(Rect::new(W / 2. + 100., y, 100., 28.), "Cancel", true, m, RED_C, CREAM, 15.) {
@@ -2435,6 +2450,32 @@ mod tests {
     }
 
     #[test]
+    fn base_badges_clear_the_controls_on_every_map() {
+        for (i, map) in MAPS.iter().enumerate() {
+            let g = Game::new(i, &Save::default());
+            let (casino, camp) = g.base_badges();
+            for (badge, door) in [(casino, g.track.start()), (camp, g.track.end())] {
+                assert!(badge.y >= HUD_BOTTOM && badge.y + badge.h < door.y, "{}", map.name);
+                assert!(badge.x <= door.x && door.x <= badge.x + badge.w, "{}", map.name);
+                assert!(badge.x >= 0. && badge.x + badge.w <= W, "{}", map.name);
+            }
+        }
+    }
+
+    #[test]
+    fn goblin_badge_tracks_the_current_wave_across_eras() {
+        let mut g = Game::new(0, &Save::default());
+        assert_eq!(g.goblin_status().1, "Ready");
+        for wave in [1, 10, 12, 13, 24, 25, 61, 100] {
+            g.wave = wave;
+            let (age, label, progress) = g.goblin_status();
+            assert_eq!(age, AGES[goblin_age(wave)]);
+            assert_eq!(label, format!("Wave {wave}"));
+            assert!((0.0..=1.0).contains(&progress));
+        }
+    }
+
+    #[test]
     fn velvet_royale_blocks_furniture_but_leaves_gaps_between_tables() {
         let map = MAPS.iter().position(|m| m.name == "Velvet Royale").unwrap();
         let g = Game::new(map, &Save::default());
@@ -2513,6 +2554,21 @@ mod tests {
         step_side(&mut a, &[], -1., 0.1, &mut out);
         step_side(&mut b, &[], -1., 0.1, &mut out);
         assert!((500. - b[0].x) < (500. - a[0].x));
+    }
+
+    #[test]
+    fn dice_cannon_reaches_beyond_the_card_dealer() {
+        let mut g = Game::new(0, &Save::default());
+        g.spawn_enemy(0, false);
+        let p = g.track.pos(g.enemies[0].x);
+        let distance = TOWERS[0].range * 1.4;
+        g.towers.push(Tower::new(p - vec2(distance, 0.), 0, 0));
+        g.towers.push(Tower::new(p - vec2(distance, 0.), 1, 0));
+        g.towers.push(Tower::new(p - vec2(TOWERS[1].range + 1., 0.), 1, 0));
+        g.fire_towers(0.02);
+        assert_eq!(g.projs.len(), 1);
+        assert!(g.projs[0].look == PLook::Dice);
+        assert!(g.towers[1].cd > 0.);
     }
 
     #[test]

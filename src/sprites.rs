@@ -2,7 +2,7 @@
 //! Unit frames: 0-3 walk cycle, 4 idle, 5 attack windup, 6 attack release, 7 hurt, 8 dying, 9 dead.
 //! Tower frames: 0-3 idle loop, 4 charge, 5 fire, 6 recoil, 7 special.
 //! Anything without a strip falls back to its procedural drawing.
-use crate::gfx::{FIELD_H, W};
+use crate::gfx::{CAMP_STATUS_H, FIELD_H, HUD_BOTTOM, W};
 use crate::heroes::HeroKind;
 use crate::maps::Biome;
 use crate::units::Look;
@@ -331,7 +331,9 @@ pub fn draw_tower(def: usize, frame: usize, x: f32, gy: f32, height: f32, flip: 
 /// the casino; `door_frac` is measured on the unmirrored art. Casinos are single images.
 pub fn draw_base(goblin: bool, age: usize, door: Vec2, height: f32, door_frac: (f32, f32), frame: usize) -> Option<Rect> {
     with_sheet(Key::Base(goblin, age), |sh, _| {
-        let h = height * sh.scale;
+        // Leave room above high camps for the era badge and siege health without moving the doorway
+        let room = door.y + 6. - HUD_BOTTOM - CAMP_STATUS_H;
+        let h = if goblin { (height * sh.scale).min(room / door_frac.1) } else { height * sh.scale };
         let fw = sh.tex.width() / sh.frames;
         let w = h * fw / sh.tex.height();
         let fx = if goblin { 1. - door_frac.0 } else { door_frac.0 };

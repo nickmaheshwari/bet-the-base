@@ -8,6 +8,8 @@ use std::f32::consts::{PI, TAU};
 pub const W: f32 = 1280.;
 pub const H: f32 = 720.;
 pub const FIELD_H: f32 = 470.;
+pub const HUD_BOTTOM: f32 = 52.;
+pub const CAMP_STATUS_H: f32 = 42.; // era badge, siege health and spacing
 
 pub const INK: Color = rgb(52, 42, 55);
 pub const CREAM: Color = rgb(250, 242, 222);
@@ -330,15 +332,15 @@ pub fn card(r: Rect, clickable: bool, m: Vec2, fill: Color) -> (bool, f32) {
     (hover && is_mouse_button_pressed(MouseButton::Left), lift)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn bar_pill(x: f32, y: f32, w: f32, h: f32, frac: f32, fill: Color, left: &str, right: &str) {
+pub fn bar_pill(r: Rect, frac: f32, fill: Color, left: &str, right: &str) {
+    let Rect { x, y, w, h } = r;
     panel(x, y, w, h, h / 2., PILL);
     if frac > 0. {
         rrect(x, y, (w * frac.min(1.)).max(h), h, h / 2., fill);
     }
-    let size = 17.;
-    draw_text(left, x + 36., y + h / 2. + size * 0.36, size, CREAM); // room for the caller's icon badge
-    text_r(right, x + w - 14., y + h / 2. + size * 0.36, size, CREAM);
+    let size = 14.;
+    draw_text(left, x + 28., y + h / 2. + size * 0.36, size, CREAM);
+    text_r(right, x + w - 10., y + h / 2. + size * 0.36, size, CREAM);
 }
 
 /// Restrict drawing to a screen rectangle (None to reset).
