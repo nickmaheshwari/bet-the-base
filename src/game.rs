@@ -88,6 +88,7 @@ const CAMP_HP: f32 = 400.; // goblin camp health in the Stone Age at wave 1
 const STUN_TIME: f32 = 5.; // seconds a Saboteur knocks a tower out
 const SABOTAGE_RANGE: f32 = 130.;
 const SHELF: usize = 3; // prize shelf slots
+const TOWER_GAP: f32 = 30.; // closest two towers can stand (centre to centre)
 const LEGEND_BOOST: (f32, f32) = (1.5, 1.75); // a legend's (health, damage) next to this era's heavy troop
 const QUEUE_MAX: usize = 6; // troops waiting to train
 const TRAIN_TIME: [f32; 3] = [1.0, 1.6, 3.0]; // seconds to train a basic / melee / heavy troop
@@ -704,7 +705,7 @@ impl Game {
     /// Where tower `def` may go: the Card Shark and the Whale only in a lake, everything else on dry land.
     fn tower_fits(&self, def: usize, p: Vec2) -> bool {
         if towers::in_water(def) {
-            self.track.in_water(p) && self.towers.iter().all(|t| t.pos.distance(p) > 36.)
+            self.track.in_water(p) && self.towers.iter().all(|t| t.pos.distance(p) > TOWER_GAP)
         } else {
             self.can_place(p)
         }
@@ -717,7 +718,7 @@ impl Game {
             && !(p.x > W - 130. && (p.y - e.y).abs() < 150.)
             && !self.track.touches_water(p, 12.)
             && self.track.dist_to(p) > ROAD_W / 2. + 16.
-            && self.towers.iter().all(|t| t.pos.distance(p) > 36.)
+            && self.towers.iter().all(|t| t.pos.distance(p) > TOWER_GAP)
             && self.track.props.iter().all(|q| !q.overlaps(p, 12.))
     }
 

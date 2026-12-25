@@ -4,6 +4,8 @@ use crate::sprites;
 use macroquad::prelude::*;
 
 pub const ROAD_W: f32 = 46.;
+/// (map, x, y, radius) lakes added on top of the two `Track::add_lakes` picks.
+const EXTRA_LAKES: [(&str, f32, f32, f32); 2] = [("Royal Flush Forest", 930., 447., 38.), ("Royal Flush Forest", 880., 320., 34.)];
 const SPLINE_STEPS: usize = 32;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -136,13 +138,17 @@ impl Prop {
         !matches!(self.kind, PropKind::Flowers | PropKind::Mushroom | PropKind::Bones | PropKind::Tuft | PropKind::Skull | PropKind::Tumbleweed | PropKind::Chips)
     }
 
-    /// Furniture uses its full rectangular footprint, outdoor props use a radius
+    /// Whether a tower at `p` would sit on this prop. Only casino furniture (its full rectangular footprint)
+    /// and ponds/lakes get in the way; trees, bushes, rocks and landmarks are scenery (user request).
     pub fn overlaps(&self, p: Vec2, radius: f32) -> bool {
-        if let PropKind::Fixture(item) = self.kind {
-            let delta = (p - self.pos).abs() - item.size() * 0.5;
-            return delta.max(Vec2::ZERO).length_squared() <= radius * radius;
+        match self.kind {
+            PropKind::Fixture(item) => {
+                let delta = (p - self.pos).abs() - item.size() * 0.5;
+                delta.max(Vec2::ZERO).length_squared() <= radius * radius
+            }
+            PropKind::Pond => self.pos.distance(p) <= self.r + radius,
+            _ => false,
         }
-        self.blocks() && self.pos.distance(p) <= self.r + radius
     }
 }
 
@@ -240,6 +246,10 @@ impl Track {
             Biome::Arctic => (&[(PropKind::SnowPine, 5., 13., 18.), (PropKind::IceRock, 2., 10., 15.), (PropKind::Snowman, 1., 12., 13.), (PropKind::IcePond, 0.7, 26., 32.), (PropKind::Drift, 1.5, 12., 16.), (PropKind::Card, 0.5, 11., 13.)], &[PropKind::Tuft]),
         };
         t.add_lakes();
+        // hand-placed extra lakes where a map needs more water for sharks and whales
+        for &(_, x, y, r) in EXTRA_LAKES.iter().filter(|l| l.0 == map.name) {
+            t.props.push(Prop { pos: vec2(x, y), r, kind: PropKind::Pond, landmark: None });
+        }
         let total: f32 = big.iter().map(|b| b.1).sum();
         let (mut nbig, mut nsmall) = (0, 0);
         for _ in 0..900 {
