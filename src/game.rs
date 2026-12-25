@@ -398,7 +398,7 @@ pub struct Game {
     #[serde(skip)]
     selected: Option<usize>,
     speed: u8,
-    fast_forward: bool, // keep the selected 1-3x speed while 10x is active
+    fast_forward: bool, // 10x stays separate in saves for compatibility with older runs
     #[serde(skip)]
     paused: bool,
     #[serde(skip)]
@@ -1543,13 +1543,20 @@ impl Game {
     fn cycle_speed(&mut self) {
         if self.fast_forward {
             self.fast_forward = false;
+            self.speed = 1;
+        } else if self.speed == 3 {
+            self.fast_forward = true;
         } else {
-            self.speed = self.speed % 3 + 1;
+            self.speed += 1;
         }
     }
 
+    fn selected_speed(&self) -> u8 {
+        if self.fast_forward { 10 } else { self.speed }
+    }
+
     fn battle_speed(&self) -> f32 {
-        let speed = if self.fast_forward { 10. } else { self.speed as f32 };
+        let speed = self.selected_speed() as f32;
         if self.casino.busy() { speed * GAMBLE_SLOW } else { speed }
     }
 
@@ -1968,10 +1975,35 @@ impl Game {
     }
 
     fn base_badges(&self) -> (Rect, Rect) {
-        let casino = Rect::new(8., (self.track.start().y - 174.).max(HUD_BOTTOM), 150., 24.);
+        // The modern casino has a tall neon star above its sign
+        let height = if self.age == 4 && self.track.biome != Biome::Casino { 174. } else { 142. };
+        let casino = Rect::new(8., (self.track.start().y - height - BASE_STATUS_H).max(8.), 168., 24.);
         let roof = self.track.end().y - if self.track.biome == Biome::Casino { 138. } else { 150. };
-        let camp = Rect::new(W - 176., (roof - CAMP_STATUS_H).max(HUD_BOTTOM + 2.), 168., 24.);
+        let camp = Rect::new(W - 176., (roof - BASE_STATUS_H).max(HUD_BOTTOM + 2.), 168., 24.);
         (casino, camp)
+    }
+
+    fn wave_title_x(&self) -> f32 {
+        // On maps with a high casino, leave the top left corner for its badge
+        let casino = self.base_badges().0;
+        if casino.y < HUD_BOTTOM { casino.x + casino.w + 16. } else { 16. }
+    }
+
+    fn age_progress(&self) -> f32 {
+        match EVOLVE_XP.get(self.age) {
+            Some(&need) => (self.xp as f32 / need as f32).clamp(0., 1.),
+            None => 1.,
+        }
+    }
+
+    fn casino_status(&self) -> (String, Color) {
+        if self.age == LAST_AGE {
+            ("Max age".into(), rgb(55, 110, 150))
+        } else if self.xp >= EVOLVE_XP[self.age] {
+            ("Ready!".into(), rgb(40, 140, 90))
+        } else {
+            (format!("XP {}%", self.xp * 100 / EVOLVE_XP[self.age]), rgb(60, 130, 190))
+        }
     }
 
     fn goblin_status(&self) -> (&'static str, String, f32) {
@@ -1983,19 +2015,22 @@ impl Game {
 
     fn draw_base_status(&self) {
         let (casino, camp) = self.base_badges();
-        let frac = (self.hp / self.max_hp()).clamp(0., 1.);
-        bar_pill(casino, frac, TEAL, "Casino", &format!("{} HP", self.hp.max(0.).ceil() as i32));
-        gloss(casino.x + 14., casino.y + 12., 9., rgb(240, 90, 95));
-        suit(1, casino.x + 14., casino.y + 12., 4.5, CREAM);
+        let (xp, fill) = self.casino_status();
+        bar_pill(casino, self.age_progress(), fill, AGES[self.age], &xp);
+        gloss(casino.x + 14., casino.y + 12., 9., GOLD_C);
+        suit(0, casino.x + 14., casino.y + 12., 5., DARK);
+        let y = casino.y + casino.h + 9.;
+        rrect(casino.x, y - 9., 55., 18., 9., INK);
+        suit(1, casino.x + 10., y, 5., rgb(255, 100, 110));
+        text_r(&format!("{}", self.hp.max(0.).ceil() as i32), casino.x + 50., y + 4.5, 13., CREAM);
+        health_bar(casino.x + 58., y - 4., self.hp / self.max_hp(), TEAL);
 
         let (age, wave, progress) = self.goblin_status();
         bar_pill(camp, progress, RED_C, age, &wave);
         gloss(camp.x + 14., camp.y + 12., 9., rgb(150, 190, 95));
         skull(camp.x + 14., camp.y + 12., 0.52);
         if self.camp_hp > 0. && (self.camp_hp < self.camp_max || self.siege.is_some()) {
-            let (w, x, y) = (110., camp.x + (camp.w - 110.) / 2., camp.y + camp.h + 5.);
-            rrect(x - 2., y - 2., w + 4., 12., 6., INK);
-            rrect(x, y, w * (self.camp_hp / self.camp_max).clamp(0., 1.), 8., 4., RED_C);
+            health_bar(camp.x + (camp.w - 110.) / 2., camp.y + camp.h + 5., self.camp_hp / self.camp_max, RED_C);
         }
     }
 
@@ -2012,30 +2047,30 @@ impl Game {
         } else {
             format!("Wave {} cleared! Start the next when ready", self.wave)
         };
-        text_co(&title, 16. + title_w(&title, 26.) / 2., 34., 26., CREAM);
-
         let send = if self.wave_live { "Wave running".to_string() } else { format!("Start wave {} (N)", self.wave + 1) };
         let auto = format!("Auto: {} (A)", if self.auto_start { "on" } else { "off" });
-        let speed = if self.fast_forward { format!("Back to {}x (F)", self.speed) } else { format!("Speed {}x (F)", self.speed) };
+        let speed = format!("Speed {}x (F)", self.selected_speed());
         let pills = [
             (if self.paused { "Resume (P)" } else { "Pause (P)" }, 110.),
-            (speed.as_str(), 120.), ("10x", 64.), (send.as_str(), 170.), (auto.as_str(), 120.),
+            (speed.as_str(), 120.), (send.as_str(), 170.), (auto.as_str(), 120.),
         ];
         let total: f32 = pills.iter().map(|p| p.1 + 8.).sum::<f32>() - 8.;
         let mut x = W - 14. - total;
+        let left = self.wave_title_x();
+        let size = if title_w(&title, 26.) > x - left - 12. { 22. } else { 26. };
+        text_co(&title, left + title_w(&title, size) / 2., 34., size, CREAM);
         for (i, (label, w)) in pills.iter().enumerate() {
-            let on = self.over.is_none() && (i != 3 || !self.wave_live);
+            let on = self.over.is_none() && (i != 2 || !self.wave_live);
             let (fill, ink) = match i {
-                2 if self.fast_forward => (GOLD_C, DARK),
-                4 if self.auto_start => (GREEN_C, CREAM),
+                1 if self.fast_forward => (GOLD_C, DARK),
+                3 if self.auto_start => (GREEN_C, CREAM),
                 _ => (PILL, CREAM),
             };
             if button(Rect::new(x, 10., *w, 32.), label, on, m, fill, ink, 16.) {
                 match i {
                     0 => self.paused = !self.paused,
                     1 => self.cycle_speed(),
-                    2 => self.fast_forward = !self.fast_forward,
-                    3 => self.send_now(),
+                    2 => self.send_now(),
                     _ => self.toggle_auto(),
                 }
             }
@@ -2267,7 +2302,7 @@ impl Game {
             }
             return;
         }
-        let frac = (self.xp as f32 / need as f32).min(1.);
+        let frac = self.age_progress();
         rrect(r.x, r.y, r.w, r.h, r.h / 2., rgb(40, 50, 75));
         if frac > 0. {
             rrect_grad(r.x + 2., r.y + 2., ((r.w - 4.) * frac).max(r.h - 4.), r.h - 4., (r.h - 4.) / 2., rgb(120, 195, 235), rgb(60, 130, 190));
@@ -2474,14 +2509,39 @@ mod tests {
     #[test]
     fn base_badges_clear_the_controls_on_every_map() {
         for (i, map) in MAPS.iter().enumerate() {
-            let g = Game::new(i, &Save::default());
-            let (casino, camp) = g.base_badges();
-            for (badge, door) in [(casino, g.track.start()), (camp, g.track.end())] {
-                assert!(badge.y >= HUD_BOTTOM && badge.y + badge.h < door.y, "{}", map.name);
-                assert!(badge.x <= door.x && door.x <= badge.x + badge.w, "{}", map.name);
-                assert!(badge.x >= 0. && badge.x + badge.w <= W, "{}", map.name);
+            let mut g = Game::new(i, &Save::default());
+            for age in 0..=LAST_AGE {
+                g.age = age;
+                let (casino, camp) = g.base_badges();
+                assert!(camp.y >= HUD_BOTTOM, "{}", map.name);
+                assert!(casino.y >= HUD_BOTTOM || casino.x + casino.w < g.wave_title_x(), "{}", map.name);
+                for (badge, door) in [(casino, g.track.start()), (camp, g.track.end())] {
+                    assert!(badge.y >= 0. && badge.y + BASE_STATUS_H < door.y, "{}", map.name);
+                    assert!(badge.x <= door.x && door.x <= badge.x + badge.w, "{}", map.name);
+                    assert!(badge.x >= 0. && badge.x + badge.w <= W, "{}", map.name);
+                }
             }
         }
+    }
+
+    #[test]
+    fn casino_badge_tracks_xp_independently_of_health() {
+        let mut g = Game::new(0, &Save::default());
+        assert_eq!(g.age_progress(), 0.);
+        g.hp *= 0.25;
+        g.xp = EVOLVE_XP[0] / 2;
+        assert_eq!(g.age_progress(), 0.5);
+        assert_eq!(g.casino_status().0, "XP 50%");
+        for need in EVOLVE_XP {
+            g.xp = need - 1;
+            assert_eq!(g.casino_status().0, "XP 99%");
+            g.xp += 1;
+            assert_eq!(g.casino_status().0, "Ready!");
+            assert_eq!(g.age_progress(), 1.);
+            g.evolve();
+        }
+        assert_eq!(g.casino_status().0, "Max age");
+        assert_eq!(g.age_progress(), 1.);
     }
 
     #[test]

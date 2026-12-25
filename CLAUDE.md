@@ -108,7 +108,7 @@ An endless casino-themed tower defense game in Rust (macroquad). Your base is a 
 
 ## Controls
 
-1–3 troops, 4–9 towers (click to place, Shift keeps placing, right-click/Esc cancels), click a tower to upgrade/sell, Q/T shop tabs, E evolve, N send wave, A auto-start waves, F speed 1/2/3x, P/Esc pause. Casino: Space spin/deal, H/S/D hit/stand/double, B all in.
+1–3 troops, 4–9 towers (click to place, Shift keeps placing, right-click/Esc cancels), click a tower to upgrade/sell, Q/T shop tabs, E evolve, N send wave, A auto-start waves, F speed 1/2/3/10x, P/Esc pause. Casino: Space spin/deal, H/S/D hit/stand/double, B all in.
 
 ## Build
 

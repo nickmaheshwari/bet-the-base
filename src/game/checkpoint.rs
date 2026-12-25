@@ -125,19 +125,17 @@ mod tests {
     }
 
     #[test]
-    fn fast_forward_resumes_and_returns_to_the_selected_speed() {
+    fn speed_cycles_through_ten_and_wraps_after_reload() {
         let mut save = Save::default();
         let mut g = Game::new(0, &save);
-        g.cycle_speed();
-        assert_eq!(g.battle_speed(), 2.);
-        g.fast_forward = true;
+        assert_eq!(g.battle_speed(), 1.);
+        for speed in [2., 3., 10.] {
+            g.cycle_speed();
+            assert_eq!(g.battle_speed(), speed);
+        }
         save.run = Some(serde_json::to_string(&g).unwrap());
         let mut loaded = Game::resume(&save).unwrap();
         assert_eq!(loaded.battle_speed(), 10.);
-        loaded.cycle_speed();
-        assert_eq!(loaded.battle_speed(), 2.);
-        loaded.cycle_speed();
-        assert_eq!(loaded.battle_speed(), 3.);
         loaded.cycle_speed();
         assert_eq!(loaded.battle_speed(), 1.);
     }

@@ -9,7 +9,7 @@ pub const W: f32 = 1280.;
 pub const H: f32 = 720.;
 pub const FIELD_H: f32 = 470.;
 pub const HUD_BOTTOM: f32 = 52.;
-pub const CAMP_STATUS_H: f32 = 42.; // era badge, siege health and spacing
+pub const BASE_STATUS_H: f32 = 42.; // age badge, health and spacing
 
 pub const INK: Color = rgb(52, 42, 55);
 pub const CREAM: Color = rgb(250, 242, 222);
@@ -330,6 +330,11 @@ pub fn card(r: Rect, clickable: bool, m: Vec2, fill: Color) -> (bool, f32) {
     rrect(r.x + 3., r.y + 5., r.w, r.h, 10., Color::new(0., 0., 0., 0.3));
     panel(r.x, r.y + lift, r.w, r.h, 10., if hover { shade(fill, 1.04) } else { fill });
     (hover && is_mouse_button_pressed(MouseButton::Left), lift)
+}
+
+pub fn health_bar(x: f32, y: f32, frac: f32, color: Color) {
+    rrect(x - 2., y - 2., 114., 12., 6., INK);
+    rrect(x, y, 110. * frac.clamp(0., 1.), 8., 4., color);
 }
 
 pub fn bar_pill(r: Rect, frac: f32, fill: Color, left: &str, right: &str) {
