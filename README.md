@@ -35,4 +35,4 @@ Pushing to `main` rebuilds and redeploys the web version via GitHub Actions.
 - Progress (chips, perks, best waves) is saved per browser/device.
 - Balance is a first pass.
 
-Font: [Fredoka](https://github.com/googlefonts/Fredoka-One) (SIL Open Font License, see `assets/fonts/OFL.txt`).
+Font: [Lilita One](https://fonts.google.com/specimen/Lilita+One) (SIL Open Font License, see `assets/fonts/LilitaOne-OFL.txt`).

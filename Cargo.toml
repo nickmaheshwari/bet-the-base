@@ -5,3 +5,7 @@ edition = "2021"
 
 [dependencies]
 macroquad = "0.4"
+
+[dev-dependencies]
+# only for the sprite-sheet converter in examples/sprites.rs
+image = { version = "0.24", default-features = false, features = ["png", "jpeg"] }

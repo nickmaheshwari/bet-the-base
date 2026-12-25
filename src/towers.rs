@@ -1,5 +1,7 @@
 //! Placeable casino-themed towers (BTD style) with two upgrade paths each.
 use crate::gfx::*;
+use crate::sprites;
+use crate::units::{person, Body, Hat};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 
@@ -41,7 +43,7 @@ pub struct TowerDef {
 #[rustfmt::skip]
 pub static TOWERS: [TowerDef; 6] = [
     TowerDef {
-        name: "Card Dealer", blurb: "Fast cards", cost: 140, fire: Fire::Card, range: 125., cooldown: 0.55, dmg: 10., splash: 0., slow: 0., income: 0, unlock: 0,
+        name: "Card Dealer", blurb: "Fast cards", cost: 150, fire: Fire::Card, range: 125., cooldown: 0.55, dmg: 10., splash: 0., slow: 0., income: 0, unlock: 0,
         path_names: ["Sharp Cards", "Fast Hands"],
         paths: [
             [Up { name: "Razor Edges", cost: 160, dmg: 6., ..NO }, Up { name: "Double Deal", cost: 380, multi: 1, ..NO }, Up { name: "Full House", cost: 1800, dmg: 14., multi: 3, ..NO }],
@@ -57,7 +59,7 @@ pub static TOWERS: [TowerDef; 6] = [
         ],
     },
     TowerDef {
-        name: "Slot Machine", blurb: "Gold each wave", cost: 520, fire: Fire::Farm, range: 0., cooldown: 0., dmg: 0., splash: 0., slow: 0., income: 70, unlock: 0,
+        name: "Slot Machine", blurb: "Gold per wave", cost: 520, fire: Fire::Farm, range: 0., cooldown: 0., dmg: 0., splash: 0., slow: 0., income: 70, unlock: 0,
         path_names: ["Bigger Payouts", "Comp Points"],
         paths: [
             [Up { name: "Lucky Reels", cost: 480, income: 40, ..NO }, Up { name: "Hot Machine", cost: 1200, income: 90, ..NO }, Up { name: "Jackpot King", cost: 3800, income: 160, jackpot: 2., ..NO }],
@@ -73,7 +75,7 @@ pub static TOWERS: [TowerDef; 6] = [
         ],
     },
     TowerDef {
-        name: "High Roller", blurb: "Long range", cost: 480, fire: Fire::Shot, range: 330., cooldown: 2.1, dmg: 75., splash: 0., slow: 0., income: 0, unlock: 1,
+        name: "High Roller", blurb: "Long range", cost: 480, fire: Fire::Shot, range: 330., cooldown: 2.1, dmg: 75., splash: 0., slow: 0., income: 0, unlock: 3,
         path_names: ["Big Bets", "Quick Draw"],
         paths: [
             [Up { name: "Raise", cost: 450, dmg: 55., ..NO }, Up { name: "Re-raise", cost: 1100, dmg: 130., ..NO }, Up { name: "All In", cost: 4600, dmg: 420., ..NO }],
@@ -81,7 +83,7 @@ pub static TOWERS: [TowerDef; 6] = [
         ],
     },
     TowerDef {
-        name: "Roulette", blurb: "Area damage", cost: 700, fire: Fire::Pulse, range: 92., cooldown: 1.5, dmg: 32., splash: 0., slow: 0., income: 0, unlock: 2,
+        name: "Roulette", blurb: "Area damage", cost: 700, fire: Fire::Pulse, range: 92., cooldown: 1.5, dmg: 32., splash: 0., slow: 0., income: 0, unlock: 4,
         path_names: ["Red Hot", "Spin Cycle"],
         paths: [
             [Up { name: "Red Hot", cost: 650, dmg: 22., ..NO }, Up { name: "Double Zero", cost: 1500, dmg: 45., ..NO }, Up { name: "Wheel of Fate", cost: 5200, dmg: 140., ..NO }],
@@ -94,13 +96,35 @@ pub const MODES: [&str; 3] = ["First", "Last", "Strong"];
 
 pub struct Stats { pub range: f32, pub cooldown: f32, pub dmg: f32, pub splash: f32, pub slow: f32, pub multi: u32, pub income: i32, pub xp: i32, pub jackpot: f32 }
 
-pub struct Tower { pub pos: Vec2, pub def: usize, pub tiers: [usize; 2], pub cd: f32, pub anim: f32, pub aim: f32, pub spent: i32, pub mode: usize, pub spin: f32, pub pop: f32 }
+/// `special` = time left on the sprite's special frame (upgrade "powered up", Slot Machine jackpot).
+pub struct Tower { pub pos: Vec2, pub def: usize, pub tiers: [usize; 2], pub cd: f32, pub anim: f32, pub aim: f32, pub spent: i32, pub mode: usize, pub spin: f32, pub pop: f32, pub special: f32 }
 
 pub const POP: f32 = 0.35; // placement/upgrade bounce duration
 
+/// Which sprite frame a tower shows: 0-3 idle loop, 4 charge, 5 fire, 6 recoil, 7 special.
+/// The Slot Machine instead plays lever (4) -> spinning (5) -> payout (6) during its end-of-wave payout (`anim` 0.8 -> 0).
+pub fn sprite_frame(fire: Fire, anim: f32, cd: f32, special: f32, time: f32) -> usize {
+    if special > 0. {
+        return 7;
+    }
+    if fire == Fire::Farm {
+        if anim > 0. {
+            let e = 0.8 - anim;
+            return if e < 0.2 { 4 } else if e < 0.45 { 5 } else { 6 };
+        }
+    } else if anim > 0.18 {
+        return 5;
+    } else if anim > 0. {
+        return 6;
+    } else if cd > 0. && cd < 0.25 {
+        return 4; // about to fire (cd only counts down toward a shot while targets are around)
+    }
+    (time * 4.) as usize % 4
+}
+
 impl Tower {
     pub fn new(pos: Vec2, def: usize, spent: i32) -> Self {
-        Tower { pos, def, tiers: [0, 0], cd: 0., anim: 0., aim: 0., spent, mode: 0, spin: 0., pop: POP }
+        Tower { pos, def, tiers: [0, 0], cd: 0., anim: 0., aim: 0., spent, mode: 0, spin: 0., pop: POP, special: 0. }
     }
 
     /// Draw scale including the placement bounce.
@@ -160,9 +184,20 @@ fn pad_color(tiers: usize) -> Color {
     }
 }
 
-/// Draws a tower centered on its pad at `p`. Also used for shop icons.
+fn pips(tiers: [usize; 2], x: f32, y: f32, s: f32) {
+    for (path, col) in [(0, GOLD_C), (1, TEAL)] {
+        for i in 0..tiers[path] {
+            let px = x + if path == 0 { -15. + i as f32 * 5. } else { 5. + i as f32 * 5. } * s;
+            draw_circle(px, y + 9. * s, 2.6 * s, INK);
+            draw_circle(px, y + 9. * s, 1.7 * s, col);
+        }
+    }
+}
+
+/// Draws a tower centered on its pad at `p`. Also used for shop icons. `frame` picks the sprite frame
+/// (see `sprite_frame`); towers without a sprite strip use their procedural drawing.
 #[allow(clippy::too_many_arguments)]
-pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, spin: f32, time: f32, s: f32) {
+pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, spin: f32, time: f32, s: f32, frame: usize) {
     let (x, y) = (p.x, p.y);
     let face = if aim.cos() >= 0. { 1. } else { -1. };
     shadow(x + 2., y + 6. * s, 20. * s, 7. * s);
@@ -170,28 +205,21 @@ pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, s
     draw_ellipse(x, y + 1. * s, 16.5 * s, 8. * s, 0., shade(pad_color(tiers[0] + tiers[1]), 0.8));
     draw_ellipse(x, y - 1. * s, 16.5 * s, 7.5 * s, 0., pad_color(tiers[0] + tiers[1]));
     let accent = if tiers[0] + tiers[1] >= 4 { rgb(250, 205, 60) } else { CREAM };
+    let flip = aim.cos() < 0. && TOWERS[def].fire != Fire::Farm;
+    if sprites::draw_tower(def, frame, x, y + 3. * s, 60. * s, flip) {
+        pips(tiers, x, y, s);
+        return;
+    }
     match TOWERS[def].fire {
         Fire::Card => {
-            let vest = rgb(185, 45, 60);
-            blob(x - 4. * s, y - 2. * s, 3.5 * s, rgb(50, 45, 55));
-            blob(x + 4. * s, y - 2. * s, 3.5 * s, rgb(50, 45, 55));
-            gloss(x, y - 13. * s, 9.5 * s, vest);
-            draw_triangle(vec2(x - 3. * s, y - 21. * s), vec2(x + 3. * s, y - 21. * s), vec2(x, y - 12. * s), CREAM);
-            draw_triangle(vec2(x - 4. * s, y - 20. * s), vec2(x, y - 18. * s), vec2(x - 4. * s, y - 16. * s), INK);
-            draw_triangle(vec2(x + 4. * s, y - 20. * s), vec2(x, y - 18. * s), vec2(x + 4. * s, y - 16. * s), INK);
-            draw_circle(x, y - 9. * s, 1.2 * s, accent);
-            draw_circle(x, y - 6. * s, 1.2 * s, accent);
-            gloss(x, y - 28. * s, 8. * s, rgb(240, 200, 165));
-            draw_ellipse(x + face * 2. * s, y - 32. * s, 10. * s, 3.5 * s, 0., INK);
-            draw_ellipse(x + face * 2. * s, y - 32.5 * s, 8.5 * s, 2.5 * s, 0., rgb(80, 170, 120));
-            draw_circle(x + face * 2. * s, y - 28. * s, 1.4 * s, INK);
-            draw_circle(x + face * 6. * s, y - 28. * s, 1.4 * s, INK);
-            let reach = if anim > 0. { 14. } else { 9. };
-            let (hx, hy) = (x + face * reach * s, y - 15. * s);
+            let body = Body { skin: rgb(240, 200, 165), shirt: rgb(185, 45, 60), pants: rgb(50, 45, 58), hat: Hat::Visor, goblin: false };
+            let arm = if anim > 0. { -0.2 } else { 0.7 };
+            let hand = person(x, y - 1. * s, s * 0.9, face, &body, 0., arm, false);
+            draw_line(x - 1. * s, y - 24. * s, x + face * 4. * s, y - 24. * s, 1.6 * s, accent); // bow tie / trim
             for c in 0..=tiers[0].min(3) {
-                let off = c as f32 * 2.5 * s;
-                panel(hx - 3. * s + off * face, hy - 5. * s - off * 0.6, 7. * s, 10. * s, 1.5 * s, CREAM);
-                draw_circle(hx + off * face + 0.5 * s, hy - off * 0.6, 1.6 * s, RED_C);
+                let off = c as f32 * 2.2 * s;
+                panel(hand.x - 2.5 * s + off * face, hand.y - 8. * s - off * 0.5, 6. * s, 8.5 * s, 1.5 * s, CREAM);
+                draw_circle(hand.x + 0.5 * s + off * face, hand.y - 3.8 * s - off * 0.5, 1.4 * s, RED_C);
             }
         }
         Fire::Dice => {
@@ -254,23 +282,19 @@ pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, s
             }
         }
         Fire::Shot => {
-            let (dx, dy) = (aim.cos(), aim.sin() * 0.6);
-            blob(x - 4. * s, y - 2. * s, 3.5 * s, INK);
-            blob(x + 4. * s, y - 2. * s, 3.5 * s, INK);
-            gloss(x, y - 13. * s, 9.5 * s, rgb(45, 42, 55));
-            draw_triangle(vec2(x - 3. * s, y - 21. * s), vec2(x + 3. * s, y - 21. * s), vec2(x, y - 13. * s), CREAM);
-            draw_rectangle(x - 1. * s, y - 20. * s, 2. * s, 7. * s, RED_C);
-            gloss(x, y - 28. * s, 8. * s, rgb(240, 200, 165));
-            boxy(x - 7. * s, y - 46. * s, 14. * s, 12. * s, rgb(40, 38, 48));
-            boxy(x - 11. * s, y - 35. * s, 22. * s, 3. * s, rgb(40, 38, 48));
-            draw_rectangle(x - 7. * s, y - 38. * s, 14. * s, 2.5 * s, accent);
-            draw_circle(x + face * 2. * s, y - 28. * s, 1.4 * s, INK);
-            draw_circle_lines(x + face * 6. * s, y - 28. * s, 2.6 * s, 1., GOLD_C);
-            let (gx, gy) = (x + face * 4. * s, y - 15. * s);
-            stick(gx, gy, gx + dx * 30. * s, gy + dy * 30. * s, 2.5 * s, rgb(60, 50, 45));
-            draw_line(gx, gy, gx + dx * 12. * s, gy + dy * 12. * s, 3. * s, rgb(150, 100, 60));
+            let body = Body { skin: rgb(240, 200, 165), shirt: rgb(45, 42, 55), pants: rgb(35, 32, 42), hat: Hat::TopHat, goblin: false };
+            // arm angle so the rifle points at the target on either facing
+            let arm = (aim.sin() * 0.6).atan2(aim.cos().abs());
+            let hand = person(x, y - 1. * s, s * 0.9, face, &body, 0., arm, false);
+            draw_line(x + face * 1. * s, y - 25. * s, x + face * 1. * s, y - 18. * s, 1.6 * s, accent);
+            let d = vec2(face * arm.cos(), arm.sin());
+            let (back, tip) = (hand - d * 8. * s, hand + d * 24. * s);
+            stick(back.x, back.y, tip.x, tip.y, 2. * s, rgb(60, 50, 45));
+            stick(back.x, back.y, hand.x, hand.y, 3.2 * s, rgb(150, 100, 60));
+            draw_line(hand.x + d.x * 8. * s, hand.y + d.y * 8. * s - 3. * s, hand.x + d.x * 14. * s, hand.y + d.y * 14. * s - 3. * s, 2. * s, INK); // scope
             if anim > 0.2 {
-                blob(gx + dx * 34. * s, gy + dy * 34. * s, 4. * s, rgb(250, 220, 120));
+                draw_circle(tip.x + d.x * 4. * s, tip.y + d.y * 4. * s, 7. * s, Color::new(1., 0.85, 0.4, 0.45));
+                blob(tip.x + d.x * 4. * s, tip.y + d.y * 4. * s, 3.5 * s, rgb(255, 230, 140));
             }
         }
         Fire::Pulse => {
@@ -290,13 +314,7 @@ pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, s
             draw_circle(cx + ba.cos() * r * 0.8, cy + ba.sin() * r * 0.44, 1.8 * s, WHITE);
         }
     }
-    for (path, col) in [(0, GOLD_C), (1, TEAL)] {
-        for i in 0..tiers[path] {
-            let px = x + if path == 0 { -15. + i as f32 * 5. } else { 5. + i as f32 * 5. } * s;
-            draw_circle(px, y + 9. * s, 2.6 * s, INK);
-            draw_circle(px, y + 9. * s, 1.7 * s, col);
-        }
-    }
+    pips(tiers, x, y, s);
 }
 
 #[cfg(test)]

@@ -124,6 +124,19 @@ pub fn stick(x1: f32, y1: f32, x2: f32, y2: f32, t: f32, c: Color) {
     }
 }
 
+/// Convex polygon with an ink outline (line-art style).
+pub fn poly(pts: &[Vec2], c: Color) {
+    let n = pts.len();
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        draw_line(a.x, a.y, b.x, b.y, 5., INK);
+        draw_circle(a.x, a.y, 2.5, INK);
+    }
+    for i in 1..n.saturating_sub(1) {
+        draw_triangle(pts[0], pts[i], pts[i + 1], c);
+    }
+}
+
 /// Outlined triangle (outline approximated by a scaled-up copy).
 pub fn tri(a: Vec2, b: Vec2, c: Vec2, col: Color) {
     let m = (a + b + c) / 3.;
@@ -201,6 +214,49 @@ pub fn text_w(t: &str, size: f32) -> f32 {
     measure_text(t, None, size as u16, 1.).width
 }
 
+// Display font (Lilita One) for titles, buttons and big outlined text; the default font (Poppins) is for body text.
+thread_local! {
+    static TITLE_FONT: std::cell::RefCell<Option<Font>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn set_title_font(f: Font) {
+    TITLE_FONT.with(|t| *t.borrow_mut() = Some(f));
+}
+
+pub fn title_w(t: &str, size: f32) -> f32 {
+    TITLE_FONT.with(|f| measure_text(t, f.borrow().as_ref(), size as u16, 1.).width)
+}
+
+/// Text in the display font, left-aligned at (x, baseline y).
+pub fn title_at(t: &str, x: f32, y: f32, size: f32, c: Color) {
+    TITLE_FONT.with(|f| {
+        let f = f.borrow();
+        draw_text_ex(t, x, y, TextParams { font: f.as_ref(), font_size: size as u16, color: c, ..Default::default() });
+    });
+}
+
+pub fn title_c(t: &str, cx: f32, y: f32, size: f32, c: Color) {
+    title_at(t, cx - title_w(t, size) / 2., y, size, c);
+}
+
+/// Greedy word wrap to `max_w` pixels at `size`.
+pub fn wrap(t: &str, max_w: f32, size: f32) -> Vec<String> {
+    let mut lines = vec![];
+    let mut cur = String::new();
+    for word in t.split_whitespace() {
+        let next = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+        if !cur.is_empty() && text_w(&next, size) > max_w {
+            lines.push(std::mem::replace(&mut cur, word.to_string()));
+        } else {
+            cur = next;
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    lines
+}
+
 pub fn text_c(t: &str, cx: f32, y: f32, size: f32, c: Color) {
     draw_text(t, cx - text_w(t, size) / 2., y, size, c);
 }
@@ -209,14 +265,16 @@ pub fn text_r(t: &str, rx: f32, y: f32, size: f32, c: Color) {
     draw_text(t, rx - text_w(t, size), y, size, c);
 }
 
-/// Centered text with a dark outline.
+/// Centered display-font text with a dark outline.
 pub fn text_co(t: &str, cx: f32, y: f32, size: f32, c: Color) {
-    let x = cx - text_w(t, size) / 2.;
+    let x = cx - title_w(t, size) / 2.;
     let ink = alpha(INK, c.a);
-    for (dx, dy) in [(-2., 0.), (2., 0.), (0., -2.), (0., 2.), (-1.5, -1.5), (1.5, -1.5), (-1.5, 1.5), (1.5, 1.5)] {
-        draw_text(t, x + dx, y + dy, size, ink);
+    let o = (size / 14.).clamp(2., 5.);
+    for k in 0..12 {
+        let a = k as f32 * TAU / 12.;
+        title_at(t, x + a.cos() * o, y + a.sin() * o, size, ink);
     }
-    draw_text(t, x, y, size, c);
+    title_at(t, x, y, size, c);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -230,7 +288,7 @@ pub fn button(r: Rect, label: &str, on: bool, m: Vec2, fill: Color, text: Color,
     panel(r.x, r.y + dy, r.w, r.h, rad, c);
     rrect(r.x + 4., r.y + dy + 2., r.w - 8., r.h * 0.3, rad * 0.6, Color::new(1., 1., 1., 0.12));
     if !label.is_empty() {
-        text_c(label, r.x + r.w / 2., r.y + dy + r.h / 2. + size * 0.36, size, if on { text } else { shade(text, 0.85) });
+        title_c(label, r.x + r.w / 2., r.y + dy + r.h / 2. + size * 0.36, size * 1.08, if on { text } else { shade(text, 0.85) });
     }
     hover && is_mouse_button_pressed(MouseButton::Left)
 }

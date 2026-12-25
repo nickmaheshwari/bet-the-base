@@ -14,7 +14,19 @@ const RW: f32 = 174.;
 const RED_PANEL: Color = rgb(185, 35, 55);
 const MAROON: Color = rgb(120, 28, 48);
 const SPIN_RED: Color = rgb(215, 50, 60);
-const FELT: Color = rgb(150, 28, 46);
+const FELT: Color = rgb(28, 118, 72);
+pub const HEAT_IDLE: f32 = 10.; // seconds without a bet before heat starts cooling
+const HEAT_DECAY: f32 = 0.02; // heat lost per second while cooling (a full bar lasts ~50s)
+
+/// Heat after a settled bet: a bit for playing, a big chunk for a win, and a loss cools 15% of
+/// what you have (so a hot bar dips but never empties). Gains scale with the bet's size relative
+/// to the bank, so minimum bets can't farm a full bar.
+pub fn heat_after(heat: f32, bet: i32, bank: i32, win: i32) -> f32 {
+    let weight = (bet as f32 / (bank as f32 * 0.15).max(20.)).clamp(0.25, 1.);
+    let kept = if win < bet { heat * 0.85 } else { heat };
+    let gain = if win > bet { 0.05 + 0.15 } else { 0.05 };
+    (kept + gain * weight).clamp(0., 1.)
+}
 
 // Slot symbols, drawn as icons: 0 = seven, 1 = coin, 2 = cherries, 3 = bell, 4 = goblin.
 const STRIPS: [[usize; 5]; 3] = [[0, 1, 2, 3, 4], [2, 4, 1, 0, 3], [3, 0, 4, 2, 1]];
@@ -244,6 +256,8 @@ pub struct Casino {
     banner: Option<(String, f32)>,
     coins: Vec<Coin>,
     won: bool,
+    pub heat: f32, // 0..1, boosts Slot Machine towers
+    cold_t: f32,   // seconds since the last bet settled
 }
 
 impl Casino {
@@ -252,7 +266,7 @@ impl Casino {
             tab: Tab::Slots, bet: 20, pick: Pick::Red, clock: 0., spin_t: 0., spin_start: 0., spin_win: 0, spin_bet: 0,
             reel_pos: [0.; 3], reel_from: [0.; 3], reel_to: [0.; 3], reels: [0, 2, 3], rot: 0., ball_rel: 0.5 * TAU / 37.,
             ball_from: 0., ball_target: 0.5 * TAU / 37., wheel: 0, history: vec![], player: vec![], dealer: vec![], hand_bet: 0,
-            reveal_at: f32::INFINITY, settle: None, msg: "Place your bets!".into(), flash: 0., banner: None, coins: vec![], won: false,
+            reveal_at: f32::INFINITY, settle: None, msg: "Place your bets!".into(), flash: 0., banner: None, coins: vec![], won: false, heat: 0., cold_t: 0.,
         }
     }
 
@@ -272,6 +286,8 @@ impl Casino {
     }
 
     fn pay(&mut self, gold: &mut i32, win: i32, bet: i32, prefix: &str) {
+        self.heat = heat_after(self.heat, bet, *gold + bet, win); // bank as it was before the stake
+        self.cold_t = 0.;
         *gold += win;
         self.msg = format!("{prefix}{}", result_msg(win, bet));
         self.won = win > bet;
@@ -294,6 +310,12 @@ impl Casino {
     pub fn ui(&mut self, gold: &mut i32, m: Vec2, dt: f32, open: bool) {
         self.clock += dt;
         self.flash = (self.flash - dt).max(0.);
+        if open && !self.busy() {
+            self.cold_t += dt;
+            if self.cold_t > HEAT_IDLE {
+                self.heat = (self.heat - HEAT_DECAY * dt).max(0.);
+            }
+        }
         if self.spin_t > 0. {
             self.spin_t -= dt;
             if self.spin_t <= 0. {
@@ -346,14 +368,16 @@ impl Casino {
         }
 
         let idle = open && !self.busy();
-        let tw = (PW - 32. - 12.) / 3.;
+        let tw = (CW - 12.) / 3.;
         for (i, (tab, name)) in [(Tab::Slots, "Slots"), (Tab::Blackjack, "Blackjack"), (Tab::Roulette, "Roulette")].into_iter().enumerate() {
             let sel = self.tab == tab;
-            let r = Rect::new(X0 + 16. + i as f32 * (tw + 6.), Y0 + 16., tw, 28.);
+            let r = Rect::new(CX + i as f32 * (tw + 6.), Y0 + 16., tw, 28.);
             if button(r, name, idle || sel, m, if sel { GOLD_C } else { MAROON }, if sel { DARK } else { CREAM }, 18.) && idle {
                 self.tab = tab;
             }
         }
+
+        self.heat_bar(Rect::new(RX, Y0 + 16., RW, 28.));
 
         let stack_c = match self.bet { 0..=49 => rgb(70, 120, 210), 50..=249 => RED_C, 250..=999 => GREEN_C, _ => rgb(40, 35, 45) };
         let stacks = ((self.bet as f32 / 5.).log2() as usize + 1).clamp(1, 7);
@@ -369,6 +393,9 @@ impl Casino {
             self.bet = (self.bet * 2).min(100_000);
         }
 
+        if idle && self.bet > *gold {
+            self.bet = (*gold).max(5); // after a loss (or spending), bet what's left instead of an unaffordable amount
+        }
         let can_bet = idle && *gold >= self.bet;
         let action = Rect::new(RX, Y0 + 128., RW, 84.);
         match self.tab {
@@ -402,6 +429,26 @@ impl Casino {
                 self.banner = None;
             }
         }
+    }
+
+    /// Heat meter: fills orange to red, flickers when hot, and says so when it's cooling off.
+    fn heat_bar(&self, r: Rect) {
+        let cooling = self.cold_t > HEAT_IDLE && self.heat > 0.;
+        rrect(r.x, r.y, r.w, r.h, r.h / 2., rgb(70, 15, 32));
+        if self.heat > 0. {
+            let w = (r.w - 4.) * self.heat;
+            let hot = mix(rgb(250, 170, 50), rgb(255, 70, 40), self.heat);
+            let glow = if cooling { 0.75 } else { 1. + 0.12 * (self.clock * 9.).sin() * self.heat };
+            rrect_grad(r.x + 2., r.y + 2., w.max(r.h - 4.), r.h - 4., (r.h - 4.) / 2., shade(hot, 1.15 * glow), shade(hot, 0.85 * glow));
+        }
+        let (text, c) = if cooling {
+            ("Cooling... bet to heat up".to_string(), alpha(rgb(170, 215, 245), 0.75 + 0.25 * (self.clock * 3.).sin()))
+        } else if self.heat > 0.01 {
+            (format!("HEAT  ·  Slot towers x{:.1}", 1. + self.heat), CREAM)
+        } else {
+            ("HEAT  ·  bet to warm up".to_string(), alpha(CREAM, 0.7))
+        };
+        text_co(&text, r.x + r.w / 2., r.y + 19., 14., c);
     }
 
     fn slots(&mut self, gold: &mut i32, m: Vec2, can_bet: bool, action: Rect) {
@@ -550,7 +597,11 @@ impl Casino {
 
     fn blackjack(&mut self, gold: &mut i32, m: Vec2, open: bool, can_bet: bool, action: Rect) {
         let playing = self.hand_bet > 0;
-        rrect(CX, Y0 + 50., CW, 102., 10., FELT);
+        rrect(CX - 2., Y0 + 48., CW + 4., 106., 12., rgb(110, 70, 40)); // wooden rail
+        rrect_grad(CX, Y0 + 50., CW, 102., 10., shade(FELT, 1.12), shade(FELT, 0.85));
+        rrect(CX + 6., Y0 + 56., CW - 12., 90., 8., alpha(GOLD_C, 0.35));
+        rrect_grad(CX + 7.5, Y0 + 57.5, CW - 15., 87., 7., shade(FELT, 1.1), shade(FELT, 0.88));
+        text_c("BLACKJACK PAYS 3 TO 2", CX + 138., Y0 + 66., 11., alpha(GOLD_C, 0.5));
         let hide = playing || (self.settle.is_some() && self.clock < self.reveal_at);
         self.draw_hand(false, CX + 8., "You", false);
         self.draw_hand(true, CX + 212., "Dealer", hide);
@@ -623,6 +674,18 @@ impl Casino {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heat_rises_with_play_and_wins() {
+        assert!(heat_after(0., 100, 500, 0) > 0., "playing warms you up even on a loss");
+        let played = heat_after(0.5, 100, 500, 100); // push: a bit for playing
+        let won = heat_after(0.5, 100, 500, 200);
+        assert!(won > played && played > 0.5, "{won} {played}");
+        let lost = heat_after(0.9, 100, 500, 0);
+        assert!(lost < 0.9 && lost > 0.7, "a loss when hot dips but doesn't empty: {lost}");
+        assert!(heat_after(0.5, 5, 5000, 10) - 0.5 < won - 0.5, "tiny bets heat less");
+        assert_eq!(heat_after(0.99, 100, 500, 200), 1.);
+    }
 
     #[test]
     fn house_has_edge() {

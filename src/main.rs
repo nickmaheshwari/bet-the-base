@@ -1,15 +1,17 @@
+mod bases;
 mod casino;
 mod game;
 mod gfx;
 mod maps;
 mod menu;
 mod save;
+mod sprites;
 mod towers;
 mod units;
 
 use game::{Exit, Game};
 use macroquad::prelude::*;
-use menu::Menu;
+use menu::{Menu, Page};
 use save::Save;
 
 enum Screen {
@@ -23,11 +25,14 @@ fn conf() -> Conf {
 
 #[macroquad::main(conf)]
 async fn main() {
-    let font = load_ttf_font_from_bytes(include_bytes!("../assets/fonts/Fredoka-SemiBold.ttf")).expect("bundled font");
-    set_default_font(font);
+    // one font everywhere (Lilita One)
+    let font = load_ttf_font_from_bytes(include_bytes!("../assets/fonts/LilitaOne-Regular.ttf")).expect("bundled font");
+    set_default_font(font.clone());
+    gfx::set_title_font(font);
+    sprites::load();
     rand::srand(macroquad::miniquad::date::now() as u64); // SystemTime panics on the web build
     let mut save = Save::load();
-    let mut screen = Screen::Menu(Menu::new());
+    let mut screen = Screen::Menu(Menu::new(Page::Title));
     loop {
         let dt = get_frame_time().min(0.05);
         let m: Vec2 = mouse_position().into();
@@ -35,7 +40,7 @@ async fn main() {
             Screen::Menu(menu) => menu.frame(&mut save, m, dt).map(|map| Screen::Play(Box::new(Game::new(map, &save)))),
             Screen::Play(g) => match g.frame(&mut save, m, dt) {
                 Exit::Stay => None,
-                Exit::Menu => Some(Screen::Menu(Menu::new())),
+                Exit::Menu => Some(Screen::Menu(Menu::new(Page::Main))),
                 Exit::Restart => Some(Screen::Play(Box::new(Game::new(g.map, &save)))),
             },
         };

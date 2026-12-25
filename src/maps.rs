@@ -1,5 +1,6 @@
 //! Maps: winding roads, biome palettes and scenery props.
 use crate::gfx::*;
+use crate::sprites;
 use macroquad::prelude::*;
 
 pub const ROAD_W: f32 = 46.;
@@ -21,55 +22,65 @@ pub struct MapDef {
 
 #[rustfmt::skip]
 pub static MAPS: [MapDef; 3] = [
+    // Easy: a maze. Five tight vertical switchbacks, then a three-row snake. The longest road by far, and the
+    // pockets between lanes let one tower cover two or three lanes, so beginners have time and great spots.
     MapDef {
-        name: "Royal Flush Forest", tagline: "A long, lazy road through the pines.", difficulty: "Easy", biome: Biome::Forest,
-        pts: &[(61., 290.), (190., 292.), (238., 200.), (246., 118.), (320., 92.), (395., 130.), (410., 300.), (420., 395.),
-               (490., 435.), (570., 415.), (600., 320.), (610., 160.), (660., 100.), (750., 105.), (795., 190.), (800., 350.),
-               (845., 428.), (945., 432.), (995., 350.), (1005., 170.), (1055., 105.), (1135., 115.), (1170., 210.), (1219., 290.)],
+        name: "Royal Flush Forest", tagline: "A winding maze. Plenty of time to build.", difficulty: "Easy", biome: Biome::Forest,
+        pts: &[(61., 300.), (150., 300.), (190., 260.), (190., 160.), (220., 115.), (270., 115.), (300., 160.), (300., 390.),
+               (330., 435.), (380., 435.), (410., 390.), (410., 160.), (440., 115.), (490., 115.), (520., 160.), (520., 390.),
+               (550., 435.), (600., 435.), (630., 390.), (630., 180.), (665., 140.), (720., 135.), (1040., 135.), (1085., 165.),
+               (1085., 230.), (1040., 260.), (760., 260.), (715., 290.), (715., 350.), (760., 380.), (1100., 380.), (1219., 380.)],
         hp_mul: 1.0, speed_mul: 1.0, chip_mul: 1.0,
     },
+    // Medium: a wide three-row snake. Roomier lanes mean fewer multi-lane spots, so placement starts to matter.
     MapDef {
-        name: "Snake Eyes Sands", tagline: "Faster goblins, a road that coils like a snake.", difficulty: "Medium", biome: Biome::Desert,
-        pts: &[(61., 215.), (200., 165.), (600., 118.), (1000., 112.), (1150., 135.), (1185., 200.), (1120., 262.), (800., 268.),
-               (400., 262.), (210., 280.), (165., 350.), (230., 420.), (500., 432.), (900., 430.), (1120., 410.), (1219., 345.)],
-        hp_mul: 1.15, speed_mul: 1.08, chip_mul: 1.3,
+        name: "Snake Eyes Sands", tagline: "A long snake with fewer sweet spots.", difficulty: "Medium", biome: Biome::Desert,
+        pts: &[(61., 230.), (180., 230.), (260., 160.), (420., 120.), (760., 120.), (960., 140.), (1080., 220.), (1060., 300.),
+               (900., 330.), (560., 300.), (380., 330.), (300., 400.), (420., 440.), (800., 440.), (1100., 420.), (1219., 330.)],
+        hp_mul: 1.6, speed_mul: 1.05, chip_mul: 1.3,
     },
+    // Hard: one short sweeping S with long straights hugging the edges. Goblins arrive fast and almost no
+    // spot covers more than one stretch of road.
     MapDef {
         name: "Cold Deck Glacier", tagline: "Short, icy and brutal. Big chip payouts.", difficulty: "Hard", biome: Biome::Arctic,
-        pts: &[(61., 380.), (190., 405.), (320., 345.), (310., 225.), (360., 120.), (500., 105.), (575., 200.), (600., 330.),
-               (700., 420.), (830., 405.), (890., 300.), (840., 190.), (890., 105.), (1050., 110.), (1110., 210.), (1219., 235.)],
-        hp_mul: 1.35, speed_mul: 1.12, chip_mul: 1.7,
+        pts: &[(61., 380.), (260., 410.), (470., 380.), (600., 300.), (700., 190.), (820., 120.), (1020., 115.), (1140., 160.),
+               (1219., 240.)],
+        hp_mul: 1.85, speed_mul: 1.1, chip_mul: 1.7,
     },
 ];
 
-pub struct Palette { pub ground: Color, pub patch: Color, pub tick: Color, pub road: Color, pub edge: Color, pub curb: Color, pub line: Color }
+pub struct Palette { pub ground: Color, pub patch: Color, pub tick: Color, pub road: Color, pub edge: Color, pub line: Color }
 
 pub fn palette(b: Biome) -> Palette {
     match b {
         Biome::Forest => Palette {
             ground: rgb(156, 184, 126), patch: rgb(144, 175, 116), tick: rgb(126, 156, 102),
-            road: rgb(166, 162, 174), edge: rgb(96, 90, 108), curb: rgb(190, 186, 196), line: rgb(212, 208, 216),
+            road: rgb(166, 162, 174), edge: rgb(96, 90, 108), line: rgb(212, 208, 216),
         },
         Biome::Desert => Palette {
             ground: rgb(232, 204, 146), patch: rgb(222, 190, 132), tick: rgb(204, 170, 115),
-            road: rgb(198, 160, 112), edge: rgb(132, 96, 66), curb: rgb(218, 186, 140), line: rgb(228, 198, 152),
+            road: rgb(198, 160, 112), edge: rgb(132, 96, 66), line: rgb(228, 198, 152),
         },
         Biome::Arctic => Palette {
             ground: rgb(226, 236, 246), patch: rgb(210, 225, 240), tick: rgb(186, 204, 224),
-            road: rgb(156, 182, 206), edge: rgb(90, 112, 142), curb: rgb(252, 253, 255), line: rgb(206, 224, 242),
+            road: rgb(156, 182, 206), edge: rgb(90, 112, 142), line: rgb(206, 224, 242),
         },
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum PropKind { Tree, Pine, Bush, Rock, Pond, Flowers, Mushroom, Cactus, Mesa, Bones, SnowPine, Snowman, IceRock, IcePond, Tuft }
+pub enum PropKind {
+    Tree, Pine, Bush, Rock, Pond, Flowers, Mushroom, Dice,
+    Cactus, Mesa, Barrel, Sandstone, Skull, Bones, Tumbleweed, Chips,
+    SnowPine, Snowman, IceRock, IcePond, Tuft, Drift, Card,
+}
 
 pub struct Prop { pub pos: Vec2, pub r: f32, pub kind: PropKind }
 
 impl Prop {
     /// Big props block tower placement, like obstacles in BTD.
     pub fn blocks(&self) -> bool {
-        !matches!(self.kind, PropKind::Flowers | PropKind::Mushroom | PropKind::Bones | PropKind::Tuft)
+        !matches!(self.kind, PropKind::Flowers | PropKind::Mushroom | PropKind::Bones | PropKind::Tuft | PropKind::Skull | PropKind::Tumbleweed | PropKind::Chips)
     }
 }
 
@@ -80,7 +91,6 @@ pub struct Track {
     pub biome: Biome,
     ticks: Vec<Vec2>,
     patches: Vec<(Vec2, f32, f32)>,
-    curbs: Vec<Vec2>,
     dashes: Vec<(Vec2, Vec2)>,
     marks: Vec<(Vec2, f32)>,       // road surface detail: cobbles / pebbles / ice glints (pos, angle)
     tracks: Vec<(Vec2, Vec2)>,     // desert tire tracks
@@ -111,7 +121,7 @@ impl Track {
             cum.push(cum[cum.len() - 1] + w[0].distance(w[1]));
         }
         let mut t = Track {
-            pts, cum, props: vec![], biome: map.biome, ticks: vec![], patches: vec![], curbs: vec![], dashes: vec![], marks: vec![], tracks: vec![],
+            pts, cum, props: vec![], biome: map.biome, ticks: vec![], patches: vec![], dashes: vec![], marks: vec![], tracks: vec![],
         };
         let mut rng = Lcg(seed.wrapping_mul(0x9E3779B97F4A7C15) | 1);
         let len = t.len();
@@ -121,12 +131,6 @@ impl Track {
             let p = t.pos(d);
             let tan = (t.pos(d + 2.) - t.pos(d - 2.)).normalize_or_zero();
             let n = vec2(-tan.y, tan.x);
-            for side in [-1., 1.] {
-                let c = p + n * side * (ROAD_W / 2. + 6.);
-                if t.dist_to(c) > ROAD_W / 2. + 3. && c.x > 100. && c.x < W - 100. {
-                    t.curbs.push(c);
-                }
-            }
             if (d / 18.) as i32 % 2 == 0 {
                 t.dashes.push((p, t.pos(d + 9.)));
             }
@@ -154,9 +158,9 @@ impl Track {
         }
 
         let (big, small): (&[(PropKind, f32, f32, f32)], &[PropKind]) = match map.biome {
-            Biome::Forest => (&[(PropKind::Tree, 5., 17., 23.), (PropKind::Pine, 3., 14., 18.), (PropKind::Bush, 2., 10., 13.), (PropKind::Rock, 2., 9., 13.), (PropKind::Pond, 0.6, 26., 32.)], &[PropKind::Flowers, PropKind::Mushroom]),
-            Biome::Desert => (&[(PropKind::Cactus, 5., 12., 16.), (PropKind::Mesa, 2., 20., 27.), (PropKind::Rock, 2., 9., 14.)], &[PropKind::Bones, PropKind::Flowers]),
-            Biome::Arctic => (&[(PropKind::SnowPine, 5., 14., 18.), (PropKind::IceRock, 2., 10., 15.), (PropKind::Snowman, 1., 12., 13.), (PropKind::IcePond, 0.7, 26., 32.)], &[PropKind::Tuft]),
+            Biome::Forest => (&[(PropKind::Tree, 5., 17., 23.), (PropKind::Pine, 3., 14., 18.), (PropKind::Bush, 2., 10., 13.), (PropKind::Rock, 2., 9., 13.), (PropKind::Pond, 0.6, 26., 32.), (PropKind::Dice, 0.5, 10., 12.)], &[PropKind::Flowers, PropKind::Mushroom]),
+            Biome::Desert => (&[(PropKind::Cactus, 5., 12., 16.), (PropKind::Mesa, 2., 20., 27.), (PropKind::Sandstone, 2., 9., 14.), (PropKind::Barrel, 2., 9., 11.)], &[PropKind::Bones, PropKind::Skull, PropKind::Tumbleweed, PropKind::Chips]),
+            Biome::Arctic => (&[(PropKind::SnowPine, 5., 13., 18.), (PropKind::IceRock, 2., 10., 15.), (PropKind::Snowman, 1., 12., 13.), (PropKind::IcePond, 0.7, 26., 32.), (PropKind::Drift, 1.5, 12., 16.), (PropKind::Card, 0.5, 11., 13.)], &[PropKind::Tuft]),
         };
         let total: f32 = big.iter().map(|b| b.1).sum();
         let (mut nbig, mut nsmall) = (0, 0);
@@ -281,22 +285,50 @@ impl Track {
         for &(a, b) in &self.dashes {
             draw_line(a.x, a.y - 1., b.x, b.y - 1., 3., pal.line);
         }
-        for c in &self.curbs {
-            match self.biome {
-                Biome::Forest => blob(c.x, c.y, 3., pal.curb),
-                Biome::Desert => panel(c.x - 3.5, c.y - 2.5, 7., 5., 2., pal.curb),
-                Biome::Arctic => {
-                    draw_circle(c.x, c.y + 1.5, 5.5, rgb(190, 208, 228));
-                    draw_circle(c.x, c.y, 5., pal.curb);
-                }
-            }
-        }
+    }
+}
+
+/// Painted art for a prop: (biome sheet, cell, width / r, ground line below center / r, sways?, casts a shadow?).
+fn painted(kind: PropKind, r: f32) -> (Biome, u8, f32, f32, bool, bool) {
+    use PropKind::*;
+    match kind {
+        Tree => (Biome::Forest, 0, 2.6, 0.9, true, true),
+        Pine => (Biome::Forest, 1, 2.2, 1.0, true, true),
+        Bush => (Biome::Forest, 2, 2.4, 0.6, true, true),
+        Rock => (Biome::Forest, 3, 2.3, 0.6, false, true),
+        Pond => (Biome::Forest, 4, 2.4, 0.66, false, false),
+        Flowers => (Biome::Forest, 5, 3., 0.5, true, false),
+        Mushroom => (Biome::Forest, 6, 3., 0.5, false, false),
+        Dice => (Biome::Forest, 7, 2.2, 0.7, false, true),
+        Cactus => (Biome::Desert, 0, 2.2, 1.1, false, true),
+        Mesa => (Biome::Desert, 1, 2.4, 0.5, false, true),
+        Barrel => (Biome::Desert, 2, 2.2, 0.6, false, true),
+        Sandstone => (Biome::Desert, 3, 2.3, 0.6, false, true),
+        Skull => (Biome::Desert, 4, 3.2, 0.5, false, false),
+        Bones => (Biome::Desert, 5, 3.2, 0.5, false, false),
+        Tumbleweed => (Biome::Desert, 6, 3.4, 0.5, true, false),
+        Chips => (Biome::Desert, 7, 3., 0.5, false, false),
+        SnowPine => (Biome::Arctic, if r < 15.5 { 1 } else { 0 }, 2.3, 1.0, true, true),
+        Snowman => (Biome::Arctic, 2, 2.2, 0.9, false, true),
+        IceRock => (Biome::Arctic, 3, 2.3, 0.6, false, true),
+        IcePond => (Biome::Arctic, 4, 2.4, 0.66, false, false),
+        Tuft => (Biome::Arctic, 5, 3., 0.5, true, false),
+        Drift => (Biome::Arctic, 6, 2.6, 0.4, false, false),
+        Card => (Biome::Arctic, 7, 1.8, 0.8, false, true),
     }
 }
 
 pub fn draw_prop(pr: &Prop, time: f32) {
     let (x0, y, r) = (pr.pos.x, pr.pos.y, pr.r);
     let sway = (time * 1.3 + x0 * 0.07).sin() * 1.6; // canopies drift in the breeze
+    let (biome, cell, wk, base, sways, shadowed) = painted(pr.kind, r);
+    let gy = y + base * r;
+    if shadowed {
+        shadow(x0 + 2., gy - 1., r * 0.9, r * 0.28);
+    }
+    if sprites::draw_prop(biome, cell, x0, gy, wk * r, if sways { sway * 0.018 } else { 0. }) {
+        return;
+    }
     let x = x0;
     match pr.kind {
         PropKind::Tree => {
@@ -332,8 +364,8 @@ pub fn draw_prop(pr: &Prop, time: f32) {
                 draw_circle(x + dx * r, y + dy * r, 2., rgb(210, 70, 80));
             }
         }
-        PropKind::Rock | PropKind::IceRock => {
-            let c = if pr.kind == PropKind::Rock { rgb(150, 146, 150) } else { rgb(170, 210, 235) };
+        PropKind::Rock | PropKind::IceRock | PropKind::Sandstone | PropKind::Dice | PropKind::Card => {
+            let c = if pr.kind == PropKind::IceRock || pr.kind == PropKind::Card { rgb(170, 210, 235) } else { rgb(150, 146, 150) };
             shadow(x + 2., y + r * 0.6, r * 1.1, r * 0.35);
             blob(x, y, r, c);
             draw_circle(x - r * 0.3, y - r * 0.3, r * 0.45, shade(c, 1.15));
@@ -372,7 +404,7 @@ pub fn draw_prop(pr: &Prop, time: f32) {
             draw_circle(x - 2., y - 4., 1.2, CREAM);
             draw_circle(x + 2., y - 2.5, 1., CREAM);
         }
-        PropKind::Cactus => {
+        PropKind::Cactus | PropKind::Barrel => {
             let g = rgb(110, 160, 95);
             shadow(x + 3., y + r * 1.1, r * 0.8, r * 0.3);
             panel(x - r * 0.3, y - r, r * 0.6, r * 2.1, r * 0.3, g);
@@ -390,7 +422,7 @@ pub fn draw_prop(pr: &Prop, time: f32) {
             draw_line(x - r, y - r * 0.05, x + r, y - r * 0.05, 2., rgb(175, 100, 65));
             draw_line(x - r, y + r * 0.25, x + r, y + r * 0.25, 2., rgb(175, 100, 65));
         }
-        PropKind::Bones => {
+        PropKind::Bones | PropKind::Skull | PropKind::Chips => {
             stick(x - 5., y + 2., x + 5., y - 1., 1.5, CREAM);
             blob(x + 6., y - 3., 3., CREAM);
             draw_circle(x + 5., y - 3.5, 0.9, INK);
@@ -404,7 +436,7 @@ pub fn draw_prop(pr: &Prop, time: f32) {
             draw_triangle(vec2(x, y - r * 0.5), vec2(x + 7., y - r * 0.45), vec2(x, y - r * 0.4), rgb(240, 140, 50));
             draw_rectangle(x - r * 0.5, y - r * 0.15, r, 3., RED_C);
         }
-        PropKind::Tuft => {
+        PropKind::Tuft | PropKind::Drift | PropKind::Tumbleweed => {
             draw_circle(x - 3., y, 4., rgb(240, 246, 252));
             draw_circle(x + 3., y + 1., 3.5, rgb(240, 246, 252));
             draw_circle(x, y - 2., 3.5, WHITE);
@@ -423,9 +455,26 @@ mod tests {
             assert!(t.start().x < 100. && t.end().x > W - 100., "{}", m.name);
             assert!(t.pos(0.).distance(t.start()) < 0.01);
             assert!(t.pos(t.len()).distance(t.end()) < 0.01);
-            assert!(t.len() > 1500., "{} road too short: {}", m.name, t.len());
-            assert!(t.pts.iter().all(|p| p.y > 70. && p.y < FIELD_H - 20.), "{} road leaves the field", m.name);
-            assert!(t.props.iter().filter(|p| p.blocks()).count() >= 8);
+            assert!(t.len() > 1100., "{} road too short: {}", m.name, t.len());
+            assert!(t.pts.iter().all(|p| p.y > 90. && p.y < FIELD_H - 20.), "{} road runs under the HUD or off the field", m.name);
+            assert!(t.props.iter().filter(|p| p.blocks()).count() >= 6, "{} has too little scenery", m.name);
+            // the bases stand ~150px tall above their door; keep them clear of the HUD bars
+            assert!(t.start().y > 200. && t.end().y > 200., "{} base would overlap the HUD", m.name);
+            // the road must never cross or graze itself: points far apart along it stay at least a road width apart
+            let step = 6;
+            for (i, a) in t.pts.iter().enumerate().step_by(step) {
+                for (j, b) in t.pts.iter().enumerate().step_by(step) {
+                    if j > i + 40 && (t.cum[j] - t.cum[i]) > 140. {
+                        assert!(a.distance(*b) > ROAD_W + 8., "{}: road overlaps itself near {a:?} / {b:?}", m.name);
+                    }
+                }
+            }
         }
+    }
+
+    #[test]
+    fn difficulty_curve_shortens_the_road() {
+        let lens: Vec<f32> = MAPS.iter().enumerate().map(|(i, m)| Track::new(m, i as u64 + 1).len()).collect();
+        assert!(lens[0] > lens[1] * 1.15 && lens[1] > lens[2] * 1.3, "easy > medium > hard road length: {lens:?}");
     }
 }

@@ -1,10 +1,12 @@
 //! One run on one map: endless waves, marching troops, placed towers, shop, HUD.
+use crate::bases;
 use crate::casino::Casino;
 use crate::gfx::*;
 use crate::maps::{draw_prop, Biome, Prop, Track, MAPS, ROAD_W};
 use crate::save::{chips_for, Boosts, Save};
-use crate::towers::{draw_tower, farm_roll, Fire, Tower, MODES, POP, TOWERS};
-use crate::units::{crown, draw_figure, Kind, Shot, KINDS};
+use crate::sprites;
+use crate::towers::{draw_tower, farm_roll, sprite_frame, Fire, Tower, MODES, POP, TOWERS};
+use crate::units::{crown, draw_figure, Kind, Look, Shot, KINDS};
 use macroquad::camera::Camera;
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
@@ -28,32 +30,53 @@ impl Camera for ShakeCam {
     }
 }
 
-pub const AGES: [&str; 3] = ["Stone Age", "Medieval", "Modern"];
-const EVOLVE_XP: [i32; 2] = [4000, 15000];
-const CASINO_HP: [f32; 3] = [600., 1200., 2400.];
+pub const AGES: [&str; 6] = ["Stone Age", "Bronze Age", "Medieval", "Gunpowder", "Modern", "Future"];
+const LAST_AGE: usize = AGES.len() - 1;
+const EVOLVE_XP: [i32; 5] = [3000, 8000, 18000, 40000, 90000];
+const CASINO_HP: [f32; 6] = [600., 900., 1300., 1900., 2700., 4000.];
 const GAP: f32 = 4.;
-const FIG: f32 = 0.8; // battlefield figure scale
+const FIG: f32 = 1.05; // battlefield figure scale (troops read well next to towers)
+/// Troops (not goblins, which share `KINDS`) get this (hp, damage) boost so they compete with towers.
+const TROOP_BUFF: (f32, f32) = (2.25, 1.85);
+/// Veteran scaling: troops grow with the wave at a fraction of the goblins' health curve, so they stay useful within an era.
+fn troop_scale(wave: u32) -> f32 {
+    hp_scale(wave).powf(TROOP_GROWTH)
+}
+const TROOP_GROWTH: f32 = 0.45;
 const LEAK_MUL: f32 = 5.; // one-time casino damage = goblin attack damage x this
 const GAMBLE_SLOW: f32 = 0.75; // battle speed while a spin or hand is in progress
 const WAVE_BREAK: f32 = 10.;
 const FIRST_BREAK: f32 = 25.;
-const AGE_WAVES: u32 = 15; // goblins evolve every 15 waves
+const AGE_WAVES: u32 = 12; // goblins evolve every 12 waves
 const TROOP_KEYS: [KeyCode; 3] = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3];
 const TOWER_KEYS: [KeyCode; 6] = [KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
 
 pub fn goblin_age(wave: u32) -> usize {
-    ((wave.max(1) - 1) / AGE_WAVES).min(2) as usize
+    ((wave.max(1) - 1) / AGE_WAVES).min(LAST_AGE as u32) as usize
 }
 
-/// Endless difficulty curve: goblin health compounds 4.5% per wave.
+/// Endless difficulty curve: goblin health compounds per wave (tuned with the `sim` balance bot).
+pub const HP_GROWTH: f32 = 1.13;
 pub fn hp_scale(wave: u32) -> f32 {
-    1.045f32.powi(wave.max(1) as i32 - 1)
+    HP_GROWTH.powi(wave.max(1) as i32 - 1)
 }
+
+/// Gold for killing goblin `k` on wave `w`. Tied to goblin health, not troop prices,
+/// so making troops pricier doesn't also make goblins pay more.
+pub fn bounty(k: &Kind, w: u32, boss: bool) -> i32 {
+    let boss = if boss { BOSS_HP } else { 1. };
+    ((k.hp * BOUNTY_PER_HP * (1. + BOUNTY_GROWTH * w as f32) * boss) as i32).max(1)
+}
+pub const BOSS_HP: f32 = 4.; // boss health (and bounty) multiplier
+pub const BOUNTY_PER_HP: f32 = 0.13;
+pub const BOUNTY_GROWTH: f32 = 0.01;
+pub const CLEAR_BONUS: (i32, i32) = (25, 4); // wave-clear gold = .0 + .1 * wave
 
 /// Wave composition as (kind index within the goblin age, boss?), in spawn order.
 pub fn wave_plan(w: u32, mut r: impl FnMut() -> f32) -> Vec<(usize, bool)> {
     let n = 6 + (w as f32 * 1.4) as usize;
-    let heavy = (0.04 + w as f32 * 0.012).min(0.3);
+    let heavy = (w as f32 - 3.).max(0.) * 0.014; // no heavies in the opening waves
+    let heavy = heavy.min(0.3);
     let mid = (0.2 + w as f32 * 0.015).min(0.45);
     let mut q: Vec<(usize, bool)> = (0..n)
         .map(|_| {
@@ -132,7 +155,7 @@ pub fn step_side(army: &mut [Fighter], foes: &[Fighter], dir: f32, dt: f32, out:
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum PLook { Rock, Arrow, Boulder, Bullet, Shell, Card, Dice }
+enum PLook { Rock, Arrow, Javelin, Boulder, Bullet, Shell, Laser, Plasma, Card, Dice }
 
 struct Proj { pos: Vec2, vel: Vec2, t: f32, grav: f32, look: PLook, target: Target, dmg: f32, splash: f32, spin: f32 }
 struct Pop { pos: Vec2, t: f32, color: Color }
@@ -142,6 +165,7 @@ struct Tracer { a: Vec2, b: Vec2, t: f32 }
 struct FlyCoin { from: Vec2, t: f32 }
 struct Spark { pos: Vec2, vel: Vec2, t: f32 }
 struct Mote { pos: Vec2, vel: Vec2, spin: f32, color: Color }
+struct Corpse { kind: &'static Kind, pos: Vec2, enemy: bool, left: bool, boss: bool, t: f32 }
 
 fn ballistic(from: Vec2, to: Vec2, t: f32, grav: f32) -> Vec2 {
     let d = to - from;
@@ -149,6 +173,73 @@ fn ballistic(from: Vec2, to: Vec2, t: f32, grav: f32) -> Vec2 {
 }
 
 pub enum Exit { Stay, Menu, Restart }
+
+fn tower_desc(i: usize) -> &'static str {
+    match i {
+        0 => "Flicks playing cards at the goblin in front. Cheap, quick and dependable.",
+        1 => "Lobs heavy dice that splash every goblin near the impact.",
+        2 => "Never attacks. Pays gold every wave. Casino heat boosts its payouts and jackpots.",
+        3 => "A freezing pulse that slows every goblin in range.",
+        4 => "A long-range sharpshooter that lands huge single hits.",
+        _ => "Spins out a golden shockwave that hits everything around it.",
+    }
+}
+
+fn troop_desc(look: Look) -> &'static str {
+    match look {
+        Look::Slinger => "Cheap ranged caveman who pelts goblins with rocks from behind the line.",
+        Look::Caveman => "Sturdy brawler who holds the front line with a big club.",
+        Look::DinoRider => "Heavy hitter on a raptor. Tough, fast and smashes hard.",
+        Look::Spear => "Throws javelins from range. Cheap and effective.",
+        Look::Hoplite => "Shield-and-spear wall that soaks up punishment.",
+        Look::Chariot => "Charging chariot that hits hard and moves fast.",
+        Look::Archer => "Steady ranged damage from a longbow.",
+        Look::Knight => "Armored swordsman who anchors the front line.",
+        Look::Catapult => "Slow siege engine. Its boulders splash a whole group.",
+        Look::Musketeer => "Big single shots from long range, with a slow reload.",
+        Look::Swashbuckler => "Fast, tough cutlass fighter for the front line.",
+        Look::Cannon => "Rolling cannon whose shells splash crowds.",
+        Look::Gunner => "Rapid-fire rifleman with great sustained damage.",
+        Look::Riot => "Huge health pool behind a riot shield.",
+        Look::Tank => "A rolling fortress. Massive health and splash shells.",
+        Look::Trooper => "Laser trooper firing a stream of bolts.",
+        Look::CyberKnight => "Energy-sword duelist with enormous melee damage.",
+        Look::Mech => "Walking mech with a plasma cannon that splashes crowds.",
+    }
+}
+
+/// Dark veil + padlock + "Unlocks in <age>" over a shop card that isn't available yet.
+fn locked_overlay(r: Rect, y: f32, age: usize) {
+    let cx = r.x + r.w / 2.;
+    rrect(r.x, y, r.w, r.h, 10., Color::new(0.12, 0.06, 0.1, 0.68));
+    draw_circle_lines(cx, y + 80., 8., 3., CREAM);
+    panel(cx - 11., y + 80., 22., 18., 3., GOLD_C);
+    text_c("Unlocks in", cx, y + 122., 13., CREAM);
+    text_c(AGES[age], cx, y + 138., 15., GOLD_C);
+}
+
+/// The little (i) badge on shop cards.
+fn info_badge(c: Vec2, active: bool) {
+    blob(c.x, c.y, 10., if active { GOLD_C } else { DARK });
+    title_c("i", c.x, c.y + 6., 17., if active { DARK } else { CREAM });
+}
+
+/// Tooltip above a shop card: name, wrapped description, gold stats line.
+fn info_tooltip(card: Rect, title: &str, desc: &str, stats: &str) {
+    let w = 280.;
+    let lines = wrap(desc, w - 28., 15.);
+    let h = 66. + lines.len() as f32 * 18.;
+    let x = (card.x + card.w / 2. - w / 2.).clamp(8., W - w - 8.);
+    let y = card.y - h - 10.;
+    rrect(x + 3., y + 5., w, h, 12., Color::new(0., 0., 0., 0.35));
+    panel(x, y, w, h, 12., CREAM);
+    title_at(title, x + 14., y + 26., 20., DARK);
+    for (k, l) in lines.iter().enumerate() {
+        draw_text(l, x + 14., y + 46. + k as f32 * 18., 15., rgb(110, 80, 90));
+    }
+    title_at(stats, x + 14., y + h - 12., 16., rgb(190, 120, 20));
+    draw_triangle(vec2(card.x + card.w / 2. - 8., y + h), vec2(card.x + card.w / 2. + 8., y + h), vec2(card.x + card.w / 2., y + h + 8.), CREAM);
+}
 
 #[derive(PartialEq, Clone, Copy)]
 enum ShopTab { Troops, Towers }
@@ -186,10 +277,12 @@ pub struct Game {
     paused: bool,
     over: Option<(i64, bool)>, // (chips earned, cashed out?)
     best_before: u32,
+    info: Option<(ShopTab, usize)>, // pinned shop-card tooltip (tap the (i) badge)
     clock: f32, // real time, keeps ambience moving while paused
     coins: Vec<FlyCoin>,
     sparks: Vec<Spark>,
     motes: Vec<Mote>,
+    corpses: Vec<Corpse>,
     shake: f32,
     hurt: f32,
     gold_pulse: f32,
@@ -203,8 +296,8 @@ impl Game {
             map, track: Track::new(&MAPS[map], map as u64 + 1), b, gold: b.start_gold, xp: 0, age: 0, hp: CASINO_HP[0] * b.hp_mul, time: 0.,
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
             towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(),
-            tab: ShopTab::Towers, placing: None, selected: None, speed: 1, paused: false, over: None, best_before: save.best[map],
-            clock: 0., coins: vec![], sparks: vec![], motes: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
+            tab: ShopTab::Towers, placing: None, selected: None, speed: 1, paused: false, over: None, best_before: save.best[map], info: None,
+            clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
         }
     }
 
@@ -277,9 +370,10 @@ impl Game {
             self.gold -= cost;
             self.next_id += 1;
             let mut f = Fighter::new(self.next_id, k, 0.);
-            f.max_hp *= self.b.troop_mul;
+            let vet = troop_scale(self.wave);
+            f.max_hp *= self.b.troop_mul * TROOP_BUFF.0 * vet;
             f.hp = f.max_hp;
-            f.dmg *= self.b.troop_mul;
+            f.dmg *= self.b.troop_mul * TROOP_BUFF.1 * vet;
             self.units.push(f);
         }
     }
@@ -292,12 +386,16 @@ impl Game {
     }
 
     fn evolve(&mut self) {
-        if self.age < 2 && self.xp >= EVOLVE_XP[self.age] {
+        if self.age < LAST_AGE && self.xp >= EVOLVE_XP[self.age] {
             let old = self.max_hp();
             self.age += 1;
             self.hp += self.max_hp() - old;
             let p = self.track.start() - vec2(-60., 120.);
             self.say(p, format!("Evolved to {}!", AGES[self.age]), rgb(130, 215, 235), 30.);
+            self.shake = 0.35;
+            for k in 0..4 {
+                self.pops.push(Pop { pos: self.track.start() + vec2(k as f32 * 22. - 20., -40. - k as f32 * 18.), t: 0.4, color: GOLD_C });
+            }
         }
     }
 
@@ -338,19 +436,23 @@ impl Game {
         self.break_t = WAVE_BREAK;
         let w = self.wave as i32;
         let interest = ((self.gold as f32 * self.b.interest) as i32).min((self.b.interest * 10_000.) as i32);
-        let bonus = 40 + 8 * w + interest;
+        let bonus = CLEAR_BONUS.0 + CLEAR_BONUS.1 * w + interest;
         self.gold += bonus;
         let msg = if interest > 0 { format!("Wave {w} cleared! +{bonus} (incl. {interest} interest)") } else { format!("Wave {w} cleared! +{bonus}") };
         self.say(vec2(W / 2., 140.), msg, GOLD_C, 30.);
         let mut payouts = vec![];
+        let heat = self.casino.heat; // casino heat: up to 2x Slot Machine payouts and 3x jackpot odds
         for t in &mut self.towers {
             if t.def().fire != Fire::Farm {
                 continue;
             }
             let st = t.stats(1.);
-            let (mult, jackpot) = farm_roll(rand::gen_range(0., 1.), st.jackpot);
-            let pay = (st.income as f32 * mult * self.b.farm_mul) as i32;
+            let (mult, jackpot) = farm_roll(rand::gen_range(0., 1.), st.jackpot + 2. * heat);
+            let pay = (st.income as f32 * mult * self.b.farm_mul * (1. + heat)) as i32;
             t.anim = 0.8;
+            if jackpot {
+                t.special = 1.2; // JACKPOT frame
+            }
             payouts.push((t.pos, pay, jackpot, (st.xp as f32 * self.b.xp_mul) as i32));
         }
         for (pos, pay, jackpot, xp) in payouts {
@@ -377,9 +479,9 @@ impl Game {
         self.next_id += 1;
         let mut f = Fighter::new(self.next_id, k, self.track.len());
         let boss_k = if boss { 1. } else { 0. };
-        f.max_hp = k.hp * hp_scale(w) * m.hp_mul * (1. + 11. * boss_k);
+        f.max_hp = k.hp * hp_scale(w) * m.hp_mul * (1. + (BOSS_HP - 1.) * boss_k);
         f.hp = f.max_hp;
-        f.dmg = k.dmg * (1. + 0.03 * w as f32) * (1. + 2. * boss_k);
+        f.dmg = k.dmg * (1. + 0.03 * w as f32) * (1. + boss_k);
         f.speed = k.speed * m.speed_mul * (1. - 0.3 * boss_k);
         f.size = k.size * (1. + 0.4 * boss_k);
         f.boss = boss;
@@ -436,6 +538,9 @@ impl Game {
                 Shot::Boulder => (1.0, 700., PLook::Boulder, 34.),
                 Shot::Bullet => (0.12, 0., PLook::Bullet, 0.),
                 Shot::Shell => (0.35, 150., PLook::Shell, 40.),
+                Shot::Javelin => (0.5, 300., PLook::Javelin, 0.),
+                Shot::Laser => (0.07, 0., PLook::Laser, 0.),
+                Shot::Plasma => (0.45, 120., PLook::Plasma, 45.),
             };
             let from = self.track.pos(a.from) - vec2(0., 22.);
             let to = self.track.pos(a.to) - vec2(0., 18.);
@@ -479,16 +584,15 @@ impl Game {
             }
         }
 
-        let w = self.wave as f32;
         let mut gold = 0;
         let mut xp = 0;
         let mut dead = vec![];
         for e in self.enemies.iter().filter(|e| e.hp <= 0.) {
-            let boss = if e.boss { 10. } else { 1. };
-            let bounty = ((e.kind.cost as f32 * (0.8 + 0.015 * w) * boss) as i32).max(1);
+            let bounty = bounty(e.kind, self.wave, e.boss);
             gold += bounty;
-            xp += (e.kind.cost as f32 * boss * self.b.xp_mul) as i32;
+            xp += (bounty as f32 * self.b.xp_mul) as i32;
             dead.push((self.track.pos(e.x), bounty, e.boss));
+            self.corpses.push(Corpse { kind: e.kind, pos: self.track.pos(e.x), enemy: true, left: self.faces_left(e.x, true), boss: e.boss, t: 0. });
         }
         self.kills += dead.len() as u32;
         self.gold += gold;
@@ -505,6 +609,7 @@ impl Game {
             }
         }
         for u in self.units.iter().filter(|u| u.hp <= 0.) {
+            self.corpses.push(Corpse { kind: u.kind, pos: self.track.pos(u.x), enemy: false, left: self.faces_left(u.x, false), boss: false, t: 0. });
             self.pops.push(Pop { pos: self.track.pos(u.x) - vec2(0., 18.), t: 0.4, color: rgb(230, 120, 110) });
         }
         self.enemies.retain(|e| e.hp > 0.);
@@ -512,6 +617,7 @@ impl Game {
         self.pops.retain_mut(|p| { p.t -= dt; p.t > 0. });
         self.texts.retain_mut(|t| { t.t -= dt; t.t > 0. });
         self.rings.retain_mut(|r| { r.t -= dt; r.t > 0. });
+        self.corpses.retain_mut(|c| { c.t += dt; c.t < sprites::CORPSE_TIME });
         self.tracers.retain_mut(|r| { r.t -= dt; r.t > 0. });
     }
 
@@ -522,6 +628,7 @@ impl Game {
             let d = &TOWERS[t.def];
             t.anim = (t.anim - dt).max(0.);
             t.pop = (t.pop - dt).max(0.);
+            t.special = (t.special - dt).max(0.);
             t.spin += dt * (0.6 + t.anim * 12.);
             if d.fire == Fire::Farm {
                 continue;
@@ -729,6 +836,10 @@ impl Game {
         }
         self.draw_base(false);
         self.draw_base(true);
+        for c in &self.corpses {
+            let s = FIG * if c.boss { 1.5 } else { 1. };
+            sprites::draw_corpse(c.kind.look, c.pos.x, c.pos.y + 6. * s, 56. * s, c.enemy, c.left, c.t);
+        }
 
         if let Some(t) = self.selected.map(|i| &self.towers[i]) {
             let r = t.stats(self.b.tower_mul).range;
@@ -746,7 +857,7 @@ impl Game {
         for (_, it) in items {
             match it {
                 Item::Prop(p) => draw_prop(p, self.time),
-                Item::Tower(t) => draw_tower(t.def, t.tiers, t.pos, t.aim, t.anim, t.spin, self.time, t.scale()),
+                Item::Tower(t) => draw_tower(t.def, t.tiers, t.pos, t.aim, t.anim, t.spin, self.time, t.scale(), sprite_frame(TOWERS[t.def].fire, t.anim, t.cd, t.special, self.time)),
                 Item::Unit(f, enemy) => self.draw_fighter(f, enemy),
             }
         }
@@ -761,6 +872,20 @@ impl Game {
                 }
                 PLook::Bullet => draw_line(p.pos.x - p.vel.x * 0.02, p.pos.y - p.vel.y * 0.02, p.pos.x, p.pos.y, 2.5, rgb(250, 220, 120)),
                 PLook::Shell => blob(p.pos.x, p.pos.y, 4.5, rgb(80, 80, 85)),
+                PLook::Javelin => {
+                    let d = p.vel.normalize_or_zero();
+                    stick(p.pos.x - d.x * 20., p.pos.y - d.y * 20., p.pos.x, p.pos.y, 1.5, rgb(140, 100, 65));
+                    draw_triangle(p.pos + d * 6., p.pos + vec2(-d.y, d.x) * 2.5, p.pos - vec2(-d.y, d.x) * 2.5, rgb(205, 150, 70));
+                }
+                PLook::Laser => {
+                    let tail = p.pos - p.vel.normalize_or_zero() * 26.;
+                    draw_line(tail.x, tail.y, p.pos.x, p.pos.y, 6., Color::new(0.3, 0.9, 1., 0.35));
+                    draw_line(tail.x, tail.y, p.pos.x, p.pos.y, 2., rgb(200, 250, 255));
+                }
+                PLook::Plasma => {
+                    draw_circle(p.pos.x, p.pos.y, 11., Color::new(0.4, 0.9, 1., 0.3));
+                    blob(p.pos.x, p.pos.y, 5., rgb(170, 240, 255));
+                }
                 PLook::Card => {
                     draw_rectangle_ex(p.pos.x, p.pos.y, 10., 14., DrawRectangleParams { offset: vec2(0.5, 0.5), rotation: p.spin, color: INK });
                     draw_rectangle_ex(p.pos.x, p.pos.y, 7., 11., DrawRectangleParams { offset: vec2(0.5, 0.5), rotation: p.spin, color: CREAM });
@@ -836,9 +961,17 @@ impl Game {
                 let r = TOWERS[k].range.max(26.);
                 draw_circle(m.x, m.y, r, alpha(c, 0.18));
                 draw_circle_lines(m.x, m.y, r, 2., alpha(c, 0.8));
-                draw_tower(k, [0, 0], m, 0., 0., self.time, self.time, 1.);
+                draw_tower(k, [0, 0], m, 0., 0., 0., 0., 1., 0);
             }
         }
+    }
+
+    /// Which way a fighter at road distance `x` faces: troops head along the road, goblins against it.
+    /// On near-vertical stretches it keeps the side's usual facing (troops right, goblins left).
+    fn faces_left(&self, x: f32, enemy: bool) -> bool {
+        let dx = self.track.pos(x + 12.).x - self.track.pos(x - 12.).x;
+        let dx = if enemy { -dx } else { dx };
+        if dx.abs() < 6. { enemy } else { dx < 0. }
     }
 
     fn draw_fighter(&self, f: &Fighter, enemy: bool) {
@@ -849,7 +982,8 @@ impl Game {
             draw_ellipse(p.x, p.y + 4., f.size + 4., 8., 0., alpha(rgb(160, 215, 245), 0.7));
         }
         let walk = if f.moving { self.time + f.id as f32 * 0.37 } else { 0. };
-        draw_figure(f.kind, p.x, p.y + 4., s, enemy, walk, f.anim, f.flash > 0.);
+        let windup = !f.moving && f.cd > 0. && f.cd < 0.35;
+        draw_figure(f.kind, p.x, p.y + 4., s, enemy, self.faces_left(f.x, enemy), walk, f.anim, f.flash > 0., windup);
         if f.boss {
             crown(p.x - 2. * s, p.y + 4. - 52. * s, s);
         }
@@ -861,50 +995,11 @@ impl Game {
     }
 
     fn draw_base(&self, enemy: bool) {
-        let door = if enemy { self.track.end() } else { self.track.start() };
-        let oy = door.y - 282.;
-        let fx = |x: f32| if enemy { W - x } else { x };
-        let (dir, flag) = if enemy { (-1., RED_C) } else { (1., TEAL) };
-        let roof = if enemy { rgb(150, 120, 110) } else { [rgb(205, 203, 214), rgb(220, 196, 130), rgb(242, 208, 96)][self.age] };
-        let bx = fx(-10.).min(fx(96.));
-        let front = if enemy { rgb(150, 135, 130) } else { rgb(172, 170, 182) };
-        boxy(bx, 182. + oy, 106., 100., front);
-        boxy(bx, 164. + oy, 106., 18., roof);
-        if self.track.biome == Biome::Arctic {
-            rrect(bx - 3., 160. + oy, 112., 9., 4., WHITE);
-            for i in 0..5 {
-                draw_circle(bx + 8. + i as f32 * 22., 168. + oy, 4., WHITE);
-            }
-        }
-        let dx = fx(36.).min(fx(86.));
-        boxy(dx, 238. + oy, 50., 44., rgb(45, 40, 52));
-        for i in 0..3 {
-            let ly = 249. + oy + i as f32 * 11.;
-            draw_line(dx, ly, dx + 50., ly, 2., rgb(80, 75, 92));
-        }
-        draw_rectangle(dx, 228. + oy, 50., 9., rgb(240, 190, 50));
-        for i in 0..6 {
-            let sx = dx + i as f32 * 9.;
-            draw_triangle(vec2(sx, 237. + oy), vec2(sx + 4., 237. + oy), vec2(sx + 8., 228. + oy), INK);
-            draw_triangle(vec2(sx, 237. + oy), vec2(sx + 8., 228. + oy), vec2(sx + 4., 228. + oy), INK);
-        }
-        draw_rectangle_lines(dx - 1., 227. + oy, 52., 11., 2.5, INK);
-        let px = fx(20.);
-        let wave = (self.time * 3.).sin() * 3.;
-        stick(px, 164. + oy, px, 116. + oy, 1.5, rgb(110, 100, 110));
-        draw_triangle(vec2(px, 117. + oy), vec2(px + dir * 28., 126. + oy + wave), vec2(px, 136. + oy), INK);
-        draw_triangle(vec2(px + dir * 1.5, 120. + oy), vec2(px + dir * 23., 126. + oy + wave), vec2(px + dir * 1.5, 132. + oy), flag);
+        let snow = self.track.biome == Biome::Arctic;
         if enemy {
-            skull(fx(52.), 205. + oy, 1.);
+            bases::camp(self.track.end(), goblin_age(self.wave.max(1)), self.clock, snow);
         } else {
-            panel(6., 194. + oy, 88., 28., 7., rgb(195, 40, 55));
-            for i in 0..8 {
-                let on = ((self.time * 4.) as i32 + i) % 2 == 0;
-                let c = if on { rgb(255, 240, 190) } else { rgb(150, 60, 60) };
-                draw_circle(12. + i as f32 * 10.9, 197.5 + oy, 1.8, c);
-                draw_circle(12. + i as f32 * 10.9, 218.5 + oy, 1.8, c);
-            }
-            text_c("Casino", 50., 214. + oy, 17., CREAM);
+            bases::casino(self.track.start(), self.age, self.clock, snow);
         }
     }
 
@@ -914,9 +1009,9 @@ impl Game {
         gloss(31., 27., 11., rgb(240, 90, 95));
         suit(1, 31., 27., 5.5, CREAM);
         let ga = goblin_age(self.wave.max(1));
-        let (txt, fr) = if ga < 2 {
+        let (txt, fr) = if ga < LAST_AGE {
             let done = self.wave.saturating_sub(ga as u32 * AGE_WAVES) as f32;
-            (format!("next: wave {}", (ga as u32 + 1) * AGE_WAVES + 1), done / AGE_WAVES as f32)
+            (format!("wave {}", (ga as u32 + 1) * AGE_WAVES + 1), done / AGE_WAVES as f32)
         } else {
             ("maxed".into(), 1.)
         };
@@ -976,49 +1071,44 @@ impl Game {
                 self.tab = tab;
             }
         }
-        text_r(&format!("{} XP", self.xp), 630., 506., 18., CREAM);
+        self.evolve_bar(Rect::new(476., 486., 154., 28.), m, live);
 
+        let pressed = is_mouse_button_pressed(MouseButton::Left);
+        let mut hover_info = None;
+        let mut info_rect = None;
         match self.tab {
             ShopTab::Troops => {
-                for i in 0..3 {
-                    let k = &KINDS[self.age][i];
+                // this era's troops, then the next era's greyed out until you evolve
+                let eras = if self.age < LAST_AGE { 2 } else { 1 };
+                for i in 0..3 * eras {
+                    let (era, slot) = (self.age + i / 3, i % 3);
+                    let k = &KINDS[era][slot];
                     let cost = self.price(k.cost);
-                    let r = Rect::new(14. + i as f32 * 122., 528., 112., 176.);
-                    let on = live && self.gold >= cost;
-                    let (clicked, lift) = card(r, on, m, if on { CREAM } else { rgb(165, 150, 142) });
-                    if clicked {
-                        self.buy_troop(i);
+                    let r = Rect::new(14. + i as f32 * 103., 528., 98., 176.);
+                    let unlocked = era == self.age;
+                    let on = live && unlocked && self.gold >= cost;
+                    let badge = vec2(r.x + 14., r.y + 38.);
+                    let over_badge = badge.distance(m) < 14.;
+                    let (clicked, lift) = card(r, live && unlocked, m, if on { CREAM } else { rgb(165, 150, 142) });
+                    if clicked && !over_badge {
+                        self.buy_troop(slot);
                     }
                     let (cx, y) = (r.x + r.w / 2., r.y + lift);
                     let tc = if on { DARK } else { rgb(95, 75, 80) };
-                    text_c(k.name, cx, y + 22., 15., tc);
-                    draw_circle(r.x + 16., y + 42., 11., DARK);
-                    text_c(&(i + 1).to_string(), r.x + 16., y + 47.5, 15., CREAM);
-                    draw_figure(k, cx, y + 114., 1., false, 0., 0., false);
-                    text_c(&format!("{} hp  ·  {} dmg", (k.hp * self.b.troop_mul).round(), (k.dmg * self.b.troop_mul).round()), cx, y + 138., 13., tc);
-                    coin(r.x + 24., y + 157., 9.);
-                    draw_text(&cost.to_string(), r.x + 38., y + 165., 22., tc);
-                }
-                let r = Rect::new(380., 528., 250., 176.);
-                let ready = live && self.age < 2 && self.xp >= EVOLVE_XP[self.age];
-                let (clicked, lift) = card(r, ready, m, if ready { rgb(250, 215, 110) } else { CREAM });
-                if clicked {
-                    self.evolve();
-                }
-                let (cx, y) = (r.x + r.w / 2., r.y + lift);
-                text_c("Evolve (E)", cx, y + 24., 18., DARK);
-                if self.age < 2 {
-                    text_c(&format!("Next: {}  ·  new troops, towers, walls", AGES[self.age + 1]), cx, y + 44., 13., rgb(130, 95, 100));
-                    for (j, k) in KINDS[self.age + 1].iter().enumerate() {
-                        draw_figure(k, r.x + 50. + j as f32 * 75., y + 108., 0.75, false, 0., 0., false);
+                    text_c(k.name, cx, y + 20., 14., tc);
+                    draw_figure(k, cx, y + 124., 1.25, false, false, 0., 0., false, false);
+                    coin(r.x + 20., y + 155., 9.);
+                    draw_text(&cost.to_string(), r.x + 34., y + 163., 21., tc);
+                    if !unlocked {
+                        locked_overlay(r, y, era);
                     }
-                    let need = EVOLVE_XP[self.age];
-                    let frac = (self.xp as f32 / need as f32).min(1.);
-                    rrect(r.x + 16., y + 126., 218., 14., 7., rgb(205, 190, 175));
-                    rrect(r.x + 16., y + 126., (218. * frac).max(14.), 14., 7., rgb(90, 170, 200));
-                    text_c(&format!("{} / {} XP", self.xp.min(need), need), cx, y + 162., 16., DARK);
-                } else {
-                    text_c("Max age reached", cx, y + 100., 18., DARK);
+                    info_badge(badge + vec2(0., lift), over_badge || self.info == Some((ShopTab::Troops, i)));
+                    if over_badge {
+                        hover_info = Some((ShopTab::Troops, i));
+                    }
+                    if self.info == Some((ShopTab::Troops, i)) || over_badge {
+                        info_rect = Some(r);
+                    }
                 }
             }
             ShopTab::Towers => {
@@ -1028,27 +1118,89 @@ impl Game {
                     let unlocked = d.unlock <= self.age;
                     let on = live && unlocked && self.gold >= cost;
                     let fill = if self.placing == Some(i) { rgb(250, 215, 110) } else if on { CREAM } else { rgb(165, 150, 142) };
+                    let badge = vec2(r.x + 14., r.y + 38.);
+                    let over_badge = badge.distance(m) < 14.;
                     let (clicked, lift) = card(r, live && unlocked, m, fill);
-                    if clicked {
+                    if clicked && !over_badge {
                         self.choose_tower(i);
                     }
                     let (cx, y) = (r.x + r.w / 2., r.y + lift);
                     let tc = if on { DARK } else { rgb(95, 75, 80) };
                     text_c(d.name, cx, y + 20., 14., tc);
-                    draw_circle(r.x + 14., y + 38., 10., DARK);
-                    text_c(&(i + 4).to_string(), r.x + 14., y + 43., 14., CREAM);
-                    draw_tower(i, [0, 0], vec2(cx, y + 104.), 0., 0., self.time, self.time, 1.);
+                    // static icon: idle frame, no animation clock
+                    draw_tower(i, [0, 0], vec2(cx, y + 104.), 0., 0., 0., 0., 1., 0);
                     text_c(d.blurb, cx, y + 134., 13., tc);
                     coin(r.x + 20., y + 155., 9.);
                     draw_text(&cost.to_string(), r.x + 34., y + 163., 21., tc);
                     if !unlocked {
-                        rrect(r.x, y, r.w, r.h, 10., Color::new(0.2, 0.1, 0.15, 0.55));
-                        draw_circle_lines(cx, y + 80., 8., 3., CREAM);
-                        panel(cx - 11., y + 80., 22., 18., 3., GOLD_C);
-                        text_c("Unlocks in", cx, y + 122., 13., CREAM);
-                        text_c(AGES[d.unlock], cx, y + 138., 15., GOLD_C);
+                        locked_overlay(r, y, d.unlock);
+                    }
+                    info_badge(badge + vec2(0., lift), over_badge || self.info == Some((ShopTab::Towers, i)));
+                    if over_badge {
+                        hover_info = Some((ShopTab::Towers, i));
+                    }
+                    if self.info == Some((ShopTab::Towers, i)) || over_badge {
+                        info_rect = Some(r);
                     }
                 }
+            }
+        }
+        // (i) badges: hover to peek, tap to pin (phones); any other tap closes a pinned tooltip
+        if pressed && m.y >= FIELD_H {
+            self.info = match hover_info {
+                Some(h) if self.info != Some(h) => Some(h),
+                _ => None,
+            };
+        }
+        let shown = hover_info.or(self.info.filter(|i| i.0 == self.tab));
+        if let (Some((tab, i)), Some(r)) = (shown, info_rect) {
+            let (title, desc, stats) = self.card_info(tab, i);
+            info_tooltip(r, &title, &desc, &stats);
+        }
+    }
+
+    /// Blue XP bar in the shop's top-right corner; it lights up and becomes the Evolve button once full.
+    fn evolve_bar(&mut self, r: Rect, m: Vec2, live: bool) {
+        if self.age >= LAST_AGE {
+            rrect(r.x, r.y, r.w, r.h, r.h / 2., rgb(55, 110, 150));
+            text_co("Max age", r.x + r.w / 2., r.y + 19., 15., CREAM);
+            return;
+        }
+        let need = EVOLVE_XP[self.age];
+        if live && self.xp >= need {
+            let c = mix(rgb(90, 170, 220), rgb(150, 215, 245), 0.5 + 0.5 * (self.time * 5.).sin());
+            if button(r, &format!("EVOLVE to {} (E)", AGES[self.age + 1]), true, m, c, DARK, 14.) {
+                self.evolve();
+            }
+            return;
+        }
+        let frac = (self.xp as f32 / need as f32).min(1.);
+        rrect(r.x, r.y, r.w, r.h, r.h / 2., rgb(40, 50, 75));
+        if frac > 0. {
+            rrect_grad(r.x + 2., r.y + 2., ((r.w - 4.) * frac).max(r.h - 4.), r.h - 4., (r.h - 4.) / 2., rgb(120, 195, 235), rgb(60, 130, 190));
+        }
+        text_co(&format!("{} / {} XP", self.xp.min(need), need), r.x + r.w / 2., r.y + 19., 14., CREAM);
+    }
+
+    /// (name, description, stats line) for a shop card's info tooltip.
+    fn card_info(&self, tab: ShopTab, i: usize) -> (String, String, String) {
+        match tab {
+            ShopTab::Troops => {
+                let k = &KINDS[(self.age + i / 3).min(LAST_AGE)][i % 3];
+                let vet = troop_scale(self.wave);
+                let (dmg, hp) = (k.dmg * self.b.troop_mul * TROOP_BUFF.1 * vet, k.hp * self.b.troop_mul * TROOP_BUFF.0 * vet);
+                let kind = if k.shot == Shot::Melee { "Melee" } else { "Ranged" };
+                (k.name.to_string(), troop_desc(k.look).to_string(), format!("{} dmg/s  ·  {} hp  ·  {kind}", (dmg / k.cooldown).round(), hp.round()))
+            }
+            ShopTab::Towers => {
+                let d = &TOWERS[i];
+                let st = Tower::new(Vec2::ZERO, i, 0).stats(self.b.tower_mul);
+                let stats = match d.fire {
+                    Fire::Farm => format!("~{} gold per wave  ·  no attack", (st.income as f32 * 1.5 * self.b.farm_mul * (1. + self.casino.heat)).round()),
+                    Fire::Pulse | Fire::Frost => format!("{} dmg/s to all in range  ·  range {}", (st.dmg / st.cooldown).round(), st.range.round()),
+                    _ => format!("{} dmg/s  ·  range {}", (st.dmg * st.multi as f32 / st.cooldown).round(), st.range.round()),
+                };
+                (d.name.to_string(), tower_desc(i).to_string(), stats)
             }
         }
     }
@@ -1071,7 +1223,7 @@ impl Game {
             draw_text(d.name, x + 14., y + 26., 22., DARK);
             let st = t.stats(self.b.tower_mul);
             let line = if d.fire == Fire::Farm {
-                format!("Pays ~{} gold per wave  ·  +{} XP", (st.income as f32 * 1.5 * self.b.farm_mul) as i32, st.xp)
+                format!("Pays ~{} gold per wave  ·  +{} XP", (st.income as f32 * 1.5 * self.b.farm_mul * (1. + self.casino.heat)) as i32, st.xp)
             } else {
                 format!("{} dmg  ·  {} range  ·  every {:.2}s", st.dmg.round(), st.range.round(), st.cooldown)
             };
@@ -1117,6 +1269,7 @@ impl Game {
                 t.tiers[p] += 1;
                 t.spent += cost;
                 t.pop = POP;
+                t.special = 0.6; // "powered up" frame
                 let pos = t.pos;
                 self.pops.push(Pop { pos: pos - vec2(0., 20.), t: 0.4, color: GOLD_C });
             }
@@ -1173,6 +1326,10 @@ impl Game {
         Exit::Stay
     }
 }
+
+#[cfg(test)]
+#[path = "sim.rs"]
+mod sim;
 
 #[cfg(test)]
 mod tests {
@@ -1232,9 +1389,10 @@ mod tests {
         assert!(wave_plan(20, &mut r).len() > wave_plan(1, &mut r).len());
         assert!(wave_plan(10, &mut r).iter().any(|w| w.1));
         assert!(!wave_plan(9, &mut r).iter().any(|w| w.1));
-        assert_eq!(goblin_age(15), 0);
-        assert_eq!(goblin_age(16), 1);
-        assert_eq!(goblin_age(200), 2);
+        assert_eq!(goblin_age(12), 0);
+        assert_eq!(goblin_age(13), 1);
+        assert_eq!(goblin_age(200), LAST_AGE);
+        assert!(wave_plan(3, || 0.).iter().all(|w| w.0 != 2), "no heavies in the opening waves");
         assert!(hp_scale(50) > 8.);
     }
 }
