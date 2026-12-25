@@ -34,7 +34,9 @@ async fn main() {
     sprites::load();
     rand::srand(macroquad::miniquad::date::now() as u64); // SystemTime panics on the web build
     let mut save = Save::load();
-    let mut screen = Screen::Menu(Menu::new(Page::Title));
+    let mut screen = Screen::Menu(Menu::new(Page::Title, &save));
+    #[cfg(not(target_arch = "wasm32"))]
+    prevent_quit();
     let mut fullscreen = false;
     loop {
         if is_key_pressed(KeyCode::F11) {
@@ -46,15 +48,25 @@ async fn main() {
         let dt = get_frame_time().min(0.05);
         let m = gfx::to_game(mouse_position().into());
         let next = match &mut screen {
-            Screen::Menu(menu) => menu.frame(&mut save, m, dt).map(|map| Screen::Play(Box::new(Game::new(map, &save)))),
+            Screen::Menu(menu) => menu.frame(&mut save, m, dt).map(Screen::Play),
             Screen::Play(g) => match g.frame(&mut save, m, dt) {
                 Exit::Stay => None,
-                Exit::Menu => Some(Screen::Menu(Menu::new(Page::Main))),
-                Exit::Restart => Some(Screen::Play(Box::new(Game::new(g.map, &save)))),
+                Exit::Menu => Some(Screen::Menu(Menu::new(Page::Main, &save))),
+                Exit::Restart => Some(Screen::Play(Game::start(g.map, &mut save))),
             },
         };
         if let Some(s) = next {
             screen = s;
+        }
+        if save.failed {
+            gfx::text_co("Save failed. Check available storage.", gfx::W / 2., 22., 18., gfx::GOLD_C);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if is_quit_requested() {
+            if let Screen::Play(g) = &mut screen {
+                g.checkpoint(&mut save);
+            }
+            break;
         }
         next_frame().await
     }

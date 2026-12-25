@@ -67,20 +67,21 @@
       document.getElementById("ios-tip").textContent = "Tip: tap Share, then \"Add to Home Screen\" to play fullscreen.";
     }
 
-    // Save slot for chips/perks (see src/save.rs).
+    // Permanent progress and the active run share one storage write
     const SAVE_KEY = "bet-the-base-save";
     miniquad_add_plugin({
       name: "btb_storage", version: 1,
       register_plugin: function (importObject) {
         importObject.env.btb_store = function (ptr, len) {
           const text = new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, ptr, len));
-          try { localStorage.setItem(SAVE_KEY, text); } catch (e) { console.warn("save failed", e); }
+          try { localStorage.setItem(SAVE_KEY, text); return 1; }
+          catch (e) { console.warn("save failed", e); return 0; }
         };
         importObject.env.btb_load = function (ptr, cap) {
           let text = "";
           try { text = localStorage.getItem(SAVE_KEY) || ""; } catch (e) {}
-          const bytes = new TextEncoder().encode(text).subarray(0, cap);
-          new Uint8Array(wasm_memory.buffer, ptr, bytes.length).set(bytes);
+          const bytes = new TextEncoder().encode(text);
+          if (bytes.length <= cap) new Uint8Array(wasm_memory.buffer, ptr, bytes.length).set(bytes);
           return bytes.length;
         };
       },

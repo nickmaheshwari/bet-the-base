@@ -1,4 +1,5 @@
 //! Front end: title screen -> main menu -> map select / Cash In Chips (permanent perks) / Shop (soon).
+use crate::game::Game;
 use crate::gfx::*;
 use crate::maps::{draw_prop, Track, MAPS};
 use crate::save::{Save, PERKS};
@@ -10,7 +11,7 @@ use std::f32::consts::TAU;
 pub const STUDIO: &str = "505 Games";
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Page { Title, Main, Maps, Perks }
+pub enum Page { Title, Main, Maps, Perks, Replace(usize) }
 
 /// Render targets come out vertically flipped relative to the screen in macroquad.
 const PREVIEW_FLIP_Y: bool = true;
@@ -50,15 +51,15 @@ pub struct Menu {
     time: f32,
     page: Page,
     next: Option<Page>,
+    resume: Option<Box<Game>>,
 }
 
 impl Menu {
-    pub fn new(page: Page) -> Self {
-        Menu { shelf: 0, map_page: 0, previews: vec![], time: 0., page, next: None }
+    pub fn new(page: Page, save: &Save) -> Self {
+        Menu { shelf: 0, map_page: 0, previews: vec![], time: 0., page, next: None, resume: Game::resume(save) }
     }
 
-    /// Returns the chosen map index when the player starts a run.
-    pub fn frame(&mut self, save: &mut Save, m: Vec2, dt: f32) -> Option<usize> {
+    pub fn frame(&mut self, save: &mut Save, m: Vec2, dt: f32) -> Option<Box<Game>> {
         self.time += dt;
         if let Some(p) = self.next.take() {
             self.page = p; // switch between frames so one click can't also hit the next page's buttons
@@ -66,8 +67,29 @@ impl Menu {
         self.background();
         match self.page {
             Page::Title => self.title_page(),
-            Page::Main => self.main_page(save, m),
-            Page::Maps => return self.maps_page(save, m),
+            Page::Main => return self.main_page(save, m),
+            Page::Maps => {
+                if let Some(map) = self.maps_page(save, m) {
+                    if save.run.is_some() {
+                        self.go(Page::Replace(map));
+                    } else {
+                        return Some(Game::start(map, save));
+                    }
+                }
+            }
+            Page::Replace(map) => {
+                text_co("Replace saved run?", W / 2., 230., 44., GOLD_C);
+                if let Some(game) = &self.resume {
+                    text_c(&game.description(), W / 2., 276., 24., CREAM);
+                }
+                text_c(&format!("Starting {} will discard the saved run without cashing out.", MAPS[map].name), W / 2., 324., 20., CREAM);
+                if button(Rect::new(W / 2. - 260., 366., 244., 58.), "Keep saved run", true, m, TEAL, CREAM, 24.) || is_key_pressed(KeyCode::Escape) {
+                    self.go(Page::Main);
+                }
+                if button(Rect::new(W / 2. + 16., 366., 244., 58.), "Start new run", true, m, RED_C, CREAM, 24.) {
+                    return Some(Game::start(map, save));
+                }
+            }
             Page::Perks => self.perks_page(save, m),
         }
         None
@@ -148,21 +170,35 @@ impl Menu {
         }
     }
 
-    fn main_page(&mut self, save: &mut Save, m: Vec2) {
+    fn main_page(&mut self, save: &Save, m: Vec2) -> Option<Box<Game>> {
         self.logo(148., 250.);
         let (w, h, x) = (440., 72., W / 2. - 220.);
-        if button(Rect::new(x, 300., w, h), "Start Game", true, m, rgb(215, 50, 60), CREAM, 34.) {
+        let offset = if let Some(game) = &self.resume {
+            if button(Rect::new(x, 286., w, 60.), "Continue", true, m, GREEN_C, CREAM, 32.) {
+                return self.resume.take();
+            }
+            text_c(&game.description(), W / 2., 376., 19., CREAM);
+            96.
+        } else {
+            if save.run.is_some() {
+                text_c("Saved run unavailable. Chips and perks are still here.", W / 2., 286., 16., CREAM);
+            }
+            0.
+        };
+        if button(Rect::new(x, 300. + offset, w, h), "Start Game", true, m, rgb(215, 50, 60), CREAM, 34.) {
             self.go(Page::Maps);
         }
-        if button(Rect::new(x, 392., w, h), "Cash In Chips", true, m, GOLD_C, DARK, 34.) {
+        if button(Rect::new(x, 392. + offset, w, h), "Cash In Chips", true, m, GOLD_C, DARK, 34.) {
             self.go(Page::Perks);
         }
-        chip(x + w - 56., 392. + h / 2. + 2., 13., RED_C);
-        text_r(&save.chips.to_string(), x + w - 76., 392. + h / 2. + 9., 20., DARK);
-        button(Rect::new(x, 484., w, h), "Shop", false, m, rgb(120, 110, 120), CREAM, 34.);
-        text_c("coming soon", W / 2., 484. + h + 26., 15., alpha(CREAM, 0.7));
+        chip(x + w - 46., 392. + offset + h / 2. + 2., 15., RED_C);
+        if self.resume.is_none() {
+            button(Rect::new(x, 484., w, h), "Shop", false, m, rgb(120, 110, 120), CREAM, 34.);
+            text_c("coming soon", W / 2., 484. + h + 26., 15., alpha(CREAM, 0.7));
+        }
         text_c(&format!("{} chips  ·  {} runs played", save.chips, save.runs), W / 2., 650., 16., alpha(CREAM, 0.6));
         text_c("Beta", W / 2., H - 14., 13., alpha(CREAM, 0.35));
+        None
     }
 
     fn header(&mut self, title: &str, save: &Save, m: Vec2) {
@@ -244,7 +280,7 @@ impl Menu {
 
     fn perks_page(&mut self, save: &mut Save, m: Vec2) {
         self.header("Cash In Chips", save, m);
-        text_c("Permanent upgrades for every run. Deeper waves pay far more chips.", W / 2., 116., 16., alpha(CREAM, 0.75));
+        text_c("Permanent upgrades apply to new runs. Deeper waves pay far more chips.", W / 2., 116., 16., alpha(CREAM, 0.75));
         for (i, perk) in PERKS.iter().enumerate() {
             let (col, row) = (i % 4, i / 4);
             let (x, y) = (52. + col as f32 * 298., 160. + row as f32 * 200.);

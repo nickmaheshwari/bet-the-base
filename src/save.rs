@@ -1,4 +1,4 @@
-//! Persistent meta progression: chips earned per run, spent on permanent Casino Perks.
+//! Permanent progress and one versioned run checkpoint in the same save slot
 use crate::maps::MAP_COUNT;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
@@ -19,15 +19,22 @@ pub static PERKS: [Perk; 8] = [
 ];
 
 /// Perk effects for one run.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Boosts { pub start_gold: i32, pub hp_mul: f32, pub discount: f32, pub interest: f32, pub farm_mul: f32, pub xp_mul: f32, pub troop_mul: f32, pub tower_mul: f32 }
 
 #[derive(Debug, PartialEq)]
-pub struct Save { pub chips: i64, pub perks: [u8; 8], pub best: [u32; MAP_COUNT], pub runs: u32 }
+pub struct Save {
+    pub chips: i64,
+    pub perks: [u8; 8],
+    pub best: [u32; MAP_COUNT],
+    pub runs: u32,
+    pub run: Option<String>,
+    pub failed: bool, // last write failed, keep the in-memory progress for another attempt
+}
 
 impl Default for Save {
     fn default() -> Self {
-        Save { chips: 0, perks: [0; 8], best: [0; MAP_COUNT], runs: 0 }
+        Save { chips: 0, perks: [0; 8], best: [0; MAP_COUNT], runs: 0, run: None, failed: false }
     }
 }
 
@@ -46,7 +53,7 @@ fn path() -> PathBuf {
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "env")]
 extern "C" {
-    fn btb_store(ptr: *const u8, len: u32);
+    fn btb_store(ptr: *const u8, len: u32) -> u32;
     fn btb_load(ptr: *mut u8, cap: u32) -> u32;
 }
 
@@ -88,6 +95,11 @@ impl Save {
         for (i, b) in self.best.iter().enumerate() {
             s += &format!("best{i}={b}\n");
         }
+        if let Some(run) = &self.run {
+            s.push_str("run_v1=");
+            s.push_str(run);
+            s.push('\n');
+        }
         s
     }
 
@@ -99,6 +111,7 @@ impl Save {
             match k {
                 "chips" => s.chips = v.parse().unwrap_or(0),
                 "runs" => s.runs = v.parse().unwrap_or(0),
+                "run_v1" => s.run = Some(v.to_owned()),
                 _ => {
                     if let Some(i) = idx("perk").filter(|&i| i < s.perks.len()) {
                         s.perks[i] = v.parse::<u8>().unwrap_or(0).min(PERKS[i].max);
@@ -113,17 +126,23 @@ impl Save {
 
     #[cfg(target_arch = "wasm32")]
     pub fn load() -> Self {
-        let mut buf = vec![0u8; 4096];
-        // SAFETY: the JS side writes at most `cap` bytes into our buffer and returns the count.
+        // SAFETY: a zero capacity only queries the byte count, then JS checks capacity before copying
+        let len = unsafe { btb_load(std::ptr::null_mut(), 0) };
+        let mut buf = vec![0u8; len as usize];
         let n = unsafe { btb_load(buf.as_mut_ptr(), buf.len() as u32) } as usize;
         Self::from_text(std::str::from_utf8(&buf[..n.min(buf.len())]).unwrap_or(""))
     }
 
+    pub fn store(&mut self) -> bool {
+        self.failed = !self.write();
+        !self.failed
+    }
+
     #[cfg(target_arch = "wasm32")]
-    pub fn store(&self) {
+    fn write(&self) -> bool {
         let t = self.to_text();
         // SAFETY: the JS side only reads `len` bytes from our string.
-        unsafe { btb_store(t.as_ptr(), t.len() as u32) }
+        unsafe { btb_store(t.as_ptr(), t.len() as u32) != 0 }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -132,14 +151,17 @@ impl Save {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn store(&self) {
+    fn write(&self) -> bool {
         let p = path();
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Err(e) = std::fs::write(&p, self.to_text()) {
+        let tmp = p.with_extension("tmp");
+        let result = std::fs::create_dir_all(p.parent().unwrap())
+            .and_then(|_| std::fs::write(&tmp, self.to_text()))
+            .and_then(|_| std::fs::rename(&tmp, &p));
+        if let Err(e) = result {
             eprintln!("could not save progress to {}: {e}", p.display());
+            return false;
         }
+        true
     }
 }
 

@@ -225,6 +225,7 @@ pub struct Stats { pub range: f32, pub cooldown: f32, pub dmg: f32, pub splash: 
 
 /// `special` = time left on the sprite's special frame (upgrade "powered up", Slot Machine jackpot).
 /// `stun` = seconds left knocked out by a Saboteur (no firing, drawn grey).
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Tower { pub pos: Vec2, pub def: usize, pub tiers: [usize; 2], pub cd: f32, pub anim: f32, pub aim: f32, pub spent: i32, pub mode: usize, pub spin: f32, pub pop: f32, pub special: f32, pub stun: f32 }
 
 pub const POP: f32 = 0.35; // placement/upgrade bounce duration

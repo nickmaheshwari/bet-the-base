@@ -9,7 +9,10 @@ use crate::towers::{self, draw_tower, farm_roll, sprite_frame, Fire, Tower, CARD
 use crate::units::{crown, draw_fallen, draw_figure, Kind, Look, Shot, KINDS, LEGEND, SABOTEUR, THIEF};
 use macroquad::camera::Camera;
 use macroquad::prelude::*;
+use serde::{Deserialize, Serialize};
 use std::f32::consts::TAU;
+
+mod checkpoint;
 
 const GOLD_ICON: Vec2 = Vec2::new(30., 500.);
 
@@ -142,8 +145,10 @@ fn era_mul(age: usize) -> f32 {
     KINDS[age][1].hp / KINDS[0][1].hp
 }
 
+#[derive(Serialize, Deserialize)]
 pub struct Fighter {
     pub id: u32,
+    #[serde(with = "checkpoint::unit_kind")]
     pub kind: &'static Kind,
     pub x: f32, // distance along the road from the casino door
     pub hp: f32,
@@ -171,7 +176,7 @@ impl Fighter {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 pub enum Target { Id(u32) }
 
 pub struct Attack { pub from: f32, pub to: f32, pub dmg: f32, pub kind: &'static Kind, pub target: Target }
@@ -208,9 +213,10 @@ pub fn step_side(army: &mut [Fighter], foes: &[Fighter], dir: f32, dt: f32, out:
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 enum PLook { Rock, Arrow, Javelin, Boulder, Bullet, Shell, Laser, Plasma, Card, Dice }
 
+#[derive(Serialize, Deserialize)]
 struct Proj { pos: Vec2, vel: Vec2, t: f32, grav: f32, look: PLook, target: Target, dmg: f32, splash: f32, spin: f32, tower: bool } // tower shots can't hurt Thieves
 struct Pop { pos: Vec2, t: f32, color: Color }
 struct FloatText { pos: Vec2, text: String, t: f32, color: Color, size: f32 }
@@ -288,8 +294,7 @@ fn locked_overlay(r: Rect, y: f32, age: usize) {
 /// Shelf icon for a casino prize.
 fn prize_icon(p: Prize, c: Vec2, t: f32) {
     match p {
-        Prize::Power(i) => {
-            let kind = HEROES[i as usize];
+        Prize::Power(kind) => {
             draw_circle(c.x, c.y, 18. + (t * 4.).sin(), alpha(GOLD_C, 0.35));
             if !sprites::draw_legend(kind, c.x, c.y + 19., 40., false, sprites::Pose::Idle, WHITE) {
                 heroes::draw(kind, vec2(c.x, c.y + 17.), 1., 0., 0.55, false);
@@ -351,11 +356,14 @@ fn info_tooltip(card: Rect, title: &str, desc: &str, stats: &str) {
     draw_triangle(vec2(card.x + card.w / 2. - 8., y + h), vec2(card.x + card.w / 2. + 8., y + h), vec2(card.x + card.w / 2., y + h + 8.), CREAM);
 }
 
-#[derive(PartialEq, Clone, Copy)]
+#[derive(PartialEq, Clone, Copy, Serialize, Deserialize)]
 enum ShopTab { Troops, Towers, Heroes }
 
+#[derive(Serialize, Deserialize)]
+#[serde(default = "Game::checkpoint_defaults")]
 pub struct Game {
     pub map: usize,
+    #[serde(skip)]
     track: Track,
     b: Boosts,
     gold: i32,
@@ -374,21 +382,32 @@ pub struct Game {
     enemies: Vec<Fighter>,
     towers: Vec<Tower>,
     projs: Vec<Proj>,
+    #[serde(skip)]
     pops: Vec<Pop>,
+    #[serde(skip)]
     texts: Vec<FloatText>,
+    #[serde(skip)]
     rings: Vec<Ring>,
+    #[serde(skip)]
     tracers: Vec<Tracer>,
     next_id: u32,
     casino: Casino,
     tab: ShopTab,
+    #[serde(skip)]
     placing: Option<usize>,
+    #[serde(skip)]
     selected: Option<usize>,
     speed: u8,
+    #[serde(skip)]
     paused: bool,
+    #[serde(skip)]
     over: Option<(i64, bool)>, // (chips earned, cashed out?)
+    #[serde(skip)]
     best_before: u32,
+    #[serde(skip)]
     info: Option<(ShopTab, usize)>, // pinned shop-card tooltip (tap the (i) badge)
     prizes: Vec<Prize>, // casino prize shelf (upgrades, meteors, royal flushes)
+    #[serde(skip)]
     aiming: bool,       // a meteor is waiting for a spot on the road
     training: Vec<(usize, usize, i32)>, // queued troops: (era, slot, gold paid)
     train_t: f32,
@@ -398,18 +417,27 @@ pub struct Game {
     camp_anim: f32,        // seconds left on the archer's throwing frame
     siege: Option<f32>,    // after a wave: seconds left to smash the camp
     retreat: bool,         // troops pulled back to the casino door
+    #[serde(with = "checkpoint::legends")]
     legends: [u8; HEROES.len()], // legends won at the casino and not yet sent (index into `HEROES`)
     spell: Option<(HeroKind, f32)>, // a legend's power that is running, and its seconds left
     auto_start: bool,           // player option: waves start themselves after a short break
     pick_legend: u32,           // legend prizes waiting for the player to choose which legend
+    #[serde(skip)]
     drag: Option<u32>,          // id of a troop being dragged to a new spot in the line (between rounds)
     new_hero: bool,             // a legend was unlocked since the Legends tab was last opened
+    #[serde(skip)]
     page: usize,                // shop page (Towers and Legends hold more than six cards)
     clock: f32, // real time, keeps ambience moving while paused
+    #[serde(skip)]
     coins: Vec<FlyCoin>,
+    #[serde(skip)]
     sparks: Vec<Spark>,
+    #[serde(skip)]
     motes: Vec<Mote>,
+    #[serde(skip)]
     corpses: Vec<Corpse>,
+    #[serde(skip)]
+    save_timer: f32,
     shake: f32,
     hurt: f32,
     gold_pulse: f32,
@@ -426,6 +454,7 @@ impl Game {
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
             training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, drag: None, auto_start: false, new_hero: false, page: 0,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
+            save_timer: 0.,
         }
     }
 
@@ -575,7 +604,7 @@ impl Game {
         match self.prizes[i] {
             Prize::Power(k) => {
                 self.prizes.remove(i);
-                self.legend_power(HEROES[k as usize], self.track.start() + vec2(70., -10.));
+                self.legend_power(k, self.track.start() + vec2(70., -10.));
             }
             Prize::Meteor => {
                 self.aiming = !self.aiming;
@@ -671,7 +700,7 @@ impl Game {
             if over {
                 let tip = match p {
                     Prize::Meteor => "Meteor: tap, then tap the road".to_string(),
-                    Prize::Power(k) => format!("Tap to use {}'s ability: {}", HEROES[k as usize].about().name, HEROES[k as usize].about().power),
+                    Prize::Power(k) => format!("Tap to use {}'s ability: {}", k.about().name, k.about().power),
                     _ => "Free upgrade: open any tower".to_string(),
                 };
                 let w = text_w(&tip, 15.) + 20.;
@@ -1016,7 +1045,7 @@ impl Game {
         // a legend that falls takes its unused one-time ability with it
         let fallen: Vec<HeroKind> = self.units.iter().filter(|u| u.hp <= 0.).filter_map(|u| u.legend).collect();
         for kind in fallen {
-            if let Some(i) = self.prizes.iter().position(|&p| matches!(p, Prize::Power(k) if HEROES[k as usize] == kind)) {
+            if let Some(i) = self.prizes.iter().position(|&p| p == Prize::Power(kind)) {
                 self.prizes.remove(i);
                 self.say(self.track.start() + vec2(60., -60.), format!("{} fell: ability lost", kind.about().name), RED_C, 22.);
             }
@@ -1356,7 +1385,7 @@ impl Game {
         self.units.push(f); // between rounds it waits at the door with the others
         // its one-time ability waits on the shelf for the player to fire (straight away if the shelf is full)
         if self.prizes.len() < SHELF {
-            self.prizes.push(Prize::Power(i as u8));
+            self.prizes.push(Prize::Power(kind));
             self.say(self.track.start() + vec2(60., -60.), format!("{} ability ready: tap it in the corner", HEROES[i].about().name), GOLD_C, 22.);
         } else {
             self.legend_power(kind, self.track.start() + vec2(70., -10.));
@@ -1607,9 +1636,9 @@ impl Game {
     // ---------- frame ----------
 
     pub fn frame(&mut self, save: &mut Save, m: Vec2, dt: f32) -> Exit {
-        if self.over.is_none() && self.hp <= 0. {
-            self.end_run(save, false);
-        }
+        let before = (self.wave, self.wave_live, self.casino.busy());
+        let was_paused = self.paused;
+        let dropped = (self.placing.is_some() || self.drag.is_some()) && is_mouse_button_released(MouseButton::Left);
         let alive = self.over.is_none();
         if alive {
             self.keys();
@@ -1623,6 +1652,10 @@ impl Game {
                 self.update(total / steps as f32);
             }
         }
+        if alive && self.hp <= 0. {
+            self.end_run(save, false);
+        }
+        let live = live && self.over.is_none();
         self.tick_fx(dt);
         clear_background(PANEL_BG);
         if self.shake > 0. {
@@ -1639,13 +1672,20 @@ impl Game {
         }
         self.draw_hud(m, live);
         self.draw_shop(m, live);
-        self.casino.ui(&mut self.gold, m, dt, live);
+        self.casino.ui(&mut self.gold, m, if live { dt } else { 0. }, live);
         if let Some(p) = self.casino.take_prize() {
             self.award(p);
         }
         self.draw_fly_coins();
-        if alive && self.pick_legend > 0 {
+        if self.over.is_none() && !self.paused && self.pick_legend > 0 {
             self.legend_choice(m);
+        }
+        if live {
+            self.save_timer -= dt;
+        }
+        let input = !was_paused && (get_last_key_pressed().is_some() || is_mouse_button_pressed(MouseButton::Left) || dropped);
+        if self.over.is_none() && (input || self.save_timer <= 0. || before != (self.wave, self.wave_live, self.casino.busy())) {
+            self.checkpoint(save);
         }
         self.overlay(save, m)
     }
@@ -1660,10 +1700,14 @@ impl Game {
     }
 
     fn end_run(&mut self, save: &mut Save, cashed: bool) {
+        if self.over.is_some() {
+            return;
+        }
         let chips = chips_for(self.wave, MAPS[self.map].chip_mul);
         save.chips += chips;
         save.best[self.map] = save.best[self.map].max(self.wave);
         save.runs += 1;
+        save.run = None;
         save.store();
         self.over = Some((chips, cashed));
         self.paused = false;
@@ -2341,15 +2385,19 @@ impl Game {
             }
         } else if self.paused {
             draw_rectangle(0., 0., W, FIELD_H, Color::new(0.12, 0.04, 0.08, 0.6));
-            let (x, y, w) = (W / 2. - 220., 110., 440.);
-            panel(x, y, w, 250., 18., CREAM);
+            let (x, y, w) = (W / 2. - 220., 96., 440.);
+            panel(x, y, w, 300., 18., CREAM);
             text_c("Paused", W / 2., y + 52., 40., DARK);
             text_c(&format!("Cashing out now banks {} chips.", chips_for(self.wave, MAPS[self.map].chip_mul)), W / 2., y + 86., 17., rgb(120, 90, 95));
-            text_c("The casino is closed while paused.", W / 2., y + 110., 15., rgb(120, 90, 95));
+            let status = if save.failed { "Save failed. Check available storage and retry." } else { "Progress saved. Continue from the main menu." };
+            text_c(status, W / 2., y + 110., 15., rgb(120, 90, 95));
             if button(Rect::new(x + 30., y + 140., w - 60., 40.), "Resume (P)", true, m, GREEN_C, CREAM, 20.) {
                 self.paused = false;
             }
-            if button(Rect::new(x + 30., y + 192., w - 60., 40.), "Cash out & end run", true, m, RED_C, CREAM, 20.) {
+            if button(Rect::new(x + 30., y + 192., w - 60., 40.), "Save & Main Menu", true, m, TEAL, CREAM, 20.) && self.checkpoint(save) {
+                return Exit::Menu;
+            }
+            if button(Rect::new(x + 30., y + 244., w - 60., 40.), "Cash out & end run", true, m, RED_C, CREAM, 20.) {
                 self.end_run(save, true);
             }
         }
@@ -2593,7 +2641,7 @@ mod tests {
         g.age = 0;
         g.send_legend(i);
         assert_eq!(g.legends[i], 0, "sending uses the legend up");
-        assert_eq!(g.prizes, vec![Prize::Power(i as u8)], "its one-time ability waits on the shelf");
+        assert_eq!(g.prizes, vec![Prize::Power(HEROES[i])], "its one-time ability waits on the shelf");
         assert!(g.spell.is_none(), "and hasn't fired yet");
         let mut lost = Game::new(0, &Save::default());
         lost.legends[i] = 1;

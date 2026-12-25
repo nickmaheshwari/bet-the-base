@@ -2,6 +2,7 @@
 use crate::gfx::*;
 use crate::sprites::{self, Key};
 use macroquad::prelude::*;
+use serde::{Deserialize, Serialize};
 use std::f32::consts::{PI, TAU};
 
 const X0: f32 = 646.;
@@ -17,10 +18,10 @@ const MAROON: Color = rgb(120, 28, 48);
 const SPIN_RED: Color = rgb(215, 50, 60);
 const FELT: Color = rgb(28, 118, 72);
 /// Casino prizes: big wins can also drop these (see `prize_for` / `Casino::pay`).
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 /// `Hero(i)` indexes `heroes::HEROES`; the casino emits `Hero(0)` and the game picks which hero it becomes.
 /// `Power(i)` is a sent legend's one-time ability waiting on the shelf (the game adds it, never the casino).
-pub enum Prize { Squad, Upgrade, Meteor, Hero(u8), Power(u8) }
+pub enum Prize { Squad, Upgrade, Meteor, Hero(u8), Power(crate::heroes::HeroKind) }
 
 impl Prize {
     pub fn name(self) -> &'static str {
@@ -78,10 +79,10 @@ const RANKS: [&str; 13] = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J
 const CARD_W: f32 = 42.; // the painted cards are ~0.66 as wide as tall
 const CARD_H: f32 = 64.;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 enum Tab { Slots, Blackjack, Roulette }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Pick { Red, Black, Zero }
 
 /// Total return multiplier. Uniform reels -> ~93.6% RTP.
@@ -185,9 +186,9 @@ pub fn hand_value(cards: &[u8]) -> i32 {
 }
 
 /// Total return for a finished hand (dealer already drew). Natural pays 3:2.
-pub fn blackjack_payout(player: &[u8], dealer: &[u8], bet: i32) -> i32 {
+fn blackjack_payout(player: &[u8], dealer: &[u8], bet: i32, split: bool) -> i32 {
     let (p, d) = (hand_value(player), hand_value(dealer));
-    let p_nat = p == 21 && player.len() == 2;
+    let p_nat = !split && p == 21 && player.len() == 2;
     let d_nat = d == 21 && dealer.len() == 2;
     if p > 21 { 0 }
     else if p_nat && !d_nat { bet * 5 / 2 }
@@ -197,8 +198,17 @@ pub fn blackjack_payout(player: &[u8], dealer: &[u8], bet: i32) -> i32 {
     else { 0 }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 struct Card { rank: u8, suit: u8, born: f32 }
+
+#[derive(Serialize, Deserialize)]
+struct Hand { cards: Vec<Card>, stake: i32 }
+
+impl Hand {
+    fn value(&self) -> i32 {
+        hand_value(&ranks(&self.cards))
+    }
+}
 
 // shortcut: infinite deck (each card independent), use a real shoe if card counting should matter.
 fn deal(born: f32) -> Card {
@@ -335,6 +345,8 @@ fn big_button(r: Rect, title: &str, sub: &str, on: bool, m: Vec2, pulse: f32) ->
 
 struct Coin { pos: Vec2, vel: Vec2, t: f32, spin: f32 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(default = "Casino::new")]
 pub struct Casino {
     tab: Tab,
     bet: i32,
@@ -354,14 +366,15 @@ pub struct Casino {
     ball_target: f32,
     wheel: u32,
     history: Vec<u32>,
-    player: Vec<Card>,
+    hands: Vec<Hand>,
     dealer: Vec<Card>,
-    hand_bet: i32, // > 0 while it's the player's turn
+    turn: usize, // past the last hand while the dealer plays
     reveal_at: f32,
     settle: Option<(f32, i32, i32, String)>, // (when, total return, stake, message prefix)
     msg: String,
     flash: f32,
     banner: Option<(String, f32)>,
+    #[serde(skip)]
     coins: Vec<Coin>,
     won: bool,
     pub heat: f32, // 0..1, boosts Slot Machine towers and prize odds
@@ -377,14 +390,23 @@ impl Casino {
         Casino {
             tab: Tab::Slots, bet: 0, star_spins: 0, pick: Pick::Red, clock: 0., spin_t: 0., spin_start: 0., spin_win: 0, spin_bet: 0,
             reel_pos: [0.; 3], reel_from: [0.; 3], reel_to: [0.; 3], reels: [0, 2, 3], rot: 0., ball_rel: 0.5 * TAU / 37.,
-            ball_from: 0., ball_target: 0.5 * TAU / 37., wheel: 0, history: vec![], player: vec![], dealer: vec![], hand_bet: 0,
-            reveal_at: f32::INFINITY, settle: None, msg: "Big wins drop free prizes!".into(), flash: 0., banner: None, coins: vec![], won: false, heat: 0., fire_t: 0., cold_t: 0., pending: None, prizes: vec![],
+            ball_from: 0., ball_target: 0.5 * TAU / 37., wheel: 0, history: vec![], hands: vec![], dealer: vec![], turn: 0,
+            reveal_at: 0., settle: None, msg: "Big wins drop free prizes!".into(), flash: 0., banner: None, coins: vec![], won: false, heat: 0., fire_t: 0., cold_t: 0., pending: None, prizes: vec![],
         }
     }
 
     /// True while a spin or hand is in progress; the battle slows down meanwhile.
     pub fn busy(&self) -> bool {
-        self.spin_t > 0. || self.hand_bet > 0 || self.settle.is_some()
+        self.spin_t > 0. || self.turn < self.hands.len() || self.settle.is_some()
+    }
+
+    pub fn valid_checkpoint(&self) -> bool {
+        self.turn <= self.hands.len() && self.hands.len() <= 2
+            && (self.hands.is_empty() || self.dealer.len() >= 2)
+            && self.hands.iter().all(|h| h.cards.len() >= 2 && h.stake > 0)
+            && self.hands.get(self.turn).is_none_or(|h| h.value() < 21 && self.settle.is_none())
+            && self.dealer.iter().chain(self.hands.iter().flat_map(|h| &h.cards))
+                .all(|c| (1..=13).contains(&c.rank) && c.suit < 4)
     }
 
     fn start_spin(&mut self, gold: &mut i32, win: i32, t: f32) {
@@ -445,7 +467,7 @@ impl Casino {
         }
     }
 
-    pub fn ui(&mut self, gold: &mut i32, m: Vec2, dt: f32, open: bool) {
+    fn tick_round(&mut self, gold: &mut i32, dt: f32, open: bool) {
         self.clock += dt;
         self.flash = (self.flash - dt).max(0.);
         if open {
@@ -473,6 +495,10 @@ impl Casino {
                 self.pay(gold, win, stake, &prefix);
             }
         }
+    }
+
+    pub fn ui(&mut self, gold: &mut i32, m: Vec2, dt: f32, open: bool) {
+        self.tick_round(gold, dt, open);
         for i in 0..3 {
             let p = ((self.clock - self.spin_start) / REEL_STOP[i]).clamp(0., 1.);
             if self.tab == Tab::Slots && self.spin_t > -0.1 {
@@ -782,15 +808,15 @@ impl Casino {
         }
     }
 
-    fn draw_hand(&self, dealer: bool, x0: f32, label: &str, hide_hole: bool) {
-        let hand: &[Card] = if dealer { &self.dealer } else { &self.player };
+    fn draw_hand(&self, hand: &[Card], x0: f32, label: &str, active: bool, dealer: bool, hide_hole: bool) {
         let shown = if hide_hole && hand.len() > 1 { &hand[..1] } else { hand };
-        let visible: Vec<u8> = ranks(shown).into_iter().zip(shown).filter(|(_, c)| self.clock >= c.born + 0.15).map(|(r, _)| r).collect();
-        draw_text(label, x0, Y0 + 66., 18., CREAM);
+        let visible: Vec<u8> = shown.iter().filter(|c| self.clock >= c.born + 0.15).map(|c| c.rank).collect();
+        draw_text(label, x0, Y0 + 66., 18., if active { GOLD_C } else { CREAM });
         if !visible.is_empty() {
             draw_text(&hand_value(&visible).to_string(), x0 + text_w(label, 18.) + 8., Y0 + 66., 20., GOLD_C);
         }
-        let sp = if hand.len() > 1 { (150. / (hand.len() - 1) as f32).min(50.) } else { 0. };
+        let span = if self.hands.len() == 2 { 80. } else { 140. };
+        let sp = if hand.len() > 1 { (span / (hand.len() - 1) as f32).min(50.) } else { 0. };
         let shoe = vec2(RX - 10., Y0 + 40.);
         for (i, c) in hand.iter().enumerate() {
             if self.clock < c.born {
@@ -800,7 +826,7 @@ impl Casino {
             let p = shoe.lerp(dest, ease_out((self.clock - c.born) / 0.3));
             if i == 1 && hide_hole {
                 draw_card(p.x, p.y, *c, false, 1.);
-            } else if dealer && i == 1 && self.clock < self.reveal_at + 0.3 && self.reveal_at.is_finite() {
+            } else if dealer && i == 1 && self.clock < self.reveal_at + 0.3 {
                 let k = ((self.clock - self.reveal_at) / 0.3).clamp(0., 1.);
                 draw_card(p.x, p.y, *c, k > 0.5, (k * PI).cos().abs());
             } else {
@@ -810,81 +836,140 @@ impl Casino {
     }
 
     fn blackjack(&mut self, gold: &mut i32, m: Vec2, open: bool, can_bet: bool, action: Rect) {
-        let playing = self.hand_bet > 0;
+        let playing = self.turn < self.hands.len();
         rrect(CX - 2., Y0 + 48., CW + 4., 106., 12., rgb(110, 70, 40)); // wooden rail
         rrect_grad(CX, Y0 + 50., CW, 102., 10., shade(FELT, 1.12), shade(FELT, 0.85));
         rrect(CX + 6., Y0 + 56., CW - 12., 90., 8., alpha(GOLD_C, 0.35));
         rrect_grad(CX + 7.5, Y0 + 57.5, CW - 15., 87., 7., shade(FELT, 1.1), shade(FELT, 0.88));
-        text_c("BLACKJACK PAYS 3 TO 2", CX + 138., Y0 + 66., 11., alpha(GOLD_C, 0.5));
+        let split = self.hands.len() == 2;
         let hide = playing || (self.settle.is_some() && self.clock < self.reveal_at);
-        self.draw_hand(false, CX + 8., "You", false);
-        self.draw_hand(true, CX + 212., "Dealer", hide);
-        if self.player.is_empty() {
+        if !split {
+            text_c("BLACKJACK PAYS 3 TO 2", CX + 138., Y0 + 66., 11., alpha(GOLD_C, 0.5));
+        }
+        for (i, hand) in self.hands.iter().enumerate() {
+            let x = CX + 10. + i as f32 * 130.;
+            let label = if !split { "You" } else if i == 0 { "Hand 1" } else { "Hand 2" };
+            if split && i == self.turn {
+                rrect(x - 2., Y0 + 71., 122., 3., 1., GOLD_C);
+            }
+            self.draw_hand(&hand.cards, x, label, i == self.turn, false, false);
+        }
+        self.draw_hand(&self.dealer, CX + if split { 270. } else { 212. }, "Dealer", false, true, hide);
+        if self.hands.is_empty() {
             text_c("Deal to start a hand", CX + CW / 2., Y0 + 110., 18., alpha(CREAM, 0.7));
         }
 
-        let can_double = playing && self.player.len() == 2 && *gold >= self.hand_bet && open;
-        let dr = Rect::new(CX, Y0 + 158., CW, 24.);
-        let label = format!("Double: bet {} more (D)", if playing { self.hand_bet } else { self.bet });
-        if button(dr, &label, can_double, m, GOLD_C, DARK, 15.) || (can_double && is_key_pressed(KeyCode::D)) {
-            *gold -= self.hand_bet;
-            self.pending = Some(Prize::Upgrade); // a winning double
-            self.hand_bet *= 2;
-            self.player.push(deal(self.clock));
-            self.finish_hand(0.35);
+        let can_double = open && self.can_double(*gold);
+        let can_split = open && self.can_split(*gold);
+        let dr = Rect::new(CX, Y0 + 158., 198., 24.);
+        let sr = Rect::new(CX + 206., dr.y, dr.w, dr.h);
+        let double = button(dr, &format!("Double +{} (D)", self.bet), can_double, m, GOLD_C, DARK, 15.);
+        let pair = button(sr, &format!("Split +{} (X)", self.bet), can_split, m, GOLD_C, DARK, 15.);
+        if !playing {
+            if self.settle.is_some() {
+                text_c("Dealer's turn", RX + RW / 2., action.y + 49., 22., CREAM);
+            } else if big_button(action, "DEAL", "Space bar  ·  3:2", can_bet, m, self.clock) || (can_bet && is_key_pressed(KeyCode::Space)) {
+                *gold -= self.bet;
+                self.pending = None;
+                self.turn = 0;
+                let c = self.clock;
+                self.hands = vec![Hand { cards: vec![deal(c), deal(c + 0.3)], stake: self.bet }];
+                self.dealer = vec![deal(c + 0.15), deal(c + 0.45)];
+                self.msg = "Your move".into();
+                self.won = false;
+                self.advance(false, 0.8);
+            }
             return;
         }
 
-        if !playing && self.settle.is_none() {
-            if big_button(action, "DEAL", "Space bar  ·  3:2", can_bet, m, self.clock) || (can_bet && is_key_pressed(KeyCode::Space)) {
-                *gold -= self.bet;
-                self.pending = None;
-                self.hand_bet = self.bet;
-                let c = self.clock;
-                self.player = vec![deal(c), deal(c + 0.3)];
-                self.dealer = vec![deal(c + 0.15), deal(c + 0.45)];
-                self.reveal_at = f32::INFINITY;
-                self.msg = "Your move".into();
-                self.won = false;
-                if hand_value(&ranks(&self.player)) == 21 {
-                    self.finish_hand(0.8);
-                }
-            }
-            return;
-        }
-        let act = open && playing;
         let hit = Rect::new(action.x, action.y, action.w, 38.);
         let stand = Rect::new(action.x, action.y + 44., action.w, 38.);
-        if button(hit, "Hit (H)", act, m, rgb(60, 160, 170), CREAM, 20.) || (act && is_key_pressed(KeyCode::H)) {
-            self.player.push(deal(self.clock));
-            if hand_value(&ranks(&self.player)) >= 21 {
-                self.finish_hand(0.4); // bust, or exactly 21: nothing left to decide, so the hand plays out
-            }
-        }
-        if button(stand, "Stand (S)", act && self.hand_bet > 0, m, GREEN_C, CREAM, 20.) || (act && self.hand_bet > 0 && is_key_pressed(KeyCode::S)) {
-            self.finish_hand(0.1);
+        let hit = button(hit, "Hit (H)", open, m, rgb(60, 160, 170), CREAM, 20.);
+        let stand = button(stand, "Stand (S)", open, m, GREEN_C, CREAM, 20.);
+        if can_split && (pair || is_key_pressed(KeyCode::X)) {
+            self.split(gold, deal(self.clock), deal(self.clock + 0.25));
+        } else if can_double && (double || is_key_pressed(KeyCode::D)) {
+            self.draw_one(gold, deal(self.clock), true);
+        } else if open && (hit || is_key_pressed(KeyCode::H)) {
+            self.draw_one(gold, deal(self.clock), false);
+        } else if open && (stand || is_key_pressed(KeyCode::S)) {
+            self.advance(true, 0.1);
         }
     }
 
-    /// Reveal the hole card, let the dealer draw with a little drama, then queue the payout.
-    fn finish_hand(&mut self, delay: f32) {
-        let p = hand_value(&ranks(&self.player));
-        let natural = p == 21 && self.player.len() == 2;
+    fn can_double(&self, gold: i32) -> bool {
+        self.hands.get(self.turn).is_some_and(|h| h.cards.len() == 2 && gold >= h.stake)
+    }
+
+    fn can_split(&self, gold: i32) -> bool {
+        self.can_double(gold) && self.hands.len() == 1 && self.hands[0].cards[0].rank == self.hands[0].cards[1].rank
+    }
+
+    fn split(&mut self, gold: &mut i32, left: Card, right: Card) {
+        if !self.can_split(*gold) {
+            return;
+        }
+        *gold -= self.bet;
+        let pair = self.hands[0].cards.pop().unwrap();
+        self.hands[0].cards.push(left);
+        self.hands.push(Hand { cards: vec![pair, right], stake: self.bet });
+        if pair.rank == 1 {
+            self.turn = 2; // one card each on split aces
+        }
+        self.advance(false, 0.6);
+    }
+
+    fn draw_one(&mut self, gold: &mut i32, card: Card, double: bool) {
+        if self.turn >= self.hands.len() || (double && !self.can_double(*gold)) {
+            return;
+        }
+        let hand = &mut self.hands[self.turn];
+        if double {
+            *gold -= hand.stake;
+            hand.stake *= 2;
+        }
+        hand.cards.push(card);
+        self.advance(double, 0.4);
+    }
+
+    // Skip finished hands, including a 21 on either side of a split
+    fn advance(&mut self, stand: bool, delay: f32) {
+        if stand {
+            self.turn += 1;
+        }
+        while let Some(hand) = self.hands.get(self.turn) {
+            if hand.value() < 21 {
+                if self.hands.len() == 2 {
+                    self.msg = format!("Play hand {}  ·  Bet {}", self.turn + 1, hand.stake);
+                }
+                return;
+            }
+            self.turn += 1;
+        }
+
+        let split = self.hands.len() == 2;
+        let first = &self.hands[0];
+        let natural = !split && first.cards.len() == 2 && first.value() == 21;
         self.reveal_at = self.clock + delay;
         let mut t = self.reveal_at + 0.5;
-        if p <= 21 && !natural {
+        if !natural && self.hands.iter().any(|h| h.value() <= 21) {
             while hand_value(&ranks(&self.dealer)) < 17 {
                 self.dealer.push(deal(t));
                 t += 0.5;
             }
         }
-        let stake = self.hand_bet;
-        let win = blackjack_payout(&ranks(&self.player), &ranks(&self.dealer), stake);
-        if natural {
+        let dealer = ranks(&self.dealer);
+        let (mut stake, mut win) = (0, 0);
+        for h in &self.hands {
+            let payout = blackjack_payout(&ranks(&h.cards), &dealer, h.stake, split);
+            if h.stake > self.bet && payout > h.stake {
+                self.pending = Some(Prize::Upgrade);
+            }
+            stake += h.stake;
+            win += payout;
         }
-        let prefix = if p > 21 { "Bust! " } else if natural && win > stake { "Blackjack! " } else { "" };
+        let prefix = if split { "Split: " } else if first.value() > 21 { "Bust! " } else if natural && win > stake { "Blackjack! " } else { "" };
         self.settle = Some((t, win, stake, prefix.into()));
-        self.hand_bet = 0;
         self.msg = "Dealer's turn...".into();
     }
 }
@@ -958,16 +1043,91 @@ mod tests {
     }
 
     #[test]
+    fn twenty_one_hands_control_to_the_dealer() {
+        let mut c = table([8, 6], [9, 7]);
+        let mut gold = 0;
+        c.draw_one(&mut gold, card(7), false);
+        assert_eq!(c.turn, 1);
+        assert!(c.settle.is_some());
+        assert!(hand_value(&ranks(&c.dealer)) >= 17);
+        c.draw_one(&mut gold, card(9), false);
+        assert_eq!(c.hands[0].value(), 21);
+
+        let mut natural = table([1, 11], [10, 5]);
+        natural.advance(false, 0.8);
+        assert_eq!(natural.turn, 1);
+        assert_eq!(natural.settle.unwrap().1, 25);
+    }
+
+    fn card(rank: u8) -> Card {
+        Card { rank, suit: 0, born: 0. }
+    }
+
+    fn table(player: [u8; 2], dealer: [u8; 2]) -> Casino {
+        let mut c = Casino::new();
+        c.tab = Tab::Blackjack;
+        c.bet = 10;
+        c.hands.push(Hand { cards: player.map(card).to_vec(), stake: 10 });
+        c.dealer = dealer.map(card).to_vec();
+        c
+    }
+
+    #[test]
+    fn split_requires_an_affordable_pair_and_pays_once_after_reload() {
+        assert!(!table([10, 11], [10, 8]).can_split(100));
+        let mut c = table([8, 8], [10, 8]);
+        let mut gold = 9;
+        c.split(&mut gold, card(3), card(10));
+        assert_eq!((gold, c.hands.len()), (9, 1));
+        gold = 30;
+        c.split(&mut gold, card(3), card(10));
+        assert_eq!((gold, c.turn), (20, 0));
+        assert!(!c.can_split(gold));
+        c.draw_one(&mut gold, card(10), true);
+        assert_eq!((gold, c.turn), (10, 1));
+        assert!(c.settle.is_none());
+        let mut c: Casino = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert!(c.valid_checkpoint());
+        c.advance(true, 0.1);
+        let &(_, win, stake, _) = c.settle.as_ref().unwrap();
+        assert_eq!((win, stake), (50, 30)); // doubled 21 wins, 18 pushes
+        assert_eq!(c.pending, Some(Prize::Upgrade));
+        let mut c: Casino = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        c.tick_round(&mut gold, 1., true);
+        c.tick_round(&mut gold, 1., true);
+        assert_eq!(gold, 60);
+        assert!(!c.busy());
+    }
+
+    #[test]
+    fn split_twenty_one_skips_completed_hands_and_pays_even_money() {
+        let mut gold = 100;
+        let mut c = table([10, 10], [10, 9]);
+        c.split(&mut gold, card(1), card(6));
+        assert_eq!(c.turn, 1);
+        assert!(c.settle.is_none());
+        c.draw_one(&mut gold, card(5), false);
+        assert_eq!(c.turn, 2);
+        assert_eq!(c.settle.unwrap().1, 40);
+
+        let mut aces = table([1, 1], [10, 9]);
+        aces.split(&mut gold, card(10), card(3));
+        assert_eq!(aces.turn, 2);
+        assert_eq!(aces.settle.unwrap().1, 20);
+        assert_eq!(blackjack_payout(&[1, 10], &[1, 10], 10, true), 0);
+    }
+
+    #[test]
     fn blackjack_rules() {
         assert_eq!(hand_value(&[1, 1, 9]), 21);
         assert_eq!(hand_value(&[1, 13]), 21);
         assert_eq!(hand_value(&[10, 12, 5]), 25);
-        assert_eq!(blackjack_payout(&[1, 13], &[10, 9], 10), 25); // natural 3:2
-        assert_eq!(blackjack_payout(&[1, 13], &[1, 12], 10), 10); // both natural: push
-        assert_eq!(blackjack_payout(&[10, 9, 5], &[10, 7], 10), 0); // bust
-        assert_eq!(blackjack_payout(&[10, 9], &[10, 6, 8], 10), 20); // dealer bust
-        assert_eq!(blackjack_payout(&[10, 7], &[10, 7], 10), 10); // push
-        assert_eq!(blackjack_payout(&[10, 7], &[10, 8], 10), 0);
+        assert_eq!(blackjack_payout(&[1, 13], &[10, 9], 10, false), 25); // natural 3:2
+        assert_eq!(blackjack_payout(&[1, 13], &[1, 12], 10, false), 10); // both natural: push
+        assert_eq!(blackjack_payout(&[10, 9, 5], &[10, 7], 10, false), 0); // bust
+        assert_eq!(blackjack_payout(&[10, 9], &[10, 6, 8], 10, false), 20); // dealer bust
+        assert_eq!(blackjack_payout(&[10, 7], &[10, 7], 10, false), 10); // push
+        assert_eq!(blackjack_payout(&[10, 7], &[10, 8], 10, false), 0);
     }
 
     #[test]

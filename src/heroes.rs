@@ -6,7 +6,7 @@ use crate::fig::Fig;
 use crate::gfx::shadow;
 use macroquad::prelude::*;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub enum HeroKind {
     Otzi, Gilgamesh, Ramesses, Leonidas, Joan, Leonardo, Lincoln, Napoleon, Roosevelt, Armstrong,
     Casanova, DocHolliday, WildBill, Capone, Bugsy, // crime and casino legends

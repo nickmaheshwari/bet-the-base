@@ -1,0 +1,143 @@
+//! Run saves use the same append-only map and tower indices as the game
+//! Rebuild the seeded terrain and discard transient input and drawing effects
+use super::*;
+use serde::{Deserializer, Serializer};
+
+pub(super) mod unit_kind {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(kind: &Kind, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(kind.name)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<&'static Kind, D::Error> {
+        let name = String::deserialize(d)?;
+        KINDS.iter().flatten().chain([&THIEF, &SABOTEUR, &LEGEND])
+            .find(|k| k.name == name).ok_or_else(|| serde::de::Error::custom("unknown unit"))
+    }
+}
+
+// Legends can be added to the middle of the roster as new eras get more choices
+pub(super) mod legends {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(counts: &[u8; HEROES.len()], s: S) -> Result<S::Ok, S::Error> {
+        s.collect_map(HEROES.iter().zip(counts).filter(|(_, n)| **n > 0))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[u8; HEROES.len()], D::Error> {
+        let counts = std::collections::HashMap::<HeroKind, u8>::deserialize(d)?;
+        Ok(HEROES.map(|hero| counts.get(&hero).copied().unwrap_or(0)))
+    }
+}
+
+impl Game {
+    pub(super) fn checkpoint_defaults() -> Self {
+        // Fields added in later builds inherit a fresh run's defaults
+        Game { map: MAPS.len(), ..Game::new(0, &Save::default()) }
+    }
+
+    pub fn description(&self) -> String {
+        format!("{}  ·  Wave {}  ·  {}", MAPS[self.map].name, self.wave, AGES[self.age])
+    }
+
+    pub fn resume(save: &Save) -> Option<Box<Self>> {
+        let mut g: Box<Game> = serde_json::from_str(save.run.as_deref()?).ok()?;
+        let map = MAPS.get(g.map)?;
+        if g.age > LAST_AGE || g.hp <= 0. || !(1..=3).contains(&g.speed)
+            || g.queue.iter().any(|&(i, _)| i > 4)
+            || g.training.iter().any(|&(era, i, _)| era > LAST_AGE || i >= KINDS[era].len())
+            || g.towers.iter().any(|t| t.def >= TOWERS.len() || t.mode >= MODES.len() || t.tiers.iter().any(|&v| v > 3))
+            || !g.casino.valid_checkpoint()
+        {
+            return None;
+        }
+        g.track = Track::new(map, g.map as u64 + 1);
+        g.best_before = save.best[g.map];
+        Some(g)
+    }
+
+    pub fn checkpoint(&mut self, save: &mut Save) -> bool {
+        self.save_timer = 2.;
+        if self.over.is_some() || self.hp <= 0. {
+            return false;
+        }
+        let Ok(run) = serde_json::to_string(self) else {
+            save.failed = true;
+            return false;
+        };
+        save.run = Some(run);
+        save.store()
+    }
+
+    pub fn start(map: usize, save: &mut Save) -> Box<Self> {
+        let mut game = Box::new(Game::new(map, save));
+        game.checkpoint(save);
+        game
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_wave_and_upgrades_survive_a_reload() {
+        let mut save = Save::default();
+        save.perks[1] = 3;
+        let mut g = Game::new(MAPS.len() - 1, &save);
+        g.xp = EVOLVE_XP[0];
+        g.evolve();
+        g.towers.push(Tower::new(vec2(232., 210.), 1, 450));
+        g.towers[0].tiers = [3, 2];
+        g.towers[0].mode = 2;
+        g.gold = 1200;
+        g.buy_troop(0);
+        g.spawn_troop(0, 2);
+        g.legends[0] = 2;
+        g.send_legend(0);
+        g.start_wave();
+        for i in 0..15 {
+            g.spawn_enemy(i % 5, i == 2);
+        }
+        g.casino.heat = 0.75;
+        save.run = Some(serde_json::to_string(&g).unwrap());
+        let text = save.to_text();
+        assert!(text.len() > 4096);
+        let mut save = Save::from_text(&text);
+        save.perks[1] += 1; // purchases in the menu only affect new runs
+        let mut loaded = Game::resume(&save).unwrap();
+        assert_eq!(loaded.track.len(), g.track.len());
+        assert_eq!((loaded.age, loaded.hp, loaded.max_hp()), (1, g.hp, g.max_hp()));
+        assert_eq!((loaded.gold, loaded.xp, loaded.wave), (g.gold, g.xp, g.wave));
+        assert!(loaded.wave_live);
+        assert_eq!(loaded.queue, g.queue);
+        assert_eq!(loaded.training, g.training);
+        assert_eq!(loaded.prizes, g.prizes);
+        assert_eq!(loaded.legends, g.legends);
+        assert_eq!(loaded.towers[0].tiers, [3, 2]);
+        assert_eq!(loaded.towers[0].mode, 2);
+        assert_eq!(loaded.casino.heat, 0.75);
+        assert_eq!(loaded.enemies.len(), g.enemies.len());
+        assert!(std::ptr::eq(loaded.enemies[4].kind, &SABOTEUR));
+        assert!(std::ptr::eq(loaded.units[0].kind, &KINDS[0][2]));
+        loaded.update(0.02);
+    }
+
+    #[test]
+    fn new_fields_default_and_bad_runs_leave_permanent_progress_intact() {
+        let mut save = Save::from_text("chips=130\nperk1=2\nbest0=16\nruns=3\n");
+        assert!(Game::resume(&save).is_none());
+        let mut data = serde_json::to_value(Game::new(0, &save)).unwrap();
+        data.as_object_mut().unwrap().remove("auto_start");
+        data["extra"] = true.into();
+        save.run = Some(data.to_string());
+        assert!(!Game::resume(&save).unwrap().auto_start);
+        for bad in ["{", "{}", r#"{"map":999}"#, r#"{"map":0,"age":99}"#, r#"{"map":0,"training":[[0,99,10]]}"#] {
+            save.run = Some(bad.into());
+            let s = Save::from_text(&save.to_text());
+            assert!(Game::resume(&s).is_none());
+            assert_eq!((s.chips, s.perks[1], s.best[0], s.runs), (130, 2, 16, 3));
+        }
+    }
+}

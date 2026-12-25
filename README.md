@@ -24,8 +24,18 @@ On 22 routes, rivers, lakes, oasis pools and icy inlets shape your defenses. Bui
 | E | Evolve your casino |
 | N / F / P | Send next wave / speed 1–3x / pause |
 | Space | Spin or deal |
-| H / S / D | Blackjack hit / stand / double |
+| H / S / D / X | Blackjack hit / stand / double / split |
 | B | All in |
+
+Blackjack automatically stands on 21. Split an opening pair of the same rank once for a second equal bet. Play the highlighted hand first. Split aces get one extra card each. A split 21 pays even money, and an opening blackjack pays 3 to 2.
+
+## Saving a run
+
+The game saves one active run on this device, including upgrades, troops, the current wave and unfinished bets. It saves after actions and every two seconds during play. Press **P** and choose **Save & Main Menu** to leave, then **Continue** to pick up where you left off.
+
+Cashing out or losing ends the run and banks your chips. Starting a new run asks before replacing a saved one. Perks bought in the menu apply to new runs.
+
+Browser saves use local storage for the current site and browser profile. Windows saves use `%APPDATA%\BetTheBase\save.txt`. Keep the same location when updating the game.
 
 ## Build it yourself
 
