@@ -2152,7 +2152,7 @@ impl Game {
         let Some(si) = self.selected else { return false };
         enum Act { Up(usize, i32), Mode, Sell }
         let mut act = None;
-        let (w, h) = (340., 196.);
+        let (w, h) = (340., 228.);
         let rect;
         {
             let t = &self.towers[si];
@@ -2171,7 +2171,7 @@ impl Game {
             };
             draw_text(&line, x + 14., y + 46., 14., rgb(120, 90, 95));
             for p in 0..2 {
-                let ry = y + 56. + p as f32 * 50.;
+                let ry = y + 56. + p as f32 * 66.;
                 let pc = if p == 0 { rgb(240, 190, 70) } else { rgb(90, 175, 175) };
                 draw_text(d.path_names[p], x + 14., ry + 16., 15., DARK);
                 for i in 0..3 {
@@ -2192,6 +2192,10 @@ impl Game {
                     }
                     let tc = if on { DARK } else { rgb(110, 95, 95) };
                     text_c(u.name, r.x + r.w / 2., r.y + 18., 16., tc);
+                    // what this upgrade actually does, under the row
+                    let what = u.describe();
+                    let size = 13. * ((w - 28.) / text_w(&what, 13.)).min(1.);
+                    draw_text(&what, x + 14., ry + 58., size, rgb(40, 120, 80));
                     if free {
                         text_c("FREE (prize)", r.x + r.w / 2., r.y + 36., 15., RED_C);
                     } else {

@@ -49,7 +49,7 @@ pub fn prize_chance(bet: i32, bank: i32, heat: f32) -> f32 {
     (weight * (1. + heat)).min(1.)
 }
 
-const MIN_BET: f32 = 0.2; // smallest bet allowed, as a share of your gold
+const MIN_BET: f32 = 0.1; // smallest bet allowed, as a share of your gold
 pub const FIRE_TIME: f32 = 10.; // seconds of double damage when the heat bar fills
 pub const HEAT_IDLE: f32 = 10.; // seconds without a bet before heat starts cooling
 const HEAT_DECAY: f32 = 0.02; // heat lost per second while cooling (a full bar lasts ~50s)
@@ -911,9 +911,9 @@ mod tests {
         assert_eq!(chips_for_bet(1665).iter().map(|c| c.0).collect::<Vec<_>>(), vec![1; 6], "1000+500+100+50+10+5");
         assert_eq!(slot_prize([2, 2, 1]), None);
         assert!(prize_chance(5, 5000, 0.) < 0.3, "minimum bets rarely drop prizes");
-        assert_eq!(min_bet(50), 10);
+        assert_eq!(min_bet(100), 10);
         assert_eq!(min_bet(10), 5, "never below 5");
-        assert_eq!(min_bet(2000), 400, "20% of your gold");
+        assert_eq!(min_bet(2000), 200, "10% of your gold");
         assert_eq!(prize_chance(500, 1000, 0.), 1.);
         assert!(prize_chance(60, 1000, 1.) > prize_chance(60, 1000, 0.), "heat helps");
     }

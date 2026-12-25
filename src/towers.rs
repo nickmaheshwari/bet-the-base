@@ -23,6 +23,24 @@ pub struct Up {
     pub xp: i32,
     pub jackpot: f32,
 }
+impl Up {
+    /// What the upgrade does, in plain words, built from its stat changes (e.g. "+20 damage, fires 25% faster").
+    pub fn describe(&self) -> String {
+        let pct = |f: f32| (f * 100.).round() as i32;
+        let mut parts = vec![];
+        if self.dmg > 0. { parts.push(format!("+{} damage", self.dmg.round())); }
+        if self.rate < 1. { parts.push(format!("fires {}% faster", pct(1. / self.rate - 1.))); }
+        if self.range > 0. { parts.push(format!("+{} range", self.range.round())); }
+        if self.splash > 0. { parts.push(format!("+{} blast radius", self.splash.round())); }
+        if self.slow > 0. { parts.push(format!("slows goblins {}% more", pct(self.slow))); }
+        if self.multi > 0 { parts.push(format!("hits {} more target{}", self.multi, if self.multi > 1 { "s" } else { "" })); }
+        if self.income > 0 { parts.push(format!("+{} gold per wave", self.income)); }
+        if self.xp > 0 { parts.push(format!("+{} XP per wave", self.xp)); }
+        if self.jackpot > 0. { parts.push(format!("+{}% jackpot chance", pct(self.jackpot))); }
+        parts.join(", ")
+    }
+}
+
 const NO: Up = Up { name: "", cost: 0, dmg: 0., rate: 1., range: 0., splash: 0., slow: 0., multi: 0, income: 0, xp: 0, jackpot: 0. };
 
 pub struct TowerDef {
@@ -450,6 +468,17 @@ pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_upgrade_says_what_it_does() {
+        for t in TOWERS.iter() {
+            for u in t.paths.iter().flatten() {
+                assert!(!u.describe().is_empty(), "{} / {} has no effect to describe", t.name, u.name);
+            }
+        }
+        let u = Up { dmg: 20., rate: 0.8, ..NO };
+        assert_eq!(u.describe(), "+20 damage, fires 25% faster");
+    }
 
     #[test]
     fn crosspath_rule() {
