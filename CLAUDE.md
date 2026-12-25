@@ -58,16 +58,17 @@ An endless casino-themed tower defense game in Rust (macroquad). Your base is a 
   - Both scale with the goblin era (`era_mul`).
   - Only the first wave a type ever appears gets a "NEW ENEMY" warning (`special_warning`); later waves aren't announced (user request).
   - Both use painted 10-frame unit strips (`goblin_thief`, `goblin_saboteur`); the procedural hooded thief / bomb saboteur remain as fallbacks.
+- **Blackjack auto-stands on 21:** hitting to exactly 21 plays the hand out (no more Hit option), like a bust or a natural.
 - **Gambling slows the battle:** while a spin or hand is in progress, the battle runs at **0.75x** (`GAMBLE_SLOW` in `game.rs`), because it's hard to manage units and gamble at once. The casino is closed while paused, so pausing can't be used to gamble for free.
 - **Built for endless play and long-term hooks; progression is deliberately slow and deep:**
   - Waves go on forever. Goblin HP compounds 10% per wave (`HP_GROWTH`), there's a boss every 10 waves (6x HP and bounty), goblins age up every 12 waves, and waves 1-3 have no heavies.
   - **The user wants it quite challenging so players feel the need to gamble.** Bounty is tied to goblin *health* (`bounty()`, `BOUNTY_PER_HP`), not troop price. Advanced troops cost roughly 2x more per age, and heavies cost about 5x the basic troop of their age. Stone Age prices stay as they are.
   - **Balance bot (`src/sim.rs`, test-only):** `cargo test --release balance -- --ignored --nocapture` plays 12 headless runs per map, with and without gambling (a quarter of the bank on red each break), using the real `Game::update`. It's a greedy tower/upgrade buyer with troops for emergencies. It also has a troop-heavy style. Current median death waves: Forest ~31, Sands ~19, Glacier ~14 (troop-heavy Forest ~26, so troops and towers are both worth buying). Carry-over troops holding the camp door made short roads easier, which is why Sands/Glacier `hp_mul` are 1.9/2.3. Retune the knobs (`HP_GROWTH`, `BOUNTY_*`, `CLEAR_BONUS`, `BOSS_HP`, `TROOP_BUFF`, `TROOP_GROWTH`, map `hp_mul`/`speed_mul`) against it. Troops get `TROOP_BUFF` (goblins share `KINDS` but don't get it), plus veteran scaling with the wave (`troop_scale`); without it, troops fall behind the goblin health curve within an era. Note that with the house edge, gambling can't raise the *average* run; it only widens the spread.
   - **Six eras:** Stone Age → Bronze Age → Medieval → Gunpowder → Modern → Future (`AGES` in `game.rs`). Each has 3 troop types (cheap ranged, melee, heavy) in `units::KINDS`, and goblins use the same table.
-  - Evolving the casino needs a lot of XP (3k / 8k / 18k / 40k / 90k). It unlocks troops, towers (Cold Deck in Bronze, High Roller in Gunpowder, Roulette in Modern) and more casino HP.
+  - Evolving the casino needs total XP of 1.2k / 9k / 40k / 175k / 1.1M (`EVOLVE_XP`), tuned so a typical run reaches Bronze ~wave 10, Medieval ~20, Gunpowder ~30-35, Modern ~50, Future ~75 (user targets). XP is the bounty of every kill (plus Slot Machine XP upgrades); summing the bounty of every goblin gives ~1.8k by wave 10, 11k by 20, 36k by 30, 193k by 50 and 1.24M by 75, and the balance bot collects ~75% of that early and ~90% from wave 20. It unlocks troops, towers (Cold Deck in Bronze, High Roller in Gunpowder, Roulette in Modern) and more casino HP.
   - The tower popup shows what each next upgrade does in a green line under its row (`Up::describe`, built from the stat changes, so new upgrades describe themselves; a test checks every upgrade has an effect).
   - Each tower has 2 upgrade paths × 3 tiers. BTD crosspathing applies: one path can reach tier 3 and the other caps at 2. There are target modes (First/Last/Strong) and selling refunds 70%.
-  - Slot Machine towers pay random gold (with jackpots) and XP each wave. **Waves never start on their own** (user request): the player presses "Start wave N (N)" when ready, so breaks are for gambling, rearranging and building. `break_t` still counts down only so the balance bot (`sim.rs`) keeps its old 10s pacing.
+  - Slot Machine towers pay random gold (with jackpots) and XP each wave. **Waves never start on their own** (user request): the player presses "Start wave N (N)" when ready, so breaks are for gambling, rearranging and building. An **Auto: on/off (A)** pill next to it brings back auto starting (`auto_start`, per run, off by default): waves start after a `WAVE_BREAK` countdown shown in the title. `break_t` also paces the balance bot (`sim.rs`).
   - **Meta progression:** each run earns **chips** (superlinear in the wave reached, multiplied per map). Chips buy permanent **Casino Perks** on the "Cash In Chips" screen. Saves go to `%APPDATA%\BetTheBase\save.txt`, with the best wave per map.
 - **Front end (`menu.rs`):**
   - The title screen shows a "<STUDIO> PRESENTS" ribbon, the logo and a slowly flashing START GAME; any click/tap/key continues.
@@ -107,7 +108,7 @@ An endless casino-themed tower defense game in Rust (macroquad). Your base is a 
 
 ## Controls
 
-1–3 troops, 4–9 towers (click to place, Shift keeps placing, right-click/Esc cancels), click a tower to upgrade/sell, Q/T shop tabs, E evolve, N send wave, F speed 1/2/3x, P/Esc pause. Casino: Space spin/deal, H/S/D hit/stand/double, B all in.
+1–3 troops, 4–9 towers (click to place, Shift keeps placing, right-click/Esc cancels), click a tower to upgrade/sell, Q/T shop tabs, E evolve, N send wave, A auto-start waves, F speed 1/2/3x, P/Esc pause. Casino: Space spin/deal, H/S/D hit/stand/double, B all in.
 
 ## Build
 

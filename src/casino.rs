@@ -855,8 +855,8 @@ impl Casino {
         let stand = Rect::new(action.x, action.y + 44., action.w, 38.);
         if button(hit, "Hit (H)", act, m, rgb(60, 160, 170), CREAM, 20.) || (act && is_key_pressed(KeyCode::H)) {
             self.player.push(deal(self.clock));
-            if hand_value(&ranks(&self.player)) > 21 {
-                self.finish_hand(0.4);
+            if hand_value(&ranks(&self.player)) >= 21 {
+                self.finish_hand(0.4); // bust, or exactly 21: nothing left to decide, so the hand plays out
             }
         }
         if button(stand, "Stand (S)", act && self.hand_bet > 0, m, GREEN_C, CREAM, 20.) || (act && self.hand_bet > 0 && is_key_pressed(KeyCode::S)) {

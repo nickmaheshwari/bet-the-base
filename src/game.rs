@@ -32,7 +32,8 @@ impl Camera for ShakeCam {
 
 pub const AGES: [&str; 6] = ["Stone Age", "Bronze Age", "Medieval", "Gunpowder", "Modern", "Future"];
 const LAST_AGE: usize = AGES.len() - 1;
-const EVOLVE_XP: [i32; 5] = [3000, 8000, 18000, 40000, 90000];
+// total XP per era, tuned so a typical run evolves around waves 10, 20, 30-35, 50 and 75 (XP ~ bounty earned)
+const EVOLVE_XP: [i32; 5] = [1_200, 9_000, 40_000, 175_000, 1_100_000];
 const CASINO_HP: [f32; 6] = [600., 900., 1300., 1900., 2700., 4000.];
 const GAP: f32 = 4.;
 const FIG: f32 = 1.05; // battlefield figure scale (troops read well next to towers)
@@ -50,6 +51,15 @@ const FIRST_BREAK: f32 = 25.;
 const AGE_WAVES: u32 = 12; // goblins evolve every 12 waves
 const TROOP_KEYS: [KeyCode; 3] = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3];
 const TOWER_KEYS: [KeyCode; 6] = [KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
+
+/// Compact number for tight labels: 9500, 41k, 175k, 1.1M.
+fn short_num(n: i32) -> String {
+    match n {
+        ..10_000 => n.to_string(),
+        ..1_000_000 => format!("{}k", n / 1000),
+        _ => format!("{:.1}M", n as f32 / 1e6),
+    }
+}
 
 pub fn goblin_age(wave: u32) -> usize {
     ((wave.max(1) - 1) / AGE_WAVES).min(LAST_AGE as u32) as usize
@@ -375,6 +385,7 @@ pub struct Game {
     retreat: bool,         // troops pulled back to the casino door
     legends: [u8; HEROES.len()], // legends won at the casino and not yet sent (index into `HEROES`)
     spell: Option<(HeroKind, f32)>, // a legend's power that is running, and its seconds left
+    auto_start: bool,           // player option: waves start themselves after a short break
     pick_legend: u32,           // legend prizes waiting for the player to choose which legend
     drag: Option<u32>,          // id of a troop being dragged to a new spot in the line (between rounds)
     new_hero: bool,             // a legend was unlocked since the Legends tab was last opened
@@ -398,7 +409,7 @@ impl Game {
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
             towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(),
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
-            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, drag: None, new_hero: false, page: 0,
+            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, drag: None, auto_start: false, new_hero: false, page: 0,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
         }
     }
@@ -823,8 +834,12 @@ impl Game {
                 self.retreat = true; // the round is over: everyone heads home
             }
         } else {
-            // the next wave waits for the player (`send_now`); the balance bot uses this clock to pace itself
+            // the next wave waits for the player (`send_now`) unless they turned on auto start;
+            // the balance bot also uses this clock to pace itself
             self.break_t -= dt;
+            if self.auto_start && self.break_t <= 0. {
+                self.start_wave();
+            }
         }
         self.train(dt);
 
@@ -1053,6 +1068,12 @@ impl Game {
             u.anim = (u.anim - dt).max(0.);
             u.flash = (u.flash - dt).max(0.);
         }
+    }
+
+    /// Auto start on: the break restarts its countdown so a wave never starts the instant it's switched on.
+    fn toggle_auto(&mut self) {
+        self.auto_start = !self.auto_start;
+        self.break_t = self.break_t.max(WAVE_BREAK);
     }
 
     fn toggle_retreat(&mut self) {
@@ -1470,6 +1491,9 @@ impl Game {
         if is_key_pressed(KeyCode::N) {
             self.send_now();
         }
+        if is_key_pressed(KeyCode::A) {
+            self.toggle_auto();
+        }
         if is_key_pressed(KeyCode::Q) {
             self.set_tab(ShopTab::Troops);
         }
@@ -1864,6 +1888,8 @@ impl Game {
             if self.wave % 10 == 0 { format!("Wave {}: Boss wave! {left} left", self.wave) } else { format!("Wave {}: {left} goblins left", self.wave) }
         } else if let Some(left) = self.siege {
             format!("Storm the camp! {}s", left.ceil() as i32)
+        } else if self.auto_start {
+            format!("Wave {} starts in {}", self.wave + 1, self.break_t.max(0.).ceil() as i32)
         } else if self.wave == 0 {
             "Get ready! Start the first wave when you are".to_string()
         } else {
@@ -1872,16 +1898,19 @@ impl Game {
         text_co(&title, W / 2., 34., 26., CREAM);
 
         let send = if self.wave_live { "Wave running".to_string() } else { format!("Start wave {} (N)", self.wave + 1) };
-        let pills = [(if self.paused { "Resume (P)".to_string() } else { "Pause (P)".to_string() }, 110.), (format!("Speed {}x (F)", self.speed), 120.), (send, 170.)];
-        let total: f32 = pills.iter().map(|p| p.1).sum::<f32>() + 16.;
+        let auto = format!("Auto: {} (A)", if self.auto_start { "on" } else { "off" });
+        let pills = [(if self.paused { "Resume (P)".to_string() } else { "Pause (P)".to_string() }, 110.), (format!("Speed {}x (F)", self.speed), 120.), (send, 170.), (auto, 120.)];
+        let total: f32 = pills.iter().map(|p| p.1 + 8.).sum::<f32>() - 8.;
         let mut x = W / 2. - total / 2.;
         for (i, (label, w)) in pills.iter().enumerate() {
             let on = self.over.is_none() && (i != 2 || !self.wave_live);
-            if button(Rect::new(x, 45., *w, 28.), label, on, m, PILL, CREAM, 15.) {
+            let fill = if i == 3 && self.auto_start { GREEN_C } else { PILL };
+            if button(Rect::new(x, 45., *w, 28.), label, on, m, fill, CREAM, 15.) {
                 match i {
                     0 => self.paused = !self.paused,
                     1 => self.speed = self.speed % 3 + 1,
-                    _ => self.send_now(),
+                    2 => self.send_now(),
+                    _ => self.toggle_auto(),
                 }
             }
             x += w + 8.;
@@ -2117,7 +2146,7 @@ impl Game {
         if frac > 0. {
             rrect_grad(r.x + 2., r.y + 2., ((r.w - 4.) * frac).max(r.h - 4.), r.h - 4., (r.h - 4.) / 2., rgb(120, 195, 235), rgb(60, 130, 190));
         }
-        text_co(&format!("{} / {} XP", self.xp.min(need), need), r.x + r.w / 2., r.y + 19., 14., CREAM);
+        text_co(&format!("{} / {} XP", short_num(self.xp.min(need)), short_num(need)), r.x + r.w / 2., r.y + 19., 14., CREAM);
     }
 
     /// (name, description, stats line) for a shop card's info tooltip.
@@ -2446,6 +2475,25 @@ mod tests {
         assert!(g.gold > gold + CLEAR_BONUS.0, "clear bonus plus smash bonus");
         assert!(g.siege.is_none());
         assert!(g.retreat, "survivors head home after smashing the camp");
+    }
+
+    #[test]
+    fn waves_wait_for_the_player_unless_auto_start_is_on() {
+        let mut g = Game::new(0, &Save::default());
+        for _ in 0..(FIRST_BREAK as i32 + 5) * 30 {
+            g.update(1. / 30.);
+        }
+        assert!(!g.wave_live, "no wave starts by itself");
+        g.toggle_auto();
+        for _ in 0..(WAVE_BREAK as i32 + 1) * 30 {
+            g.update(1. / 30.);
+        }
+        assert!(g.wave_live, "auto start runs the countdown");
+    }
+
+    #[test]
+    fn short_numbers_fit_the_xp_bar() {
+        assert_eq!((short_num(9_500), short_num(41_250), short_num(1_100_000)), ("9500".into(), "41k".into(), "1.1M".into()));
     }
 
     #[test]
