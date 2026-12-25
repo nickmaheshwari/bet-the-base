@@ -398,6 +398,7 @@ pub struct Game {
     #[serde(skip)]
     selected: Option<usize>,
     speed: u8,
+    fast_forward: bool, // keep the selected 1-3x speed while 10x is active
     #[serde(skip)]
     paused: bool,
     #[serde(skip)]
@@ -451,7 +452,7 @@ impl Game {
             map, track: Track::new(&MAPS[map], map as u64 + 1), b, gold: b.start_gold, xp: 0, age: 0, hp: CASINO_HP[0] * b.hp_mul, time: 0.,
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
             towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(),
-            tab: ShopTab::Towers, placing: None, selected: None, speed: 1, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
+            tab: ShopTab::Towers, placing: None, selected: None, speed: 1, fast_forward: false, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
             training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, drag: None, auto_start: false, new_hero: false, page: 0,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
             save_timer: 0.,
@@ -1539,6 +1540,19 @@ impl Game {
 
     // ---------- input ----------
 
+    fn cycle_speed(&mut self) {
+        if self.fast_forward {
+            self.fast_forward = false;
+        } else {
+            self.speed = self.speed % 3 + 1;
+        }
+    }
+
+    fn battle_speed(&self) -> f32 {
+        let speed = if self.fast_forward { 10. } else { self.speed as f32 };
+        if self.casino.busy() { speed * GAMBLE_SLOW } else { speed }
+    }
+
     fn keys(&mut self) {
         if is_key_pressed(KeyCode::Escape) {
             if self.aiming {
@@ -1558,7 +1572,7 @@ impl Game {
             return;
         }
         if is_key_pressed(KeyCode::F) {
-            self.speed = self.speed % 3 + 1;
+            self.cycle_speed();
         }
         if is_key_pressed(KeyCode::N) {
             self.send_now();
@@ -1648,8 +1662,7 @@ impl Game {
         }
         let live = alive && !self.paused && self.pick_legend == 0;
         if live {
-            let scale = self.speed as f32 * if self.casino.busy() { GAMBLE_SLOW } else { 1. };
-            let total = dt * scale;
+            let total = dt * self.battle_speed();
             let steps = (total / 0.02).ceil().max(1.) as i32;
             for _ in 0..steps {
                 self.update(total / steps as f32);
@@ -2003,17 +2016,26 @@ impl Game {
 
         let send = if self.wave_live { "Wave running".to_string() } else { format!("Start wave {} (N)", self.wave + 1) };
         let auto = format!("Auto: {} (A)", if self.auto_start { "on" } else { "off" });
-        let pills = [(if self.paused { "Resume (P)".to_string() } else { "Pause (P)".to_string() }, 110.), (format!("Speed {}x (F)", self.speed), 120.), (send, 170.), (auto, 120.)];
+        let speed = if self.fast_forward { format!("Back to {}x (F)", self.speed) } else { format!("Speed {}x (F)", self.speed) };
+        let pills = [
+            (if self.paused { "Resume (P)" } else { "Pause (P)" }, 110.),
+            (speed.as_str(), 120.), ("10x", 64.), (send.as_str(), 170.), (auto.as_str(), 120.),
+        ];
         let total: f32 = pills.iter().map(|p| p.1 + 8.).sum::<f32>() - 8.;
         let mut x = W - 14. - total;
         for (i, (label, w)) in pills.iter().enumerate() {
-            let on = self.over.is_none() && (i != 2 || !self.wave_live);
-            let fill = if i == 3 && self.auto_start { GREEN_C } else { PILL };
-            if button(Rect::new(x, 10., *w, 32.), label, on, m, fill, CREAM, 16.) {
+            let on = self.over.is_none() && (i != 3 || !self.wave_live);
+            let (fill, ink) = match i {
+                2 if self.fast_forward => (GOLD_C, DARK),
+                4 if self.auto_start => (GREEN_C, CREAM),
+                _ => (PILL, CREAM),
+            };
+            if button(Rect::new(x, 10., *w, 32.), label, on, m, fill, ink, 16.) {
                 match i {
                     0 => self.paused = !self.paused,
-                    1 => self.speed = self.speed % 3 + 1,
-                    2 => self.send_now(),
+                    1 => self.cycle_speed(),
+                    2 => self.fast_forward = !self.fast_forward,
+                    3 => self.send_now(),
                     _ => self.toggle_auto(),
                 }
             }
@@ -2029,7 +2051,7 @@ impl Game {
         }
         if live && self.casino.busy() {
             panel(W / 2. - 150., y, 300., 22., 11., rgb(240, 175, 70));
-            text_c("Gambling: battle slowed to 0.75x", W / 2., y + 16., 15., DARK);
+            text_c(&format!("Gambling: battle slowed to {}x", self.battle_speed()), W / 2., y + 16., 15., DARK);
             y += 30.;
         }
         if self.aiming {

@@ -23,6 +23,7 @@ On 22 routes, rivers, lakes, oasis pools and icy inlets shape your defenses. Bui
 | Click a tower | Upgrade, change target, sell |
 | E | Evolve your casino |
 | N / F / P | Send next wave / speed 1–3x / pause |
+| 10x button | Fast-forward the battle. Tap again or press F to return to the previous speed. |
 | Space | Spin or deal |
 | H / S / D / X | Blackjack hit / stand / double / split |
 | B | All in |

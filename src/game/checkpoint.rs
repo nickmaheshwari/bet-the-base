@@ -125,14 +125,35 @@ mod tests {
     }
 
     #[test]
+    fn fast_forward_resumes_and_returns_to_the_selected_speed() {
+        let mut save = Save::default();
+        let mut g = Game::new(0, &save);
+        g.cycle_speed();
+        assert_eq!(g.battle_speed(), 2.);
+        g.fast_forward = true;
+        save.run = Some(serde_json::to_string(&g).unwrap());
+        let mut loaded = Game::resume(&save).unwrap();
+        assert_eq!(loaded.battle_speed(), 10.);
+        loaded.cycle_speed();
+        assert_eq!(loaded.battle_speed(), 2.);
+        loaded.cycle_speed();
+        assert_eq!(loaded.battle_speed(), 3.);
+        loaded.cycle_speed();
+        assert_eq!(loaded.battle_speed(), 1.);
+    }
+
+    #[test]
     fn new_fields_default_and_bad_runs_leave_permanent_progress_intact() {
         let mut save = Save::from_text("chips=130\nperk1=2\nbest0=16\nruns=3\n");
         assert!(Game::resume(&save).is_none());
         let mut data = serde_json::to_value(Game::new(0, &save)).unwrap();
         data.as_object_mut().unwrap().remove("auto_start");
+        data.as_object_mut().unwrap().remove("fast_forward");
         data["extra"] = true.into();
         save.run = Some(data.to_string());
-        assert!(!Game::resume(&save).unwrap().auto_start);
+        let loaded = Game::resume(&save).unwrap();
+        assert!(!loaded.auto_start);
+        assert_eq!(loaded.battle_speed(), 1.);
         for bad in ["{", "{}", r#"{"map":999}"#, r#"{"map":0,"age":99}"#, r#"{"map":0,"training":[[0,99,10]]}"#] {
             save.run = Some(bad.into());
             let s = Save::from_text(&save.to_text());
