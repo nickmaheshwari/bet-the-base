@@ -1,7 +1,9 @@
 mod bases;
 mod casino;
 mod game;
+mod fig;
 mod gfx;
+mod heroes;
 mod maps;
 mod menu;
 mod save;

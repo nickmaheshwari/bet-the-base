@@ -1,5 +1,6 @@
 //! Placeable casino-themed towers (BTD style) with two upgrade paths each.
 use crate::gfx::*;
+use crate::fig::Fig;
 use crate::sprites;
 use crate::units::{person, Body, Hat};
 use macroquad::prelude::*;
@@ -41,7 +42,14 @@ pub struct TowerDef {
 }
 
 #[rustfmt::skip]
-pub static TOWERS: [TowerDef; 6] = [
+/// Casino staff towers (indices into `TOWERS`): they shoot cards and give an aura over their range.
+pub const LADY_LUCK: usize = 6; // nearby towers hit 25% harder
+pub const PIT_BOSS: usize = 7; // nearby goblins walk 30% slower
+pub const CARD_SHARK: usize = 8; // nearby towers can hit Thieves
+pub const CROUPIER: usize = 9; // goblins killed nearby pay +50% gold
+
+#[rustfmt::skip]
+pub static TOWERS: [TowerDef; 10] = [
     TowerDef {
         name: "Card Dealer", blurb: "Fast cards", cost: 150, fire: Fire::Card, range: 125., cooldown: 0.55, dmg: 10., splash: 0., slow: 0., income: 0, unlock: 0,
         path_names: ["Sharp Cards", "Fast Hands"],
@@ -90,6 +98,38 @@ pub static TOWERS: [TowerDef; 6] = [
             [Up { name: "Wide Wheel", cost: 520, range: 26., ..NO }, Up { name: "Spin Faster", cost: 1300, rate: 0.7, ..NO }, Up { name: "Perpetual Spin", cost: 4400, rate: 0.5, ..NO }],
         ],
     },
+    TowerDef {
+        name: "Lady Luck", blurb: "+25% tower dmg", cost: 400, fire: Fire::Card, range: 130., cooldown: 0.9, dmg: 10., splash: 0., slow: 0., income: 0, unlock: 0,
+        path_names: ["Charm", "Fortune"],
+        paths: [
+            [Up { name: "Wide Charm", cost: 250, range: 20., ..NO }, Up { name: "Lucky Aura", cost: 450, range: 25., ..NO }, Up { name: "Fortune Smiles", cost: 1600, range: 35., dmg: 15., ..NO }],
+            [Up { name: "Quick Flip", cost: 220, rate: 0.8, ..NO }, Up { name: "Loaded Deck", cost: 400, dmg: 8., ..NO }, Up { name: "Hot Hand", cost: 1500, rate: 0.6, ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "Pit Boss", blurb: "Slows goblins", cost: 350, fire: Fire::Card, range: 120., cooldown: 1.0, dmg: 12., splash: 0., slow: 0., income: 0, unlock: 1,
+        path_names: ["Intimidate", "Muscle"],
+        paths: [
+            [Up { name: "Stare Down", cost: 230, range: 20., ..NO }, Up { name: "Floor Patrol", cost: 420, range: 25., ..NO }, Up { name: "No Way Out", cost: 1500, range: 40., ..NO }],
+            [Up { name: "Brass Knuckles", cost: 250, dmg: 10., ..NO }, Up { name: "Bouncer Bulk", cost: 450, dmg: 14., rate: 0.85, ..NO }, Up { name: "Kingpin", cost: 1700, dmg: 40., ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "Card Shark", blurb: "Spots Thieves", cost: 300, fire: Fire::Card, range: 130., cooldown: 0.6, dmg: 8., splash: 0., slow: 0., income: 0, unlock: 0,
+        path_names: ["Sharp Eyes", "Quick Deal"],
+        paths: [
+            [Up { name: "Read the Room", cost: 200, range: 20., ..NO }, Up { name: "Eagle Eye", cost: 400, range: 30., ..NO }, Up { name: "Sees All", cost: 1400, range: 45., dmg: 10., ..NO }],
+            [Up { name: "Fast Fingers", cost: 220, rate: 0.8, ..NO }, Up { name: "Double Deal", cost: 420, multi: 1, ..NO }, Up { name: "Card Storm", cost: 1500, rate: 0.5, ..NO }],
+        ],
+    },
+    TowerDef {
+        name: "Croupier", blurb: "+50% gold", cost: 450, fire: Fire::Card, range: 130., cooldown: 0.9, dmg: 10., splash: 0., slow: 0., income: 0, unlock: 2,
+        path_names: ["Big Table", "House Cut"],
+        paths: [
+            [Up { name: "Long Rake", cost: 250, range: 20., ..NO }, Up { name: "High Stakes Table", cost: 450, range: 25., ..NO }, Up { name: "Grand Casino", cost: 1600, range: 40., ..NO }],
+            [Up { name: "Sharp Rake", cost: 240, dmg: 8., ..NO }, Up { name: "Quick Spin", cost: 420, rate: 0.75, ..NO }, Up { name: "House Always Wins", cost: 1600, dmg: 30., ..NO }],
+        ],
+    },
 ];
 
 pub const MODES: [&str; 3] = ["First", "Last", "Strong"];
@@ -97,7 +137,8 @@ pub const MODES: [&str; 3] = ["First", "Last", "Strong"];
 pub struct Stats { pub range: f32, pub cooldown: f32, pub dmg: f32, pub splash: f32, pub slow: f32, pub multi: u32, pub income: i32, pub xp: i32, pub jackpot: f32 }
 
 /// `special` = time left on the sprite's special frame (upgrade "powered up", Slot Machine jackpot).
-pub struct Tower { pub pos: Vec2, pub def: usize, pub tiers: [usize; 2], pub cd: f32, pub anim: f32, pub aim: f32, pub spent: i32, pub mode: usize, pub spin: f32, pub pop: f32, pub special: f32 }
+/// `stun` = seconds left knocked out by a Saboteur (no firing, drawn grey).
+pub struct Tower { pub pos: Vec2, pub def: usize, pub tiers: [usize; 2], pub cd: f32, pub anim: f32, pub aim: f32, pub spent: i32, pub mode: usize, pub spin: f32, pub pop: f32, pub special: f32, pub stun: f32 }
 
 pub const POP: f32 = 0.35; // placement/upgrade bounce duration
 
@@ -124,7 +165,7 @@ pub fn sprite_frame(fire: Fire, anim: f32, cd: f32, special: f32, time: f32) -> 
 
 impl Tower {
     pub fn new(pos: Vec2, def: usize, spent: i32) -> Self {
-        Tower { pos, def, tiers: [0, 0], cd: 0., anim: 0., aim: 0., spent, mode: 0, spin: 0., pop: POP, special: 0. }
+        Tower { pos, def, tiers: [0, 0], cd: 0., anim: 0., aim: 0., spent, mode: 0, spin: 0., pop: POP, special: 0., stun: 0. }
     }
 
     /// Draw scale including the placement bounce.
@@ -197,7 +238,8 @@ fn pips(tiers: [usize; 2], x: f32, y: f32, s: f32) {
 /// Draws a tower centered on its pad at `p`. Also used for shop icons. `frame` picks the sprite frame
 /// (see `sprite_frame`); towers without a sprite strip use their procedural drawing.
 #[allow(clippy::too_many_arguments)]
-pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, spin: f32, time: f32, s: f32, frame: usize) {
+/// `gray` = knocked out by a Saboteur.
+pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, spin: f32, time: f32, s: f32, frame: usize, gray: bool) {
     let (x, y) = (p.x, p.y);
     let face = if aim.cos() >= 0. { 1. } else { -1. };
     shadow(x + 2., y + 6. * s, 20. * s, 7. * s);
@@ -206,7 +248,13 @@ pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, s
     draw_ellipse(x, y - 1. * s, 16.5 * s, 7.5 * s, 0., pad_color(tiers[0] + tiers[1]));
     let accent = if tiers[0] + tiers[1] >= 4 { rgb(250, 205, 60) } else { CREAM };
     let flip = aim.cos() < 0. && TOWERS[def].fire != Fire::Farm;
-    if sprites::draw_tower(def, frame, x, y + 3. * s, 60. * s, flip) {
+    let tint = if gray { Color::new(0.6, 0.6, 0.65, 0.85) } else { WHITE };
+    if sprites::draw_tower(def, frame, x, y + 3. * s, 60. * s, flip, tint) {
+        pips(tiers, x, y, s);
+        return;
+    }
+    if def >= LADY_LUCK {
+        staff(def, x, y, s, face, anim, gray);
         pips(tiers, x, y, s);
         return;
     }
@@ -298,20 +346,24 @@ pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, s
             }
         }
         Fire::Pulse => {
-            boxy(x - 3. * s, y - 12. * s, 6. * s, 10. * s, rgb(120, 85, 60));
-            let (cx, cy, r) = (x, y - 17. * s, 15. * s);
-            draw_ellipse(cx, cy, r + 4., (r + 4.) * 0.55, 0., INK);
-            draw_ellipse(cx, cy, r + 1.5, (r + 1.5) * 0.55, 0., rgb(150, 100, 65));
+            // round sticker-style wheel on a stand (no painted art yet)
+            let mut f = Fig::new(x, y, 1., s);
+            f.cap((0., 2.), (0., 12.), 5., rgb(120, 85, 60));
+            f.cap((-12., 2.), (12., 2.), 3., rgb(120, 85, 60));
+            let (cy, r) = (20., 17.);
+            let ell = |a: f32, k: f32| (a.cos() * r * k, cy + a.sin() * r * k * 0.55);
+            let rim: Vec<(f32, f32)> = (0..16).map(|i| ell(i as f32 * TAU / 16., 1.15)).collect();
+            f.poly(&rim, rgb(150, 100, 65));
             for i in 0..12 {
                 let a = spin * 3. + i as f32 * TAU / 12.;
-                let b = a + TAU / 12.;
                 let c = if i % 6 == 0 { GREEN_C } else if i % 2 == 0 { RED_C } else { rgb(50, 42, 55) };
-                draw_triangle(vec2(cx, cy), vec2(cx + a.cos() * r, cy + a.sin() * r * 0.55), vec2(cx + b.cos() * r, cy + b.sin() * r * 0.55), c);
+                f.poly(&[(0., cy), ell(a, 1.), ell(a + TAU / 12., 1.)], c);
             }
-            draw_ellipse(cx, cy, r * 0.4, r * 0.24, 0., accent);
-            draw_ellipse(cx, cy - 1., r * 0.18, r * 0.11, 0., WHITE);
+            f.dot(0., cy, 4.5, accent);
             let ba = -spin * 5.;
-            draw_circle(cx + ba.cos() * r * 0.8, cy + ba.sin() * r * 0.44, 1.8 * s, WHITE);
+            let (bx, by) = ell(ba, 0.8);
+            f.dot(bx, by, 2., WHITE);
+            f.draw(0., 1., gray);
         }
     }
     pips(tiers, x, y, s);
@@ -350,4 +402,59 @@ mod tests {
         assert!(farm_roll(0.0, 0.).1);
         assert!(farm_roll(0.025, 2.).1 && !farm_roll(0.025, 0.).1);
     }
+}
+
+/// The casino staff towers as round sticker figures (no painted art yet).
+fn staff(def: usize, x: f32, y: f32, s: f32, dir: f32, anim: f32, gray: bool) {
+    let mut f = Fig::new(x, y + 1., dir, s * 0.95);
+    let up = if anim > 0. { 6. } else { 0. };
+    let skin = rgb(232, 168, 120);
+    let wood = rgb(140, 100, 65);
+    let c = match def { LADY_LUCK => rgb(60, 170, 100), PIT_BOSS => rgb(45, 45, 60), CARD_SHARK => rgb(60, 90, 170), _ => rgb(170, 40, 50) };
+    f.cap((-4., 16.), (-4., 3.), 3.6, mix(c, INK, 0.45));
+    f.cap((4., 16.), (4., 3.), 3.6, mix(c, INK, 0.45));
+    if def == LADY_LUCK {
+        f.cap((-8., 50.), (-11., 30.), 5., rgb(245, 200, 90)); // long golden hair
+        f.poly(&[(-12., 8.), (12., 8.), (6., 30.), (-6., 30.)], c); // dress
+    } else {
+        f.cap((0., 18.), (0., 29.), 9., c);
+    }
+    f.dot(2., 43., 9.5, skin);
+    f.cap((7.5, 41.5), (7.5, 43.9), 1.3, INK);
+    let hand = (14., 32. + up);
+    match def {
+        LADY_LUCK => {
+            f.cap((-6., 51.), (8., 51.), 4., rgb(245, 200, 90));
+            f.cap((1., 28.), hand, 3., skin);
+            for (dx, dy) in [(0., 4.), (4., 0.), (0., -4.), (-4., 0.)] {
+                f.dot(hand.0 + 3. + dx, hand.1 + 6. + dy, 3., rgb(80, 190, 100)); // four-leaf clover
+            }
+        }
+        PIT_BOSS => {
+            f.cap((-5., 24.), (5., 24.), 1.6, WHITE);
+            f.poly(&[(-8., 51.), (10., 51.), (8., 64.), (-6., 64.)], INK); // top hat
+            f.cap((-11., 51.), (13., 51.), 1.8, INK);
+            f.cap((3., 44.), (11., 44.), 2.2, INK); // shades
+            f.cap((10., 38.), (16., 37.), 1.4, rgb(150, 100, 60)); // cigar
+            f.cap((1., 28.), hand, 3.3, c);
+        }
+        CARD_SHARK => {
+            f.poly(&[(-8., 49.), (12., 49.), (20., 46.), (10., 53.), (-6., 53.)], rgb(70, 170, 110)); // dealer visor
+            f.cap((1., 28.), hand, 3.3, c);
+            for i in 0..3 {
+                let a = i as f32 * 0.35 - 0.35;
+                let (cx, cy) = (hand.0 + 4. + a * 6., hand.1 + 6.);
+                f.poly(&[(cx - 3., cy - 4.), (cx + 3., cy - 4.), (cx + 3. + a * 3., cy + 5.), (cx - 3. + a * 3., cy + 5.)], CREAM);
+            }
+        }
+        _ => {
+            f.cap((-4., 31.), (6., 31.), 2., INK); // bow tie
+            f.dot(1., 31., 2., RED_C);
+            f.cap((-7., 50.), (9., 51.), 3.6, rgb(60, 40, 30)); // slick hair
+            f.cap((1., 28.), hand, 3.3, c);
+            f.cap((hand.0 - 4., hand.1 - 4.), (hand.0 + 22., hand.1 + 8.), 1.2, wood); // croupier's rake
+            f.cap((hand.0 + 20., hand.1 + 3.), (hand.0 + 22., hand.1 + 12.), 1.8, wood);
+        }
+    }
+    f.draw(0., 1., gray);
 }

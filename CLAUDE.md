@@ -6,17 +6,43 @@ An endless casino-themed tower defense game in Rust (macroquad). Your base is a 
 
 - **Two kinds of defense:**
   - **Towers** are placed anywhere off the road, BTD style.
-  - **Troops** walk out of the casino door and fight on the road, Age of War style. Troops that reach the goblin camp loot it for half their cost.
-- **Casino base + gambling:** the bottom-right panel has slots, blackjack (with Double) and roulette. Bets use the same gold that buys defenses. **The house always keeps its edge.** Perks and upgrades must never improve casino-game odds; tests check RTP.
-- **Casino heat** (`casino.rs` `heat_after`, bar in the casino panel's top-right):
+  - **Troops** walk out of the casino door and fight on the road, Age of War style. They **train in a queue** first (max 6; 1s / 1.6s / 3s for basic / melee / heavy; tap an order to cancel for 80% back; Backspace cancels the last). Casino prize troops skip the queue. Survivors **carry over** between waves.
+  - **Goblin camp has health and fights back** (borrowed from the collaborator's BetTheBase). When a wave is cleared, surviving troops **storm the camp**: they charge 3x faster, and the break clock pauses for up to 30s. Smashing it pays 2x the wave-clear bonus and leaves rubble until the next wave rebuilds it, tougher each wave and era. Camp archers shoot the nearest troop within 220px at any time. Troops hold at the camp door (`CAMP_FRONT`) instead of walking in. **Pull back (Z)** marches troops home to the casino door between waves (no siege); they march out when the next wave starts.
+  - **Casino staff towers** (`towers.rs` `LADY_LUCK`..`CROUPIER`, page 2 of the Towers tab): Lady Luck (towers in her range +25% damage), Pit Boss (goblins in range 30% slower, Bronze+), Card Shark (towers in range can hit Thieves), Croupier (kills in range +50% bounty, Medieval+). They shoot cards, have 2x3 upgrade paths (range widens the aura), and are drawn as sticker figures (`towers::staff`). Auras come from `Game::tower_boost`.
+  - **Heroes** (`heroes.rs`, ported from BetTheBase: roster, bonuses, powers and Mark's figure drawings). The 11 are Otzi, Gilgamesh, Ramesses, Leonidas, Joan, Da Vinci, Lincoln, Napoleon, Turing, Roosevelt and Armstrong.
+    - They live in the **Heroes tab** (2 pages), blacked out (silhouettes) until unlocked. A full heat bar or **three stars on the slots** (the ★ replaced the goblin symbol, so the RTP is unchanged) unlocks a random locked hero, preferring your age or earlier. Once all are unlocked, duplicates raise `hero_level`.
+    - Placing a hero is free, one at a time; placing another swaps it. The hero shoots (it can hit Thieves) and gives a passive bonus:
+      - Otzi and Armstrong boost towers.
+      - Gilgamesh, Joan, Leonidas, Napoleon and Roosevelt buff troops spawned while they're out.
+      - Ramesses gives +30% clear gold, Da Vinci makes towers 15% cheaper, Lincoln speeds up training, and Turing slows goblins.
+    - The POWER button above its head has a 40s cooldown. Timed powers set `Game::spell`.
+    - `hero_level` grows every 5 waves with a hero out; power strength is 1.14^(level-1).
+  - When troops smash the camp they march home automatically (`retreat`), and march out with the next wave.
+- **Minimum bet** is 5% of your gold (`casino::min_bet`, at least 5), so tiny bets can't farm heat or prizes.
+- **Casino heat** (`casino.rs` `heat_after`, bar in the casino panel's top-right). The bar is icy blue with frost sparkles when cold ("ICE COLD"), warms through orange to red, and grows flames past 60% ("ON FIRE" past 85%). A full bar summons a hero.
   - Every settled bet adds a bit of heat, a win adds a big chunk, and a loss cools 15% of current heat (it dips but never empties). Gains scale with bet size relative to the bank, so minimum bets can't farm it.
   - After `HEAT_IDLE` (10s) without a bet, heat drains ~2%/s and the bar reads "Cooling... bet to heat up". It doesn't drain while paused.
   - Heat boosts Slot Machine towers: up to 2x payouts and 3x jackpot odds (`end_wave`). The house edge on the casino games themselves is untouched.
+- **Casino prizes** (`casino::Prize`, `slot_prize`, `prize_chance`; game side `award` / `use_prize` / `prize_shelf`):
+  - Small wins pay gold. Big wins can also drop a prize:
+    - slots 777 = Meteor, triple bells = free upgrade, any other triple = free squad;
+    - blackjack natural = free heavy troop, a winning Double = free upgrade;
+    - roulette straight-up 0 = Royal Flush.
+  - The drop chance scales with bet size relative to the bank and with heat, so minimum bets can't farm prizes.
+  - Squads and heavies deploy instantly as the current era's troops. Upgrades, Meteors and Royal Flushes go on a 3-slot shelf in the field's bottom-right; a full shelf cashes the prize in for gold. An Upgrade makes the next tower-popup upgrade free. A Meteor taps a spot on the road (95px blast). A Royal Flush hits every goblin.
+  - Blast damage scales with a current heavy goblin's health (`heavy_hp`).
+  - **Design rule (user-approved):** the house keeps its edge on *gold*; prizes are where players win. Prizes aren't in the balance bot yet.
+- **Special goblins** (`units::THIEF`, `SABOTEUR`; `game::specials`, `wave_plan` kinds 3/4):
+  - Thieves arrive from wave 8 (`THIEF_WAVE`). Towers can't target or splash them; only troops and casino prizes can.
+  - Saboteurs arrive from wave 14 (`SABOTEUR_WAVE`). Every 6s they knock the nearest shooting tower within 130px out for 5s (`Tower::stun`), drawn grey with a countdown badge.
+  - Both scale with the goblin era (`era_mul`).
+  - Every wave containing them is announced during the break before it. The first wave a type ever appears says "NEW ENEMY" (`special_warning`).
+  - Both are procedural for now (hooded thief with a loot sack and mask, goggled saboteur with a lit bomb); painted sheets can be registered as `Key::Unit(Look::Thief, true)` / `Key::Unit(Look::Saboteur, true)`.
 - **Gambling slows the battle:** while a spin or hand is in progress, the battle runs at **0.75x** (`GAMBLE_SLOW` in `game.rs`), because it's hard to manage units and gamble at once. The casino is closed while paused, so pausing can't be used to gamble for free.
 - **Built for endless play and long-term hooks; progression is deliberately slow and deep:**
   - Waves go on forever. Goblin HP compounds 10% per wave (`HP_GROWTH`), there's a boss every 10 waves (6x HP and bounty), goblins age up every 12 waves, and waves 1-3 have no heavies.
   - **The user wants it quite challenging so players feel the need to gamble.** Bounty is tied to goblin *health* (`bounty()`, `BOUNTY_PER_HP`), not troop price. Advanced troops cost roughly 2x more per age, and heavies cost about 5x the basic troop of their age. Stone Age prices stay as they are.
-  - **Balance bot (`src/sim.rs`, test-only):** `cargo test --release balance -- --ignored --nocapture` plays 12 headless runs per map, with and without gambling (a quarter of the bank on red each break), using the real `Game::update`. It's a greedy tower/upgrade buyer with troops for emergencies. It also has a troop-heavy style. Current median death waves: Forest ~29, Sands ~21, Glacier ~13 (troop-heavy Forest ~25, so troops and towers are both worth buying). Retune the knobs (`HP_GROWTH`, `BOUNTY_*`, `CLEAR_BONUS`, `BOSS_HP`, `TROOP_BUFF`, `TROOP_GROWTH`, map `hp_mul`/`speed_mul`) against it. Troops get `TROOP_BUFF` (goblins share `KINDS` but don't get it), plus veteran scaling with the wave (`troop_scale`); without it, troops fall behind the goblin health curve within an era. Note that with the house edge, gambling can't raise the *average* run; it only widens the spread.
+  - **Balance bot (`src/sim.rs`, test-only):** `cargo test --release balance -- --ignored --nocapture` plays 12 headless runs per map, with and without gambling (a quarter of the bank on red each break), using the real `Game::update`. It's a greedy tower/upgrade buyer with troops for emergencies. It also has a troop-heavy style. Current median death waves: Forest ~31, Sands ~19, Glacier ~14 (troop-heavy Forest ~26, so troops and towers are both worth buying). Carry-over troops holding the camp door made short roads easier, which is why Sands/Glacier `hp_mul` are 1.9/2.3. Retune the knobs (`HP_GROWTH`, `BOUNTY_*`, `CLEAR_BONUS`, `BOSS_HP`, `TROOP_BUFF`, `TROOP_GROWTH`, map `hp_mul`/`speed_mul`) against it. Troops get `TROOP_BUFF` (goblins share `KINDS` but don't get it), plus veteran scaling with the wave (`troop_scale`); without it, troops fall behind the goblin health curve within an era. Note that with the house edge, gambling can't raise the *average* run; it only widens the spread.
   - **Six eras:** Stone Age → Bronze Age → Medieval → Gunpowder → Modern → Future (`AGES` in `game.rs`). Each has 3 troop types (cheap ranged, melee, heavy) in `units::KINDS`, and goblins use the same table.
   - Evolving the casino needs a lot of XP (3k / 8k / 18k / 40k / 90k). It unlocks troops, towers (Cold Deck in Bronze, High Roller in Gunpowder, Roulette in Modern) and more casino HP.
   - Each tower has 2 upgrade paths × 3 tiers. BTD crosspathing applies: one path can reach tier 3 and the other caps at 2. There are target modes (First/Last/Strong) and selling refunds 70%.
@@ -112,14 +138,15 @@ An endless casino-themed tower defense game in Rust (macroquad). Your base is a 
 - Bases: `bases::PAINTED` lists painted bases as (goblin?, age, doorway (x, bottom y) image fractions, glow-spot fractions). The doorway x matters because many doors aren't centered, e.g. the Medieval casino and the two-hut Bronze camp (goblins use the right door). Painted bases draw centered on the road's door point with flickering torch glows; eras without art keep the procedural building. Adding one means converting it, registering `Key::Base(goblin, age)` in `sprites::load()` and adding a `PAINTED` row. Done: casinos for every era except Modern (still procedural neon), and goblin camps for every era. If the road's end cap peeks out under a camp, lower its doorway y fraction.
 - Map props: `assets/map_stuff/<biome>_map_assets.jpeg` are 4x2 prop sheets. The converter splits each into 8 tightly cropped images (`<name>_<i>.png`, up to 200px). `maps::painted()` maps every `PropKind` to (biome sheet, cell, width / r, ground line / r, sway?, shadow?). Props draw from their footprint radius `r`, with a code-drawn shadow and a breeze lean for foliage. The cells are: Forest = tree, pine, bush, rock, pond, flowers, mushrooms, dice; Desert = saguaro, mesa, barrel cactus, sandstone, skull, bones, tumbleweed, chips; Arctic = snow pine, small snow pine (used when r < 15.5), snowman, ice rock, frozen pond, frosty tuft, snowdrift, frozen ace.
 - Goblins without their own strip borrow the human one with a green tint. Anything without a strip uses the procedural drawing.
-- Done: Stone Age units (`slinger_caveman`, `goblin_slinger`, `clubber_caveman`, `goblin_caveman`, `dino_rider`, `goblin_dino_rider`), Medieval units (`archer`, `goblin_archer`, `human_knights`, `goblin_knights`, `catapult`/`goblin_catapult` at 1.35 scale) and the towers `dealer_tower`, `dice_cannon_tower`, `slot_machine_tower`, `cold_deck_tower`, `high_roller_tower`. Roulette is still procedural.
+- Done: Stone Age units (`slinger_caveman`, `goblin_slinger`, `clubber_caveman`, `goblin_caveman`, `dino_rider`, `goblin_dino_rider`), Bronze units (`spearman`, `gladiator` (Hoplite), `chariot` at 1.35, each with a `goblin_` twin), Medieval units (`archer`, `goblin_archer`, `human_knights`, `goblin_knights`, `catapult`/`goblin_catapult` at 1.35 scale) and the towers `dealer_tower`, `dice_cannon_tower`, `slot_machine_tower`, `cold_deck_tower`, `high_roller_tower`. Roulette is still procedural.
 
-**Characters are line art, not stacked circles:**
-- `units::person()` draws a side-view body with outlined limbs (thigh/shin, upper arm/forearm), a tapered polygon torso, hats and a face, and returns the hand position so callers attach weapons.
-- Troops, goblins (pointy ears and nose) and the tower characters (Card Dealer, High Roller) all use it.
-- Use `poly()` for outlined shapes.
-- The road has no edge decorations, just the dark outline.
-- The blackjack table is green felt with a wooden rail.
+**Anything without painted art uses round "sticker" figures** (the user prefers the collaborator's BetTheBase style over the old angular line art):
+- `fig.rs` ports BetTheBase's `Fig` builder: a figure is a list of capsules (`cap`, `dot`) and polygons (`poly`) in local units (y up, feet at 0, facing right). One dark outline is drawn under all the fills, like a sticker. `tipped()` rotates around the feet (corpses), and `draw(flash, fade, dim)` handles the hit flash, corpse fade and greyed-out state.
+- `units::fig_unit` draws every troop/goblin look this way. It's used only when `sprites::draw` has no strip; `draw_fallen` is the tip-over death for those units. Goblins get green skin, pointy ears, a long nose and reddened cloth.
+- Proportions follow BetTheBase: head r 9.5 at (2, 43), torso capsule (0, 18)-(0, 28), legs swinging with `sin(walk * 0.16)`.
+- Heroes (`heroes::draw`), the Roulette tower and the Modern casino (`bases::neon`, outlined rounded rects) use the same style.
+- `units::person` (old line-art people) is only left for the code-drawn fallbacks of towers that already have painted strips.
+- The road has no edge decorations, just the dark outline. The blackjack table is green felt with a wooden rail.
 
 **Art polish conventions:**
 - `panel()` draws gradient fills (`rrect_grad`), and `gloss()` gives two-tone shading.

@@ -37,7 +37,7 @@ pub static MAPS: [MapDef; 3] = [
         name: "Snake Eyes Sands", tagline: "A long snake with fewer sweet spots.", difficulty: "Medium", biome: Biome::Desert,
         pts: &[(61., 230.), (180., 230.), (260., 160.), (420., 120.), (760., 120.), (960., 140.), (1080., 220.), (1060., 300.),
                (900., 330.), (560., 300.), (380., 330.), (300., 400.), (420., 440.), (800., 440.), (1100., 420.), (1219., 330.)],
-        hp_mul: 1.6, speed_mul: 1.05, chip_mul: 1.3,
+        hp_mul: 1.9, speed_mul: 1.05, chip_mul: 1.3,
     },
     // Hard: one short sweeping S with long straights hugging the edges. Goblins arrive fast and almost no
     // spot covers more than one stretch of road.
@@ -45,7 +45,7 @@ pub static MAPS: [MapDef; 3] = [
         name: "Cold Deck Glacier", tagline: "Short, icy and brutal. Big chip payouts.", difficulty: "Hard", biome: Biome::Arctic,
         pts: &[(61., 380.), (260., 410.), (470., 380.), (600., 300.), (700., 190.), (820., 120.), (1020., 115.), (1140., 160.),
                (1219., 240.)],
-        hp_mul: 1.85, speed_mul: 1.1, chip_mul: 1.7,
+        hp_mul: 2.3, speed_mul: 1.1, chip_mul: 1.7,
     },
 ];
 

@@ -56,6 +56,12 @@ pub fn load() {
         (Key::Base(true, 4), strip!("modern_age_goblin_camp"), 1.),
         (Key::Base(false, 5), strip!("future_age_casino"), 1.),
         (Key::Base(true, 5), strip!("future_age_goblin_camp"), 1.),
+        (Key::Unit(Look::Spear, false), strip!("spearman"), 1.),
+        (Key::Unit(Look::Spear, true), strip!("goblin_spearman"), 1.),
+        (Key::Unit(Look::Hoplite, false), strip!("gladiator"), 1.),
+        (Key::Unit(Look::Hoplite, true), strip!("goblin_gladiator"), 1.),
+        (Key::Unit(Look::Chariot, false), strip!("chariot"), 1.35),
+        (Key::Unit(Look::Chariot, true), strip!("goblin_chariot"), 1.35),
         (Key::Unit(Look::Archer, false), strip!("archer"), 1.),
         (Key::Unit(Look::Archer, true), strip!("goblin_archer"), 1.),
         (Key::Unit(Look::Knight, false), strip!("human_knights"), 1.),
@@ -166,8 +172,8 @@ pub fn draw(look: Look, x: f32, gy: f32, height: f32, enemy: bool, left: bool, p
 }
 
 /// Draws tower `def` (frame per the tower layout above) standing at (x, gy). Returns false without a strip.
-pub fn draw_tower(def: usize, frame: usize, x: f32, gy: f32, height: f32, flip: bool) -> bool {
-    with_sheet(Key::Tower(def), |sh, _| blit(sh, frame as f32, x, gy, height, flip, WHITE, 0.)).is_some()
+pub fn draw_tower(def: usize, frame: usize, x: f32, gy: f32, height: f32, flip: bool, tint: Color) -> bool {
+    with_sheet(Key::Tower(def), |sh, _| blit(sh, frame as f32, x, gy, height, flip, tint, 0.)).is_some()
 }
 
 /// Draws a base `height` px tall with its doorway (`door_frac` = (x, bottom y) as image fractions)

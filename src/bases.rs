@@ -400,12 +400,17 @@ fn neon(x: f32, y: f32, t: f32, snow: bool) {
         let (d1, d2) = (vec2((a - 0.12).sin(), -(a - 0.12).cos()) * 170., vec2((a + 0.12).sin(), -(a + 0.12).cos()) * 170.);
         draw_triangle(base, base + d1, base + d2, Color::new(1., 0.95, 0.7, 0.08));
     }
-    boxy(l, y - 130., r - l, 130., wall);
+    // rounded sticker shapes: dark outline under each fill
+    let sticker = |x: f32, y: f32, w: f32, h: f32, r: f32, c: Color| {
+        rrect(x - 3., y - 3., w + 6., h + 6., r + 3., INK);
+        rrect(x, y, w, h, r, c);
+    };
+    sticker(l, y - 130., r - l, 132., 18., wall);
     for i in 0..5 {
-        let glow = 0.15 + 0.15 * ((t * 3. + i as f32).sin() * 0.5 + 0.5);
-        draw_rectangle(l + 9. + i as f32 * 24., y - 76., 3., 60., Color::new(1., 0.45, 0.8, glow));
+        let glow = 0.25 + 0.2 * ((t * 3. + i as f32).sin() * 0.5 + 0.5);
+        rrect(l + 10. + i as f32 * 23.5, y - 78., 5., 58., 2.5, Color::new(1., 0.45, 0.8, glow));
     }
-    boxy(l - 4., y - 140., r - l + 8., 10., rgb(240, 200, 70));
+    sticker(l - 6., y - 146., r - l + 12., 18., 9., rgb(240, 200, 70));
     for i in 0..12 {
         let on = ((t * 8.) as i32 + i) % 3 != 0;
         draw_circle(l + 2. + i as f32 * 10.2, y - 135., 2.4, if on { WHITE } else { rgb(190, 140, 60) });
@@ -424,7 +429,7 @@ fn neon(x: f32, y: f32, t: f32, snow: bool) {
     }
     draw_circle(sx, sy, 5., GOLD_C);
     // neon sign
-    panel(x + 1., y - 120., 100., 34., 7., rgb(28, 20, 38));
+    sticker(x + 1., y - 120., 100., 34., 17., rgb(28, 20, 38));
     let flicker = (t * 7.) as i32 % 29 == 0;
     let pink = rgb(255, 95, 185);
     let (tw, size) = (title_w("CASINO", 26.), 26.);
@@ -437,12 +442,11 @@ fn neon(x: f32, y: f32, t: f32, snow: bool) {
     title_at("CASINO", tx, ty, size, if flicker { shade(pink, 0.5) } else { mix(pink, WHITE, 0.45) });
     // glass doors
     let dc = x + 61.;
-    boxy(dc - 24., y - 50., 48., 50., rgb(150, 200, 230));
+    sticker(dc - 24., y - 52., 48., 54., 20., rgb(150, 200, 230)); // round-topped glass doors
     draw_line(dc, y - 50., dc, y, 2.5, GOLD_C);
-    draw_rectangle_lines(dc - 24., y - 50., 48., 50., 3., GOLD_C);
-    draw_line(dc - 18., y - 8., dc - 6., y - 44., 3., Color::new(1., 1., 1., 0.4));
-    draw_line(dc + 6., y - 8., dc + 18., y - 44., 3., Color::new(1., 1., 1., 0.4));
-    draw_rectangle(dc - 30., y - 58., 60., 6., rgb(200, 45, 70)); // awning
+    draw_line(dc - 14., y - 8., dc - 6., y - 40., 3., Color::new(1., 1., 1., 0.45));
+    draw_line(dc + 6., y - 8., dc + 14., y - 40., 3., Color::new(1., 1., 1., 0.45));
+    sticker(dc - 32., y - 64., 64., 9., 4.5, rgb(200, 45, 70)); // awning
 }
 
 // ---------- the goblin camp ----------

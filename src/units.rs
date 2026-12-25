@@ -1,5 +1,6 @@
 //! Marching troops (Age of War style) and their goblin mirror images.
 use crate::gfx::*;
+use crate::fig::Fig;
 use crate::sprites::{self, Pose};
 use macroquad::prelude::*;
 
@@ -11,6 +12,7 @@ pub enum Look {
     Musketeer, Swashbuckler, Cannon,
     Gunner, Riot, Tank,
     Trooper, CyberKnight, Mech,
+    Thief, Saboteur, // special goblins (never troops)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -64,11 +66,16 @@ pub static KINDS: [[Kind; 3]; 6] = [
     ],
 ];
 
+/// Special goblins mixed into later waves (stats are Stone Age; `game::spawn_enemy` scales them by era).
+/// Thieves can't be hit by towers. Saboteurs knock nearby towers out for a few seconds.
+pub static THIEF: Kind = Kind { name: "Thief", look: Look::Thief, shot: Shot::Melee, cost: 0, hp: 70., dmg: 8., range: 6., cooldown: 0.8, speed: 58., size: 12., color: rgb(55, 50, 70) };
+pub static SABOTEUR: Kind = Kind { name: "Saboteur", look: Look::Saboteur, shot: Shot::Melee, cost: 0, hp: 90., dmg: 10., range: 6., cooldown: 1.0, speed: 40., size: 13., color: rgb(150, 95, 50) };
+
 const WOOD: Color = rgb(140, 100, 65);
 const STEEL: Color = rgb(205, 210, 222);
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Hat { Hair, Hood, Helmet, Army, Riot, Visor, TopHat, Crest, Tricorn, Space }
+pub enum Hat { Visor, TopHat } // only the code-drawn tower characters use `person` now
 
 /// What a person looks like; shared by troops, goblins and the tower characters.
 pub struct Body { pub skin: Color, pub shirt: Color, pub pants: Color, pub hat: Hat, pub goblin: bool }
@@ -116,30 +123,6 @@ pub fn person(x: f32, gy: f32, s: f32, dir: f32, b: &Body, walk: f32, arm: f32, 
     blob(head.x, head.y, 7.5 * s, b.skin);
     draw_circle(head.x + dir * 1.2 * s, head.y - 0.6 * s, 6. * s, shade(b.skin, 1.06));
     match b.hat {
-        Hat::Hair => {
-            let hair = rgb(85, 55, 38);
-            for k in 0..4 {
-                let a = -2.6 + k as f32 * 0.45;
-                let base = head + polar(a, 6. * s);
-                tri(base + polar(a - 0.6, 2.5 * s), base + polar(a + 0.6, 2.5 * s), head + polar(a, 11. * s), hair);
-            }
-            draw_line(head.x - dir * 7. * s, head.y - 2. * s, head.x + dir * 6.5 * s, head.y - 3.5 * s, 2. * s, RED_C);
-        }
-        Hat::Hood => {
-            poly(&[head + vec2(dir * 5. * s, -6. * s), head + vec2(-dir * 4. * s, -9. * s), head + vec2(-dir * 13. * s, -1. * s), head + vec2(-dir * 7. * s, 6. * s), head + vec2(-dir * 2. * s, -2. * s)], b.shirt);
-        }
-        Hat::Helmet => {
-            poly(&[head + vec2(dir * 7.5 * s, -1. * s), head + vec2(dir * 5. * s, -7. * s), head + vec2(-dir * 3. * s, -9. * s), head + vec2(-dir * 8. * s, -3. * s), head + vec2(-dir * 7. * s, 3. * s), head + vec2(dir * 7.5 * s, 3. * s)], STEEL);
-            draw_line(head.x + dir * 2. * s, head.y + 0.5 * s, head.x + dir * 7.5 * s, head.y + 0.5 * s, 1.6 * s, INK);
-            stick(head.x - dir * 2. * s, head.y - 8.5 * s, head.x - dir * 9. * s, head.y - 13. * s, 2.2 * s, RED_C);
-        }
-        Hat::Army => {
-            poly(&[head + vec2(dir * 8.5 * s, -1. * s), head + vec2(dir * 5. * s, -7. * s), head + vec2(-dir * 3. * s, -9. * s), head + vec2(-dir * 8.5 * s, -3. * s), head + vec2(-dir * 9. * s, -1. * s)], shade(b.shirt, 0.85));
-        }
-        Hat::Riot => {
-            poly(&[head + vec2(dir * 8. * s, -2. * s), head + vec2(dir * 4. * s, -8.5 * s), head + vec2(-dir * 4. * s, -9. * s), head + vec2(-dir * 8.5 * s, -2. * s), head + vec2(-dir * 7. * s, 5. * s), head + vec2(dir * 3. * s, 5. * s)], rgb(55, 58, 70));
-            draw_rectangle(head.x + if dir > 0. { 2.5 * s } else { -8.5 * s }, head.y - 4. * s, 6. * s, 6. * s, Color::new(0.6, 0.8, 0.95, 0.55));
-        }
         Hat::Visor => {
             draw_line(head.x - dir * 7. * s, head.y - 3.5 * s, head.x + dir * 5. * s, head.y - 4. * s, 2.2 * s, rgb(70, 150, 105));
             poly(&[head + vec2(dir * 3. * s, -5. * s), head + vec2(dir * 12. * s, -3.5 * s), head + vec2(dir * 3. * s, -2.5 * s)], rgb(80, 170, 120));
@@ -150,32 +133,6 @@ pub fn person(x: f32, gy: f32, s: f32, dir: f32, b: &Body, walk: f32, arm: f32, 
             draw_line(head.x - dir * 9. * s, head.y - 5. * s, head.x + dir * 10. * s, head.y - 5. * s, 2.5 * s, c);
             draw_line(head.x - dir * 4.5 * s, head.y - 8. * s, head.x + dir * 5.5 * s, head.y - 8. * s, 2. * s, GOLD_C);
         }
-        Hat::Crest => {
-            let bronze = rgb(205, 150, 70);
-            poly(&[head + vec2(-dir * 1. * s, -7. * s), head + vec2(dir * 3. * s, -12. * s), head + vec2(-dir * 11. * s, -14. * s), head + vec2(-dir * 9. * s, -6. * s)], RED_C);
-            poly(&[head + vec2(dir * 7.5 * s, -1. * s), head + vec2(dir * 5. * s, -7. * s), head + vec2(-dir * 3. * s, -9. * s), head + vec2(-dir * 8. * s, -3. * s), head + vec2(-dir * 7. * s, 4. * s), head + vec2(dir * 1. * s, 3. * s)], bronze);
-            draw_line(head.x + dir * 1. * s, head.y - 2. * s, head.x + dir * 1. * s, head.y + 3. * s, 1.6 * s, INK);
-        }
-        Hat::Tricorn => {
-            let c = rgb(40, 36, 46);
-            poly(&[head + vec2(-dir * 11. * s, -3. * s), head + vec2(dir * 11. * s, -3. * s), head + vec2(dir * 5. * s, -11. * s), head + vec2(-dir * 6. * s, -11. * s)], c);
-            draw_line(head.x - dir * 10. * s, head.y - 4. * s, head.x + dir * 10. * s, head.y - 4. * s, 1.6 * s, GOLD_C);
-        }
-        Hat::Space => {
-            blob(head.x, head.y - 0.5 * s, 8.8 * s, rgb(235, 238, 245));
-            poly(&[head + vec2(dir * 1. * s, -4. * s), head + vec2(dir * 8. * s, -3. * s), head + vec2(dir * 8. * s, 3. * s), head + vec2(dir * 1. * s, 4. * s)], rgb(80, 210, 235));
-            draw_line(head.x + dir * 3. * s, head.y - 2.5 * s, head.x + dir * 6. * s, head.y - 2.5 * s, 1.2 * s, Color::new(1., 1., 1., 0.7));
-            stick(head.x - dir * 3. * s, head.y - 9. * s, head.x - dir * 5. * s, head.y - 14. * s, 0.8 * s, rgb(150, 150, 160));
-        }
-    }
-    if b.hat == Hat::Space {
-        // the visor hides the face
-        let elbow = sh + polar(arm + 0.35, 6. * s);
-        let hand = elbow + polar(arm - 0.15, 6.5 * s);
-        stick(sh.x, sh.y, elbow.x, elbow.y, 3.4 * s, b.shirt);
-        stick(elbow.x, elbow.y, hand.x, hand.y, 2.8 * s, shade(b.shirt, 0.9));
-        blob(hand.x, hand.y, 2.2 * s, shade(b.shirt, 0.8));
-        return hand;
     }
     // face
     let eye = head + vec2(dir * 3.6 * s, -0.8 * s);
@@ -202,6 +159,7 @@ pub fn person(x: f32, gy: f32, s: f32, dir: f32, b: &Body, walk: f32, arm: f32, 
 
 /// `windup` = about to attack (stopped, attack almost ready); picks the windup frame for sprite units.
 /// `left` = facing left (follows the road direction, so units never walk backwards).
+/// Units without painted art are drawn as round sticker figures (`fig_unit`).
 #[allow(clippy::too_many_arguments)]
 pub fn draw_figure(k: &Kind, x: f32, gy: f32, s: f32, enemy: bool, left: bool, walk: f32, attack: f32, flash: bool, windup: bool) {
     let pose = if attack > 0.15 {
@@ -219,277 +177,358 @@ pub fn draw_figure(k: &Kind, x: f32, gy: f32, s: f32, enemy: bool, left: bool, w
         return;
     }
     let dir = if left { -1. } else { 1. };
-    let tint = |c: Color| if flash { WHITE } else if enemy { Color::new(c.r * 0.75 + 0.2, c.g * 0.5, c.b * 0.45, 1.) } else { c };
-    let skin = if flash { WHITE } else if enemy { rgb(150, 190, 95) } else { rgb(240, 200, 165) };
     let x = if k.shot == Shot::Melee { x + dir * attack * 25. * s } else { x };
-    match k.look {
-        Look::Catapult => catapult(x, gy, s, dir, tint(k.color), attack),
-        Look::Tank => tank(x, gy, s, dir, tint(k.color), attack),
-        Look::Cannon => cannon(x, gy, s, dir, tint(k.color), walk, attack),
-        Look::Mech => mech(x, gy, s, dir, tint(k.color), walk, attack, enemy),
-        Look::Chariot => {
-            let (cart, horse) = (x - dir * 12. * s, x + dir * 16. * s);
-            horse_draw(horse, gy, s, dir, if flash { WHITE } else if enemy { rgb(95, 80, 70) } else { rgb(150, 105, 70) }, walk);
-            stick(cart, gy - 14. * s, horse - dir * 8. * s, gy - 20. * s, 1.8 * s, WOOD);
-            soldier(Look::Spear, cart + dir * 1. * s, gy - 10. * s, s * 0.85, dir, skin, tint(rgb(175, 60, 55)), 0., attack, enemy, true);
-            chariot_cart(cart, gy, s, dir, tint(k.color), walk);
-        }
-        Look::DinoRider => {
-            let bob = (walk * 8.).sin().abs() * 3. * s;
-            dino(x, gy, s, dir, tint(k.color), walk);
-            soldier(Look::Caveman, x - dir * 3. * s, gy - 26. * s - bob, s * 0.85, dir, skin, tint(rgb(175, 115, 75)), 0., attack, enemy, true);
-        }
-        look => soldier(look, x, gy, s, dir, skin, tint(k.color), walk, attack, enemy, false),
+    let mut f = Fig::new(x, gy, dir, s);
+    fig_unit(&mut f, k, enemy, walk * 60., (attack / 0.3).clamp(0., 1.), windup);
+    f.draw(if flash { 1. } else { 0. }, 1., false);
+}
+
+/// The fallen version of a unit without painted art: it tips over and fades (`t` = seconds since death).
+pub fn draw_fallen(k: &Kind, x: f32, gy: f32, s: f32, enemy: bool, left: bool, t: f32) {
+    let tip = (t / 0.3).min(1.) * std::f32::consts::FRAC_PI_2;
+    let fade = (1. - (t - 0.6) / 0.5).clamp(0., 1.);
+    let mut f = Fig::new(x, gy, if left { -1. } else { 1. }, s).tipped(tip);
+    fig_unit(&mut f, k, enemy, 0., 0., false);
+    f.draw(0., fade, false);
+}
+
+const SKIN: Color = rgb(232, 168, 120);
+const GOBLIN_SKIN: Color = rgb(140, 185, 90);
+const BRONZE: Color = rgb(193, 127, 58);
+const GUNMETAL: Color = rgb(93, 88, 100);
+const SUIT: Color = rgb(233, 237, 242);
+const FUR: Color = rgb(156, 90, 53);
+const STONE: Color = rgb(150, 145, 140);
+
+fn legs(f: &mut Fig, walk: f32, c: Color) {
+    legs_at(f, 0., walk, c);
+}
+
+fn legs_at(f: &mut Fig, x: f32, walk: f32, c: Color) {
+    let a = (walk * 0.16).sin() * 7.;
+    f.cap((x - 4., 16.), (x - 4. + a, 3.), 3.6, c);
+    f.cap((x + 4., 16.), (x + 4. - a, 3.), 3.6, c);
+}
+
+/// Head with an eye; goblins get pointy ears and a long nose. `(x, y)` is the head's centre.
+fn head(f: &mut Fig, x: f32, y: f32, goblin: bool) {
+    let skin = if goblin { GOBLIN_SKIN } else { SKIN };
+    if goblin {
+        f.poly(&[(x - 5., y + 4.), (x - 17., y + 9.), (x - 6., y - 3.)], skin);
+    }
+    f.dot(x, y, 9.5, skin);
+    if goblin {
+        f.cap((x + 7., y - 1.), (x + 13., y - 4.), 2.6, skin);
+    }
+    f.cap((x + 5.5, y - 1.), (x + 5.5, y + 1.4), 1.3, INK);
+}
+
+/// A plain body: legs, torso, head. Returns the sleeve colour for the arm.
+fn body(f: &mut Fig, walk: f32, cloth: Color, pants: Color, goblin: bool) {
+    legs(f, walk, pants);
+    f.cap((0., 18.), (0., 28.), 8.5, cloth);
+    head(f, 2., 43., goblin);
+}
+
+fn arm(f: &mut Fig, hand: (f32, f32), c: Color) {
+    f.cap((1., 28.), hand, 3.3, c);
+}
+
+fn wheels(f: &mut Fig, at: &[f32], r: f32, walk: f32) {
+    for &x in at {
+        f.dot(x, r, r, rgb(120, 85, 55));
+        let (c, s) = ((walk * 0.12).cos() * r * 0.7, (walk * 0.12).sin() * r * 0.7);
+        f.cap((x - c, r - s), (x + c, r + s), 1.2, INK);
+        f.dot(x, r, r * 0.3, STEEL);
     }
 }
 
-/// A troop/goblin: a `person` plus the weapon for its look.
-#[allow(clippy::too_many_arguments)]
-fn soldier(look: Look, x: f32, gy: f32, s: f32, dir: f32, skin: Color, shirt: Color, walk: f32, attack: f32, enemy: bool, seated: bool) {
-    let polar = |a: f32, len: f32| vec2(dir * a.cos(), a.sin()) * len;
-    let k = attack / 0.3; // 1 right after striking, easing back to 0
-    let sw = (walk * 10.).sin();
-    let hat = match look {
-        Look::Archer => Hat::Hood,
-        Look::Knight => Hat::Helmet,
-        Look::Gunner => Hat::Army,
-        Look::Riot => Hat::Riot,
-        Look::Hoplite => Hat::Crest,
-        Look::Musketeer | Look::Swashbuckler => Hat::Tricorn,
-        Look::Trooper | Look::CyberKnight => Hat::Space,
-        _ => Hat::Hair,
-    };
-    let pants = match look {
-        Look::Slinger | Look::Caveman | Look::DinoRider | Look::Spear => shade(shirt, 0.7),
-        Look::Knight => rgb(150, 155, 170),
-        Look::Hoplite => rgb(150, 110, 70),
-        Look::Musketeer => rgb(225, 220, 205),
-        Look::Trooper => rgb(190, 195, 210),
-        Look::CyberKnight => rgb(45, 48, 62),
-        _ => rgb(70, 68, 80),
-    };
-    let ready = attack < 0.1; // between shots/throws
-    let arm = match look {
-        Look::Caveman | Look::Knight | Look::Riot | Look::Swashbuckler | Look::CyberKnight => if attack > 0. { 0.9 - 2.1 * k } else { 0.25 + sw * 0.25 },
-        Look::Archer => -0.05,
-        Look::Gunner | Look::Musketeer | Look::Trooper => 0.05,
-        Look::Hoplite => 0.1,
-        Look::Spear => if ready { -1.3 } else { 0.7 },
-        _ => 0.15 + sw * 0.15,
-    };
-    let body = Body { skin, shirt, pants, hat, goblin: enemy };
-    let y = gy - sw.abs() * 2. * s;
-    if look == Look::Knight {
-        // shield worn on the near side
-        let c = vec2(x + dir * 8. * s, y - 20. * s);
-        poly(&[c + vec2(-5. * s, -7. * s), c + vec2(5. * s, -7. * s), c + vec2(5. * s, 2. * s), c + vec2(0., 9. * s), c + vec2(-5. * s, 2. * s)], rgb(205, 170, 70));
-        draw_line(c.x, c.y - 6. * s, c.x, c.y + 7. * s, 2. * s, RED_C);
-        draw_line(c.x - 4.5 * s, c.y - 2. * s, c.x + 4.5 * s, c.y - 2. * s, 2. * s, RED_C);
-    }
-    let hand = person(x, gy, s, dir, &body, walk, arm, seated);
-    match look {
-        Look::Slinger => {
-            // sling whirls in a circle above the hand
-            let a = walk * 12. + attack * 30. + 1.;
-            let pouch = hand + vec2(dir * 2. * s, -9. * s) + vec2(a.cos() * 7., a.sin() * 3.5) * s;
-            draw_line(hand.x, hand.y, pouch.x, pouch.y, 1.3 * s, rgb(95, 70, 50));
-            gloss(pouch.x, pouch.y, 2.6 * s, rgb(150, 150, 155));
-        }
-        Look::Caveman | Look::DinoRider => {
-            let tip = hand + polar(arm - 1.25, 15. * s);
-            stick(hand.x, hand.y, tip.x, tip.y, 2.6 * s, WOOD);
-            gloss(tip.x, tip.y, 4. * s, WOOD);
-            draw_circle(tip.x + 1.5 * s, tip.y - 1.5 * s, 1. * s, shade(WOOD, 0.7));
-        }
-        Look::Knight => {
-            let d = polar(arm - 1.35, 1.);
-            let tip = hand + d * 18. * s;
-            stick(hand.x, hand.y, tip.x, tip.y, 1.8 * s, STEEL);
-            let g = hand + d * 2.5 * s;
-            let n = vec2(-d.y, d.x) * 4. * s;
-            stick(g.x - n.x, g.y - n.y, g.x + n.x, g.y + n.y, 1.6 * s, GOLD_C);
-        }
-        Look::Archer => {
-            let (top, mid, bot) = (hand + vec2(-dir * 2. * s, -11. * s), hand + vec2(dir * 2.5 * s, 0.), hand + vec2(-dir * 2. * s, 11. * s));
-            stick(top.x, top.y, mid.x, mid.y, 2. * s, WOOD);
-            stick(mid.x, mid.y, bot.x, bot.y, 2. * s, WOOD);
-            let pull = if attack > 0.15 { 0. } else { 7. * s }; // string drawn back between shots
-            let nock = hand + vec2(-dir * pull, 0.);
-            draw_line(top.x, top.y, nock.x, nock.y, 1., CREAM);
-            draw_line(nock.x, nock.y, bot.x, bot.y, 1., CREAM);
-            if pull > 0. {
-                stick(nock.x, nock.y, hand.x + dir * 6. * s, hand.y, 1. * s, WOOD);
+/// Builds the figure for `k`. `walk` grows while walking; `swing` runs 1 -> 0 right after an attack.
+fn fig_unit(f: &mut Fig, k: &Kind, goblin: bool, walk: f32, swing: f32, windup: bool) {
+    let cloth = if goblin { Color::new(k.color.r * 0.75 + 0.2, k.color.g * 0.5, k.color.b * 0.45, 1.) } else { k.color };
+    let dark = mix(cloth, INK, 0.3);
+    let skin = if goblin { GOBLIN_SKIN } else { SKIN };
+    let hit = if swing > 0. { (1. - (swing - 0.5).abs() * 2.).max(0.) } else { 0. }; // thrust 0 -> 1 -> 0
+    let raise = if windup { 1. } else { 0. };
+    match k.look {
+        Look::Slinger | Look::Caveman => {
+            legs(f, walk, skin);
+            f.poly(&[(-9., 13.), (9., 13.), (7., 29.), (-7., 29.)], FUR);
+            head(f, 2., 43., goblin);
+            f.cap((-6., 50.), (7., 51.), 4., rgb(90, 55, 35)); // shaggy hair
+            if k.look == Look::Slinger {
+                let a = walk * 0.2 + swing * 6.;
+                let hand = (8., 38. + raise * 6.);
+                arm(f, hand, skin);
+                f.dot(hand.0 + a.cos() * 7., hand.1 + 6. + a.sin() * 3., 2.6, STONE);
+            } else {
+                let t = 1.4 - 2. * hit - raise * 0.8;
+                let hand = (4. + 12. * t.cos(), 28. + 12. * t.sin());
+                f.cap(hand, (hand.0 + 16. * (t + 0.5).cos(), hand.1 + 16. * (t + 0.5).sin()), 3.6, WOOD);
+                arm(f, hand, skin);
             }
         }
-        Look::Gunner => {
-            let (back, front) = (hand + vec2(-dir * 9. * s, 1. * s), hand + vec2(dir * 11. * s, -1. * s));
-            stick(back.x, back.y, front.x, front.y, 2.4 * s, rgb(60, 62, 58));
-            stick(back.x, back.y, back.x + dir * 4. * s, back.y + 2. * s, 3.5 * s, WOOD);
-            if attack > 0.2 {
-                let f = front + vec2(dir * 4. * s, 0.);
-                draw_circle(f.x, f.y, 5. * s, Color::new(1., 0.85, 0.4, 0.5));
-                blob(f.x, f.y, 2.5 * s, rgb(255, 230, 140));
+        Look::DinoRider => {
+            let g = (walk * 0.13).sin() * 8.;
+            for (dx, d) in [(-10., g), (10., -g)] {
+                f.cap((dx, 22.), (dx + d, 3.), 4.5, mix(cloth, INK, 0.15));
             }
-        }
-        Look::Riot => {
-            let tip = hand + polar(arm - 1.2, 12. * s);
-            stick(hand.x, hand.y, tip.x, tip.y, 2.2 * s, rgb(45, 45, 55));
-            let sx = x + dir * 11. * s;
-            poly(&[vec2(sx - 3. * s, y - 37. * s), vec2(sx + 3. * s, y - 37. * s), vec2(sx + 3. * s, y - 4. * s), vec2(sx - 3. * s, y - 4. * s)], Color::new(0.68, 0.8, 0.9, 1.));
-            draw_line(sx, y - 34. * s, sx, y - 8. * s, 1.5 * s, Color::new(1., 1., 1., 0.6));
+            f.cap((-30., 30.), (-14., 26.), 5., cloth); // tail
+            f.cap((-14., 26.), (14., 28.), 13., cloth);
+            f.cap((16., 34.), (26., 46.), 7., cloth);
+            f.cap((24., 48.), (36., 46.), 6., cloth);
+            f.cap((32., 44.), (34., 44.), 1.3, INK);
+            // rider
+            f.cap((-2., 40.), (-1., 50.), 7., FUR);
+            head(f, 0., 63., goblin);
+            let t = 1.3 - 2. * hit;
+            let hand = (4. + 10. * t.cos(), 50. + 10. * t.sin());
+            f.cap(hand, (hand.0 + 14. * (t + 0.5).cos(), hand.1 + 14. * (t + 0.5).sin()), 3.2, WOOD);
+            f.cap((0., 50.), hand, 3., skin);
         }
         Look::Spear => {
+            body(f, walk, CREAM, skin, goblin);
+            f.cap((-7., 20.), (7., 20.), 1.8, cloth);
+            f.cap((-6., 48.), (9., 48.), 1.8, BRONZE);
+            let ready = swing < 0.3;
             if ready {
-                let d = polar(-0.5, 1.);
-                let (tail, tip) = (hand - d * 10. * s, hand + d * 14. * s);
-                stick(tail.x, tail.y, tip.x, tip.y, 1.4 * s, WOOD);
-                let n = vec2(-d.y, d.x) * 2.2 * s;
-                draw_triangle(tip + d * 5. * s, tip + n, tip - n, rgb(205, 150, 70));
+                let up = 4. + raise * 6.;
+                f.cap((-16., 40. + up), (24., 46. + up), 1.5, WOOD);
+                f.poly(&[(23., 49.5 + up), (32., 47.5 + up), (24., 43. + up)], BRONZE);
+                arm(f, (-2., 44. + up), skin);
+            } else {
+                arm(f, (16., 34.), skin);
             }
         }
         Look::Hoplite => {
-            let (tail, tip) = (hand - vec2(dir * 12. * s, 0.), hand + vec2(dir * 16. * s, -1. * s));
-            stick(tail.x, tail.y, tip.x, tip.y, 1.5 * s, WOOD);
-            draw_triangle(tip + vec2(dir * 5. * s, 0.), tip + vec2(0., -2. * s), tip + vec2(0., 2. * s), rgb(205, 150, 70));
-            let c = vec2(x + dir * 7. * s, y - 20. * s);
-            blob(c.x, c.y, 9. * s, rgb(205, 150, 70));
-            draw_circle_lines(c.x, c.y, 6.5 * s, 1.5 * s, shade(rgb(205, 150, 70), 0.75));
-            gloss(c.x, c.y, 2.5 * s, rgb(230, 185, 95));
+            legs(f, walk, BRONZE);
+            f.poly(&[(-9., 12.), (9., 12.), (7., 24.), (-7., 24.)], cloth);
+            f.cap((0., 23.), (0., 29.), 8.5, BRONZE);
+            head(f, 2., 43., goblin);
+            f.poly(&[(-7., 36.), (-7., 48.), (2., 54.), (11., 50.), (13., 45.5), (1., 45.5), (-1., 37.)], BRONZE);
+            f.cap((8., 56.), (-4., 57.), 2.8, cloth);
+            f.cap((-4., 57.), (-10., 47.), 2.8, cloth);
+            let x = hit * 10. - raise * 4.;
+            f.cap((-10. + x, 27.), (30. + x, 33.), 1.6, WOOD);
+            f.poly(&[(29. + x, 36.), (39. + x, 34.), (30. + x, 29.)], BRONZE);
+            f.dot(9., 22., 11., BRONZE);
+            f.dot(9., 22., 7.5, cloth);
+            f.dot(9., 22., 2.8, GOLD_C);
         }
-        Look::Musketeer => {
-            let (back, front) = (hand + vec2(-dir * 10. * s, 1. * s), hand + vec2(dir * 16. * s, -2. * s));
-            stick(back.x, back.y, hand.x + dir * 4. * s, hand.y, 2.8 * s, WOOD);
-            stick(hand.x, hand.y - 0.5 * s, front.x, front.y, 1.4 * s, rgb(90, 92, 98));
-            if attack > 0.05 {
-                let f = front + vec2(dir * 3. * s, 0.);
-                for i in 0..3 {
-                    let r = (3. + i as f32 * 2.5) * s * (1.4 - k * 0.4);
-                    draw_circle(f.x + dir * i as f32 * 4. * s, f.y - i as f32 * 2. * s, r, Color::new(0.85, 0.85, 0.85, 0.5 * k));
-                }
-                if attack > 0.2 {
-                    blob(f.x, f.y, 2.5 * s, rgb(255, 230, 140));
-                }
+        Look::Chariot => {
+            // horse in front, cart and driver behind
+            let coat = if goblin { rgb(110, 95, 85) } else { rgb(150, 105, 70) };
+            let x = 14.;
+            let g = (walk * 0.13).sin() * 9.;
+            for (dx, d) in [(-14., g), (-9., -g), (9., -g), (14., g)] {
+                f.cap((x + dx, 22.), (x + dx + d, 4.), 3.4, mix(coat, INK, 0.15));
+            }
+            f.cap((x - 13., 32.), (x + 12., 33.), 11., coat);
+            f.cap((x + 15., 37.), (x + 24., 54.), 6., coat);
+            f.cap((x + 24., 56.), (x + 34., 50.), 4.6, coat);
+            f.cap((x + 14., 46.), (x + 20., 62.), 2.5, INK);
+            f.cap((x + 28., 56.), (x + 28., 57.), 1.2, INK);
+            f.cap((-14., 26.), (2., 30.), 1.8, WOOD);
+            wheels(f, &[-22.], 12., walk);
+            f.poly(&[(-34., 20.), (-10., 20.), (-12., 36.), (-32., 36.)], cloth);
+            f.cap((-22., 38.), (-22., 46.), 6.5, BRONZE);
+            head(f, -20., 58., goblin);
+            f.cap((-27., 63.), (-14., 64.), 2.5, BRONZE);
+            let t = 0.5 - 0.6 * hit;
+            f.cap((-22., 46.), (-22. + 14. * t.cos(), 46. + 14. * t.sin()), 2.8, skin);
+            f.cap((-30. + 14. * t.cos(), 40. + 10. * t.sin()), (-4. + 30. * t.cos(), 46. + 16. * t.sin()), 1.4, WOOD);
+        }
+        Look::Archer => {
+            body(f, walk, cloth, dark, goblin);
+            f.poly(&[(-10., 38.), (-9., 50.), (1., 55.), (10., 50.), (11., 44.), (-3., 46.), (-4., 37.)], mix(cloth, INK, 0.15));
+            f.cap((-9., 22.), (-12., 38.), 3., WOOD); // quiver
+            let pull = if swing > 0.4 { 0. } else { 6. };
+            let (bx, by) = (16., 34.);
+            f.cap((bx, by - 13.), (bx + 5., by), 1.6, WOOD);
+            f.cap((bx + 5., by), (bx, by + 13.), 1.6, WOOD);
+            f.cap((bx - 1., by - 12.), (bx - pull, by), 0.6, CREAM);
+            f.cap((bx - pull, by), (bx - 1., by + 12.), 0.6, CREAM);
+            arm(f, (bx, by), cloth);
+        }
+        Look::Knight => {
+            legs(f, walk, STEEL);
+            f.cap((0., 18.), (0., 28.), 9., STEEL);
+            f.cap((-6., 21.), (7., 21.), 2., cloth);
+            f.dot(2., 44., 11., STEEL);
+            f.cap((4., 43.), (11., 43.), 1.6, INK); // visor slit
+            if goblin {
+                f.poly(&[(-6., 47.), (-17., 53.), (-7., 40.)], GOBLIN_SKIN);
+            }
+            let t = 1.5 - 2.2 * hit + raise * 0.8;
+            let hand = (4. + 12. * t.cos(), 28. + 12. * t.sin());
+            f.cap(hand, (hand.0 + 22. * t.cos(), hand.1 + 22. * t.sin()), 2.2, STEEL);
+            f.cap((hand.0 + 3. * (t + 1.57).cos(), hand.1 + 3. * (t + 1.57).sin()), (hand.0 - 3. * (t + 1.57).cos(), hand.1 - 3. * (t + 1.57).sin()), 1.6, GOLD_C);
+            arm(f, hand, STEEL);
+            f.poly(&[(4., 32.), (16., 32.), (16., 18.), (10., 10.), (4., 18.)], cloth);
+            f.cap((10., 30.), (10., 14.), 1.6, GOLD_C);
+        }
+        Look::Catapult => {
+            wheels(f, &[-16., 16.], 8., walk);
+            f.cap((-24., 14.), (24., 14.), 4., WOOD);
+            f.poly(&[(-6., 14.), (6., 14.), (2., 36.), (-2., 36.)], WOOD);
+            let a = 2.4 - 1.6 * hit - raise * 0.4; // arm angle from the pivot
+            let end = (2. + 30. * a.cos(), 34. + 30. * a.sin());
+            f.cap((2., 34.), end, 2.4, WOOD);
+            f.dot(end.0, end.1, 5., GUNMETAL);
+            if swing < 0.4 {
+                f.dot(end.0, end.1 + 3., 4., STONE);
             }
         }
-        Look::Swashbuckler => {
-            let d = polar(arm - 1.3, 1.);
-            let n = vec2(-d.y, d.x) * dir;
-            let (mid, tip) = (hand + d * 9. * s + n * 1.5 * s, hand + d * 16. * s + n * 4. * s);
-            stick(hand.x, hand.y, mid.x, mid.y, 1.8 * s, STEEL);
-            stick(mid.x, mid.y, tip.x, tip.y, 1.5 * s, STEEL);
-            draw_circle_lines(hand.x, hand.y, 3. * s, 1.4 * s, GOLD_C);
-        }
-        Look::Trooper => {
-            let (back, front) = (hand + vec2(-dir * 7. * s, 1. * s), hand + vec2(dir * 12. * s, -1. * s));
-            stick(back.x, back.y, front.x, front.y, 2.8 * s, rgb(235, 238, 245));
-            draw_line(hand.x, hand.y - 0.3 * s, front.x, front.y - 0.3 * s, 1. * s, rgb(80, 220, 240));
-            if attack > 0.15 {
-                draw_circle(front.x + dir * 3. * s, front.y, 6. * s, Color::new(0.3, 0.9, 1., 0.45));
-                blob(front.x + dir * 3. * s, front.y, 2.2 * s, rgb(200, 250, 255));
+        Look::Musketeer | Look::Swashbuckler => {
+            let coat = if k.look == Look::Musketeer { cloth } else { mix(cloth, WHITE, 0.25) };
+            body(f, walk, coat, rgb(225, 220, 205), goblin);
+            if k.look == Look::Musketeer {
+                // tricorn
+                f.poly(&[(-11., 47.), (14., 47.), (10., 55.), (2., 52.), (-7., 55.)], INK);
+                let kick = -5. * swing;
+                f.cap((-6. + kick, 29.), (6. + kick, 33.), 3., WOOD);
+                f.cap((6. + kick, 33.), (24. + kick, 35.), 2.2, WOOD);
+                f.cap((10. + kick, 35.5), (36. + kick, 37.5), 1.4, STEEL);
+                arm(f, (12. + kick, 32.), coat);
+                if swing > 0.7 {
+                    f.dot(39. + kick, 37.5, 3.5, rgb(255, 230, 140));
+                }
+            } else {
+                f.cap((-8., 50.), (8., 51.), 3.8, RED_C); // bandana
+                f.cap((-8., 50.), (-13., 44.), 1.6, RED_C);
+                let x = 14. + hit * 9. - raise * 4.;
+                f.cap((x, 25.), (x + 9., 32.), 1.7, STEEL);
+                f.cap((x + 9., 32.), (x + 14., 41.), 1.5, STEEL);
+                f.dot(x, 25., 2.8, GOLD_C);
+                arm(f, (x, 25.), coat);
             }
         }
-        Look::CyberKnight => {
-            let tip = hand + polar(arm - 1.35, 19. * s);
-            draw_line(hand.x, hand.y, tip.x, tip.y, 6. * s, Color::new(0.3, 0.9, 1., 0.3));
-            draw_line(hand.x, hand.y, tip.x, tip.y, 2.4 * s, rgb(120, 235, 255));
-            draw_line(hand.x, hand.y, tip.x, tip.y, 1. * s, WHITE);
-            blob(hand.x, hand.y, 2.4 * s, rgb(60, 62, 75));
+        Look::Cannon => {
+            let kick = -6. * swing;
+            f.cap((-14. + kick, 18.), (26. + kick, 26.), 6.5, GUNMETAL);
+            f.cap((26. + kick, 26.), (29. + kick, 26.5), 7.5, GUNMETAL);
+            wheels(f, &[0.], 11., walk);
+            if swing > 0.6 {
+                f.dot(36. + kick, 25., 5., rgb(255, 210, 120));
+            }
+            // a small gunner standing behind it
+            legs_at(f, -30., walk, rgb(225, 220, 205));
+            f.cap((-30., 18.), (-30., 27.), 7.5, cloth);
+            head(f, -28., 41., goblin);
+            f.poly(&[(-38., 45.), (-17., 45.), (-20., 52.), (-28., 50.), (-35., 52.)], INK);
+            f.cap((-29., 26.), (-18., 21.), 2.8, cloth);
         }
-        _ => {}
-    }
-}
-
-fn horse_draw(x: f32, gy: f32, s: f32, dir: f32, c: Color, walk: f32) {
-    let p = |dx: f32, dy: f32| vec2(x + dir * dx * s, gy + dy * s);
-    let g = (walk * 12.).sin();
-    let dark = shade(c, 0.78);
-    for (hx, ph, col) in [(-9., g, dark), (8., -g, dark), (-7., -g, c), (10., g, c)] {
-        let hip = p(hx, -17.);
-        let knee = p(hx + ph * 3., -9.);
-        let hoof = vec2(x + dir * (hx + ph * 6.) * s, gy - 1.5 * s);
-        stick(hip.x, hip.y, knee.x, knee.y, 2.8 * s, col);
-        stick(knee.x, knee.y, hoof.x, hoof.y, 2.4 * s, col);
-    }
-    stick(p(-13., -22.).x, p(-13., -22.).y, p(-19., -12.).x, p(-19., -12.).y, 2.5 * s, rgb(70, 50, 40));
-    poly(&[p(-14., -25.), p(9., -27.), p(14., -21.), p(10., -15.), p(-13., -15.)], c);
-    poly(&[p(8., -25.), p(14., -36.), p(18., -36.), p(15., -22.)], c);
-    poly(&[p(14., -38.), p(24., -33.), p(23., -29.), p(14., -32.)], c);
-    draw_line(p(10., -27.).x, p(10., -27.).y, p(14., -38.).x, p(14., -38.).y, 2.5 * s, rgb(70, 50, 40));
-    draw_circle(p(17., -35.).x, p(17., -35.).y, 1.2 * s, INK);
-}
-
-fn chariot_cart(x: f32, gy: f32, s: f32, dir: f32, c: Color, walk: f32) {
-    let p = |dx: f32, dy: f32| vec2(x + dir * dx * s, gy + dy * s);
-    poly(&[p(-10., -22.), p(8., -22.), p(10., -10.), p(-10., -10.)], c);
-    draw_line(p(-9., -19.).x, p(-9., -19.).y, p(8., -19.).x, p(8., -19.).y, 1.5 * s, shade(c, 0.7));
-    let (wx, wy) = (x, gy - 9. * s);
-    blob(wx, wy, 9. * s, shade(c, 0.6));
-    draw_circle(wx, wy, 7. * s, WOOD);
-    for k in 0..4 {
-        let a = walk * 6. * dir + k as f32 * std::f32::consts::FRAC_PI_4;
-        draw_line(wx - a.cos() * 7. * s, wy - a.sin() * 7. * s, wx + a.cos() * 7. * s, wy + a.sin() * 7. * s, 1.3 * s, shade(WOOD, 0.6));
-    }
-    blob(wx, wy, 2. * s, GOLD_C);
-}
-
-fn cannon(x: f32, gy: f32, s: f32, dir: f32, c: Color, walk: f32, attack: f32) {
-    let p = |dx: f32, dy: f32| vec2(x + dir * dx * s, gy + dy * s);
-    let recoil = attack * 14.;
-    poly(&[p(-24. - recoil, -10.), p(6. - recoil, -16.), p(10. - recoil, -9.), p(-22. - recoil, -3.)], c);
-    let (base, muzzle) = (p(-10. - recoil, -16.), p(26. - recoil, -24.));
-    stick(base.x, base.y, muzzle.x, muzzle.y, 7. * s, rgb(60, 60, 68));
-    blob(base.x, base.y, 5. * s, rgb(60, 60, 68));
-    draw_line(base.x, base.y - 3. * s, muzzle.x, muzzle.y - 3. * s, 1.4 * s, Color::new(1., 1., 1., 0.25));
-    let w = p(-6. - recoil, -9.);
-    blob(w.x, w.y, 9. * s, shade(c, 0.6));
-    draw_circle(w.x, w.y, 7. * s, WOOD);
-    for k in 0..4 {
-        let a = walk * 5. * dir + k as f32 * std::f32::consts::FRAC_PI_4;
-        draw_line(w.x - a.cos() * 7. * s, w.y - a.sin() * 7. * s, w.x + a.cos() * 7. * s, w.y + a.sin() * 7. * s, 1.3 * s, shade(WOOD, 0.6));
-    }
-    if attack > 0.05 {
-        let k = attack / 0.3;
-        for i in 0..4 {
-            let r = (5. + i as f32 * 3.) * s * (1.5 - k * 0.5);
-            draw_circle(muzzle.x + dir * (6. + i as f32 * 5.) * s, muzzle.y - i as f32 * 3. * s, r, Color::new(0.85, 0.85, 0.85, 0.5 * k));
+        Look::Gunner => {
+            let drab = mix(rgb(107, 115, 69), cloth, 0.35);
+            body(f, walk, drab, mix(drab, INK, 0.3), goblin);
+            f.poly(&[(-9., 44.), (-7., 52.), (2., 56.), (11., 52.), (13., 44.)], drab);
+            f.cap((-8., 45.), (13., 45.), 1.4, cloth);
+            let k = -4. * swing;
+            f.cap((-6. + k, 30.), (6. + k, 33.), 3., WOOD);
+            f.cap((6. + k, 33.), (32. + k, 34.), 1.7, GUNMETAL);
+            arm(f, (11. + k, 31.), drab);
+            if swing > 0.6 {
+                f.dot(35. + k, 34., 3.5, rgb(255, 230, 140));
+            }
         }
-        if attack > 0.2 {
-            blob(muzzle.x + dir * 4. * s, muzzle.y, 5. * s, rgb(255, 230, 140));
+        Look::Riot => {
+            body(f, walk, rgb(70, 78, 95), rgb(50, 55, 68), goblin);
+            f.dot(2., 45., 10.5, rgb(60, 66, 80));
+            f.cap((5., 43.), (12., 43.), 4., rgb(160, 200, 225)); // visor
+            let t = 1.3 - 2. * hit;
+            let hand = (4. + 11. * t.cos(), 28. + 11. * t.sin());
+            f.cap(hand, (hand.0 + 12. * (t + 0.6).cos(), hand.1 + 12. * (t + 0.6).sin()), 2., INK);
+            arm(f, hand, rgb(70, 78, 95));
+            f.cap((14., 8.), (14., 40.), 6., rgb(170, 205, 230)); // tall shield
+            f.cap((14., 12.), (14., 36.), 1.2, WHITE);
+        }
+        Look::Tank => {
+            let drab = mix(rgb(107, 115, 69), cloth, 0.35);
+            let k = -8. * swing;
+            f.cap((-26., 10.), (26., 10.), 10., rgb(74, 70, 80));
+            for i in 0..4 {
+                let x = -22. + i as f32 * 15.;
+                f.dot(x, 10., 5.5, STEEL);
+                let a = walk * 0.12 + i as f32;
+                f.dot(x + 3. * a.cos(), 10. + 3. * a.sin(), 1.4, INK);
+            }
+            f.poly(&[(-33., 18.), (35., 18.), (28., 33.), (-30., 33.)], drab);
+            f.cap((8. + k, 42.), (48. + k, 45.), 3.4, mix(drab, INK, 0.25));
+            f.poly(&[(-16., 32.), (16., 32.), (12., 50.), (-12., 50.)], drab);
+            f.dot(-2., 41., 5., cloth);
+            if swing > 0.8 {
+                f.dot(52. + k, 45., 6., rgb(255, 210, 120));
+            }
+        }
+        Look::Trooper | Look::CyberKnight => {
+            legs(f, walk, SUIT);
+            f.cap((-9., 20.), (-9., 31.), 4.5, GUNMETAL); // jet pack
+            f.cap((0., 20.), (0., 29.), 9., SUIT);
+            f.cap((-5., 22.), (6., 22.), 2., cloth);
+            f.dot(1., 44., 12., SUIT);
+            f.cap((3., 43.5), (8., 43.5), 6., if goblin { rgb(60, 110, 50) } else { rgb(38, 48, 74) });
+            f.cap((4., 46.5), (8., 46.5), 1.3, mix(cloth, WHITE, 0.4));
+            f.cap((-4., 56.), (-6., 63.), 1., STEEL);
+            f.dot(-6., 64., 2., cloth);
+            let glow = rgb(120, 235, 255);
+            if k.look == Look::Trooper {
+                let kick = -4. * swing;
+                f.cap((-4. + kick, 30.), (18. + kick, 32.), 3.6, GUNMETAL);
+                f.cap((18. + kick, 32.), (28. + kick, 33.), 1.8, glow);
+                arm(f, (10. + kick, 30.), SUIT);
+                if swing > 0.6 {
+                    f.dot(31. + kick, 33., 4., glow);
+                }
+            } else {
+                let t = 0.8 - 1.4 * hit + raise * 0.8; // energy sword held forward, raised before a strike
+                let hand = (4. + 12. * t.cos(), 28. + 12. * t.sin());
+                f.cap(hand, (hand.0 + 4. * t.cos(), hand.1 + 4. * t.sin()), 3., GUNMETAL);
+                f.cap((hand.0 + 6. * t.cos(), hand.1 + 6. * t.sin()), (hand.0 + 27. * t.cos(), hand.1 + 27. * t.sin()), 2.5, glow);
+                arm(f, hand, SUIT);
+            }
+        }
+        Look::Mech => {
+            let g = (walk * 0.12).sin() * 6.;
+            for (dx, d) in [(-10., g), (10., -g)] {
+                f.cap((dx, 30.), (dx + d, 4.), 5., GUNMETAL);
+                f.cap((dx + d - 4., 3.), (dx + d + 6., 3.), 3., GUNMETAL);
+            }
+            f.poly(&[(-20., 28.), (20., 28.), (18., 56.), (-18., 56.)], cloth);
+            f.dot(6., 50., 7., rgb(140, 210, 240)); // cockpit
+            let kick = -6. * swing;
+            f.cap((10. + kick, 40.), (42. + kick, 42.), 5., GUNMETAL);
+            f.cap((42. + kick, 42.), (46. + kick, 42.), 6., mix(cloth, WHITE, 0.4));
+            if swing > 0.6 {
+                f.dot(52. + kick, 42., 6., rgb(150, 240, 255));
+            }
+        }
+        Look::Thief => {
+            let robe = rgb(55, 50, 70);
+            f.dot(-10., 30., 8., rgb(150, 120, 80)); // loot sack
+            f.cap((-13., 37.), (-7., 38.), 1.5, INK);
+            f.dot(-8., 37., 2.6, GOLD_C);
+            body(f, walk, robe, rgb(40, 38, 50), goblin);
+            f.poly(&[(-11., 38.), (-10., 51.), (1., 56.), (11., 51.), (12., 45.), (-3., 47.), (-4., 37.)], mix(robe, INK, 0.2));
+            f.cap((1., 43.), (11., 43.), 2.4, INK); // bandit mask
+            let t = 1.2 - 1.8 * hit;
+            let hand = (4. + 12. * t.cos(), 28. + 12. * t.sin());
+            f.cap(hand, (hand.0 + 9. * t.cos(), hand.1 + 9. * t.sin()), 1.6, STEEL);
+            arm(f, hand, robe);
+        }
+        Look::Saboteur => {
+            body(f, walk, cloth, dark, goblin);
+            f.cap((-6., 46.), (10., 46.), 2., rgb(90, 70, 50)); // goggle strap
+            f.dot(7., 45., 3.4, rgb(140, 210, 230));
+            let up = 6. * raise + 4. * swing;
+            let b = (10., 40. + up);
+            arm(f, (b.0 - 2., b.1 - 4.), cloth);
+            f.dot(b.0, b.1, 6., rgb(45, 42, 50));
+            f.cap((b.0 + 3., b.1 + 5.), (b.0 + 6., b.1 + 9.), 1.2, rgb(140, 110, 80));
+            f.dot(b.0 + 7., b.1 + 10., 2.4, rgb(255, 200, 80));
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn mech(x: f32, gy: f32, s: f32, dir: f32, c: Color, walk: f32, attack: f32, enemy: bool) {
-    let sw = (walk * 7.).sin();
-    let y = gy - sw.abs() * 3. * s;
-    let p = |dx: f32, dy: f32| vec2(x + dir * dx * s, y + dy * s);
-    let dark = shade(c, 0.7);
-    for (side, ph, col) in [(-1., -sw, dark), (1., sw, c)] {
-        let hip = p(side * 6., -26.);
-        let knee = p(side * 6. + 8. + ph * 4., -14.);
-        let foot = vec2(x + dir * (side * 6. + ph * 9.) * s, gy - 3. * s);
-        stick(hip.x, hip.y, knee.x, knee.y, 5. * s, col);
-        stick(knee.x, knee.y, foot.x, foot.y, 4.5 * s, col);
-        poly(&[foot + vec2(-dir * 5. * s, -2. * s), foot + vec2(dir * 8. * s, -2. * s), foot + vec2(dir * 8. * s, 2. * s), foot + vec2(-dir * 5. * s, 2. * s)], shade(col, 0.8));
-        blob(knee.x, knee.y, 3. * s, shade(col, 0.85));
-    }
-    poly(&[p(-16., -50.), p(14., -52.), p(18., -34.), p(-14., -26.)], c);
-    draw_line(p(-13., -46.).x, p(-13., -46.).y, p(12., -48.).x, p(12., -48.).y, 2. * s, shade(c, 1.2));
-    let glass = if enemy { rgb(240, 80, 80) } else { rgb(90, 215, 240) };
-    poly(&[p(2., -48.), p(13., -49.), p(15., -40.), p(4., -40.)], glass);
-    stick(p(-8., -52.).x, p(-8., -52.).y, p(-10., -62.).x, p(-10., -62.).y, 1. * s, rgb(150, 150, 160));
-    blob(p(-10., -63.).x, p(-10., -63.).y, 1.8 * s, if (walk * 4.) as i32 % 2 == 0 { glass } else { dark });
-    let (sh, muzzle) = (p(4., -36.), p(30. - attack * 10., -38.));
-    stick(sh.x, sh.y, muzzle.x, muzzle.y, 5. * s, dark);
-    blob(sh.x, sh.y, 5. * s, c);
-    if attack > 0.15 {
-        draw_circle(muzzle.x + dir * 4. * s, muzzle.y, 10. * s, Color::new(glass.r, glass.g, glass.b, 0.4));
-        blob(muzzle.x + dir * 4. * s, muzzle.y, 4. * s, mix(glass, WHITE, 0.6));
-    }
-}
-
-/// Little gold crown for boss goblins.
 pub fn crown(x: f32, y: f32, s: f32) {
     let g = rgb(250, 205, 60);
     boxy(x - 9. * s, y, 18. * s, 5. * s, g);
@@ -499,82 +538,5 @@ pub fn crown(x: f32, y: f32, s: f32) {
     draw_circle(x, y + 2.5 * s, 1.8 * s, RED_C);
 }
 
-fn dino(x: f32, gy: f32, s: f32, dir: f32, c: Color, walk: f32) {
-    let step = (walk * 8.).sin();
-    let y = gy - step.abs() * 3. * s;
-    let p = |dx: f32, dy: f32| vec2(x + dir * dx * s, y + dy * s);
-    let dark = shade(c, 0.78);
-    // far legs, tail, body, near legs, neck and head
-    for (hx, sw, col) in [(-8., -step, dark), (9., step, dark)] {
-        let hip = p(hx, -14.);
-        let knee = p(hx + 3. + sw * 4., -7.);
-        let foot = vec2(x + dir * (hx + sw * 7.) * s, gy - 2. * s);
-        stick(hip.x, hip.y, knee.x, knee.y, 4. * s, col);
-        stick(knee.x, knee.y, foot.x, foot.y, 3.4 * s, col);
-    }
-    poly(&[p(-12., -24.), p(-36., -13.), p(-12., -12.)], c);
-    poly(&[p(-14., -26.), p(-4., -33.), p(10., -32.), p(17., -24.), p(13., -13.), p(-12., -11.)], c);
-    draw_triangle(p(-10., -27.), p(2., -31.), p(-4., -22.), Color::new(1., 1., 1., 0.15));
-    for (dx, dy) in [(-6., -20.), (3., -18.), (-1., -26.)] {
-        draw_circle(x + dir * dx * s, y + dy * s, 2.2 * s, dark);
-    }
-    for i in 0..4 {
-        let bx = -10. + i as f32 * 6.;
-        tri(p(bx - 2.5, -31.5), p(bx + 2.5, -32.5), p(bx - 0.5, -38.), shade(c, 0.7));
-    }
-    stick(p(13., -26.).x, p(13., -26.).y, p(18., -36.).x, p(18., -36.).y, 6. * s, c);
-    poly(&[p(14., -41.), p(23., -42.), p(30., -38.), p(29., -34.), p(18., -32.)], c);
-    poly(&[p(18., -34.), p(28., -34.), p(26., -30.), p(18., -31.)], dark);
-    draw_triangle(p(21., -34.), p(23., -34.), p(22., -32.), CREAM);
-    draw_triangle(p(25., -34.), p(27., -34.), p(26., -32.), CREAM);
-    draw_circle(p(21., -39.).x, p(21., -39.).y, 1.5 * s, INK);
-    for (hx, sw) in [(-8., step), (9., -step)] {
-        let hip = p(hx, -14.);
-        let knee = p(hx + 3. + sw * 4., -7.);
-        let foot = vec2(x + dir * (hx + sw * 7.) * s, gy - 2. * s);
-        stick(hip.x, hip.y, knee.x, knee.y, 4.4 * s, c);
-        stick(knee.x, knee.y, foot.x, foot.y, 3.6 * s, c);
-    }
-}
 
-fn catapult(x: f32, gy: f32, s: f32, dir: f32, c: Color, attack: f32) {
-    let dark = shade(c, 0.65);
-    boxy(x - 24. * s, gy - 20. * s, 48. * s, 8. * s, c);
-    stick(x - 20. * s, gy - 12. * s, x + 20. * s, gy - 12. * s, 2. * s, dark);
-    gloss(x - 16. * s, gy - 8. * s, 7. * s, dark);
-    gloss(x + 16. * s, gy - 8. * s, 7. * s, dark);
-    for w in [-16., 16.] {
-        for a in 0..3 {
-            let ang = a as f32 * 1.047;
-            draw_line(x + (w - ang.cos() * 6.) * s, gy - 8. * s - ang.sin() * 6. * s, x + (w + ang.cos() * 6.) * s, gy - 8. * s + ang.sin() * 6. * s, 1.2 * s, shade(c, 0.45));
-        }
-    }
-    stick(x - 6. * s, gy - 20. * s, x, gy - 34. * s, 3.5 * s, c);
-    stick(x + 6. * s, gy - 20. * s, x, gy - 34. * s, 3.5 * s, c);
-    let fired = attack / 0.3;
-    let th = 2.8 + (1.2 - 2.8) * fired;
-    let tip = vec2(x + dir * th.cos() * 26. * s, gy - 32. * s - th.sin() * 26. * s);
-    stick(x, gy - 32. * s, tip.x, tip.y, 3.5 * s, c);
-    blob(tip.x, tip.y, 5. * s, dark);
-    if fired < 0.2 {
-        gloss(tip.x, tip.y - 3. * s, 4. * s, rgb(150, 150, 155));
-    }
-}
 
-fn tank(x: f32, gy: f32, s: f32, dir: f32, c: Color, attack: f32) {
-    let p = |dx: f32, dy: f32| vec2(x + dir * dx * s, gy + dy * s);
-    poly(&[p(-30., -16.), p(30., -16.), p(34., -8.), p(28., 0.), p(-28., 0.), p(-34., -8.)], rgb(70, 70, 76));
-    for i in 0..6 {
-        blob(x - 25. * s + i as f32 * 10. * s, gy - 7. * s, 3. * s, rgb(140, 140, 146));
-    }
-    poly(&[p(-27., -30.), p(22., -30.), p(28., -16.), p(-28., -16.)], c);
-    draw_line(p(-25., -26.).x, p(-25., -26.).y, p(21., -26.).x, p(21., -26.).y, 2. * s, shade(c, 1.18));
-    let tip = p(36. - attack * 20., -38.);
-    stick(p(4., -36.).x, p(4., -36.).y, tip.x, tip.y, 4.5 * s, c);
-    poly(&[p(-12., -30.), p(-8., -42.), p(8., -42.), p(12., -30.)], shade(c, 0.92));
-    draw_circle(p(0., -38.).x, p(0., -38.).y, 2. * s, shade(c, 0.6));
-    if attack > 0.2 {
-        draw_circle(tip.x + dir * 6. * s, tip.y, 9. * s, Color::new(1., 0.85, 0.4, 0.45));
-        blob(tip.x + dir * 6. * s, tip.y, 5. * s, rgb(255, 230, 140));
-    }
-}
