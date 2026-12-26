@@ -47,7 +47,21 @@ fn main() {
         let Ok(entries) = std::fs::read_dir(dir) else { continue };
         let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
         paths.sort();
-        for path in paths {
+        for path in paths.clone() {
+            // legends/<name>/ holds one pose per image (for sheets Gemini couldn't draw cleanly); it replaces <name>.jpeg
+            if path.is_dir() {
+                if dir != "assets/sheets/legends" {
+                    continue;
+                }
+                if let Some(img) = stitch_poses(&path) {
+                    inputs.push((path.clone(), path.file_name().unwrap().to_string_lossy().to_string(), single, img));
+                }
+                continue;
+            }
+            let has_poses = |d: &PathBuf| std::fs::read_dir(d).is_ok_and(|mut e| e.any(|f| f.is_ok_and(|f| f.path().is_file())));
+            if paths.iter().any(|p| p.is_dir() && p.file_name() == path.file_stem() && has_poses(p)) {
+                continue;
+            }
             let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
             if !matches!(ext.as_str(), "png" | "jpg" | "jpeg") {
                 continue;
@@ -118,9 +132,9 @@ fn main() {
         } else if single > 0 {
             (process_single(img, &name, single), 1)
         } else {
-            // legend sheets are always 5x2 (idle 1-4, walk 5-6, windup, attack, follow-through, power), but their cells are wide
-            let cols = path.parent().is_some_and(|d| d.ends_with("legends")).then_some(5);
-            process(img, &name, ROWS, FRAME_H, cols)
+            // legend poses are found as separate shapes and lined up on their feet and body, not cut from a grid
+            let legend = path.parent().is_some_and(|d| d.ends_with("legends")) || path.is_dir();
+            if legend { pose_strip(split_poses(&img), FRAME_H) } else { process(img, &name, ROWS, FRAME_H, None) }
         };
         let out = out_dir.join(format!("{name}.png"));
         result.save(&out).expect("write sprite");
@@ -290,11 +304,164 @@ fn split_grid(img: &RgbaImage, cols: u32) -> Vec<RgbaImage> {
     (0..cols * ROWS).map(|i| imageops::crop_imm(img, (i % cols) * cw, (i / cols) * ch, cw, ch).to_image()).collect()
 }
 
+/// Loads every image in a pose folder (sorted by file name), crops each to its figure, scales them to one
+/// height (Gemini draws some poses smaller) and lays them side by side with transparent gaps.
+fn stitch_poses(dir: &Path) -> Option<RgbaImage> {
+    const POSE_H: u32 = 700;
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_file()).collect();
+    files.sort();
+    let poses: Vec<RgbaImage> = files.iter().filter_map(|p| image::open(p).ok()).map(|i| {
+        let mut img = i.to_rgba8();
+        img.pixels_mut().for_each(key);
+        let b = content_box(&img, 0, 0, img.width(), img.height()).expect("pose image has a figure");
+        let crop = imageops::crop_imm(&img, b.0 as u32, b.1 as u32, (b.2 - b.0) as u32 + 1, (b.3 - b.1) as u32 + 1).to_image();
+        let k = POSE_H as f32 / crop.height() as f32;
+        imageops::resize(&crop, (crop.width() as f32 * k).round() as u32, POSE_H, imageops::FilterType::Lanczos3)
+    }).collect();
+    if poses.is_empty() {
+        return None;
+    }
+    let gap = 80;
+    let mut out = RgbaImage::new(poses.iter().map(|p| p.width() + gap).sum::<u32>() + gap, POSE_H + 2 * gap);
+    let mut x = gap;
+    for p in &poses {
+        imageops::overlay(&mut out, p, x as i64, gap as i64);
+        x += p.width() + gap;
+    }
+    Some(out)
+}
+
+type Comp = (u32, u32, u32, u32, usize); // (x0, y0, x1, y1, cells) in mask cells
+
+/// Finds the separate figures on a sheet: connected shapes on a coarse mask, with small bits (sparkles,
+/// motion lines, a detached staff tip) joined to the nearest figure. Each figure is copied with only its own
+/// pixels, so a neighbour's spear reaching into its box never comes along. Ordered in rows, left to right.
+fn split_poses(img: &RgbaImage) -> Vec<RgbaImage> {
+    const K: u32 = 3; // mask cell size in pixels
+    let (mw, mh) = (img.width() / K, img.height() / K);
+    let solid: Vec<bool> = (0..mw * mh).map(|i| {
+        let (cx, cy) = (i % mw, i / mw);
+        (0..K * K).any(|j| img.get_pixel(cx * K + j % K, cy * K + j / K)[3] > 128)
+    }).collect();
+    // label connected cells (8-neighbour flood fill)
+    let mut label = vec![u32::MAX; solid.len()];
+    let mut comps: Vec<Comp> = vec![];
+    for start in 0..solid.len() {
+        if !solid[start] || label[start] != u32::MAX {
+            continue;
+        }
+        let id = comps.len() as u32;
+        let mut c: Comp = (u32::MAX, u32::MAX, 0, 0, 0);
+        let mut stack = vec![start];
+        label[start] = id;
+        while let Some(i) = stack.pop() {
+            let (x, y) = (i as u32 % mw, i as u32 / mw);
+            c = (c.0.min(x), c.1.min(y), c.2.max(x), c.3.max(y), c.4 + 1);
+            for (dx, dy) in [(-1i32, -1i32), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+                let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                if nx < 0 || ny < 0 || nx >= mw as i32 || ny >= mh as i32 {
+                    continue;
+                }
+                let n = (ny as u32 * mw + nx as u32) as usize;
+                if solid[n] && label[n] == u32::MAX {
+                    label[n] = id;
+                    stack.push(n);
+                }
+            }
+        }
+        comps.push(c);
+    }
+    // big shapes are figures; the rest join the figure whose box is nearest
+    let biggest = comps.iter().map(|c| c.4).max().unwrap_or(0);
+    let figures: Vec<usize> = (0..comps.len()).filter(|&i| comps[i].4 * 6 >= biggest).collect();
+    let gap = |a: &Comp, b: &Comp| {
+        let dx = (a.0 as i32 - b.2 as i32).max(b.0 as i32 - a.2 as i32).max(0);
+        let dy = (a.1 as i32 - b.3 as i32).max(b.1 as i32 - a.3 as i32).max(0);
+        dx * dx + dy * dy
+    };
+    let owner: Vec<usize> = (0..comps.len()).map(|i| if figures.contains(&i) { i } else { *figures.iter().min_by_key(|&&f| gap(&comps[i], &comps[f])).unwrap() }).collect();
+    // order: rows by vertical centre (a new row starts half a figure height down), then left to right
+    let centre = |f: usize| ((comps[f].0 + comps[f].2) / 2, (comps[f].1 + comps[f].3) / 2);
+    let mut by_y = figures.clone();
+    by_y.sort_by_key(|&f| centre(f).1);
+    let tall = by_y.iter().map(|&f| comps[f].3 - comps[f].1).max().unwrap_or(1);
+    let mut rows: Vec<Vec<usize>> = vec![];
+    for f in by_y {
+        match rows.last_mut() {
+            Some(r) if centre(f).1 < centre(r[0]).1 + tall / 2 => r.push(f),
+            _ => rows.push(vec![f]),
+        }
+    }
+    rows.iter_mut().for_each(|r| r.sort_by_key(|&f| centre(f).0));
+    let mut poses: Vec<RgbaImage> = rows.into_iter().flatten().map(|f| {
+        // union box of the figure and the bits it owns, copying only pixels whose cell belongs to them
+        let mine: Vec<usize> = (0..comps.len()).filter(|&i| owner[i] == f).collect();
+        let (x0, y0) = (mine.iter().map(|&i| comps[i].0).min().unwrap() * K, mine.iter().map(|&i| comps[i].1).min().unwrap() * K);
+        let (x1, y1) = ((mine.iter().map(|&i| comps[i].2).max().unwrap() + 1) * K, (mine.iter().map(|&i| comps[i].3).max().unwrap() + 1) * K);
+        let mut out = RgbaImage::new(x1 - x0, y1 - y0);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let l = label[((y / K).min(mh - 1) * mw + (x / K).min(mw - 1)) as usize];
+                if l != u32::MAX && owner[l as usize] == f {
+                    out.put_pixel(x - x0, y - y0, *img.get_pixel(x, y));
+                }
+            }
+        }
+        out
+    }).collect();
+    // poses that touch (a spear tip on the next figure) come out as one wide shape: split it at its thinnest column
+    loop {
+        let mut widths: Vec<u32> = poses.iter().map(|p| p.width()).collect();
+        widths.sort_unstable();
+        let median = widths[widths.len() / 2] as f32;
+        let Some(i) = poses.iter().position(|p| p.width() as f32 > median * 1.6) else { break };
+        let p = poses.remove(i);
+        let count = |x: u32| (0..p.height()).filter(|&y| p.get_pixel(x, y)[3] > 128).count();
+        let cut = (p.width() * 3 / 10..p.width() * 7 / 10).min_by_key(|&x| count(x)).unwrap();
+        for (x0, w) in [(0, cut), (cut, p.width() - cut)] {
+            let half = imageops::crop_imm(&p, x0, 0, w, p.height()).to_image();
+            let b = content_box(&half, 0, 0, half.width(), half.height()).expect("both halves hold a figure");
+            let tight = imageops::crop_imm(&half, b.0 as u32, b.1 as u32, (b.2 - b.0) as u32 + 1, (b.3 - b.1) as u32 + 1).to_image();
+            poses.insert(i + (x0 > 0) as usize, tight);
+        }
+    }
+    poses
+}
+
+/// Lines poses up into one strip: every frame shares a scale, stands on the same baseline, and is centred on
+/// its body (the median column of its pixels, which a thin staff or spear barely moves), so nothing slides.
+fn pose_strip(poses: Vec<RgbaImage>, frame_h: u32) -> (RgbaImage, usize) {
+    let anchor = |p: &RgbaImage| {
+        let mut xs: Vec<u32> = p.enumerate_pixels().filter(|(_, _, c)| c[3] > 128).map(|(x, _, _)| x).collect();
+        xs.sort_unstable();
+        xs.get(xs.len() / 2).copied().unwrap_or(p.width() / 2) as f32
+    };
+    let ax: Vec<f32> = poses.iter().map(anchor).collect();
+    let half = poses.iter().zip(&ax).map(|(p, &a)| a.max(p.width() as f32 - a)).fold(0., f32::max);
+    let tall = poses.iter().map(|p| p.height()).max().unwrap_or(1) as f32;
+    let pad = 24.;
+    let s = frame_h as f32 / (tall + 2. * pad);
+    let fw = ((2. * half + 2. * pad) * s).round() as u32;
+    let mut strip = RgbaImage::new(fw * poses.len() as u32, frame_h);
+    for (i, (p, a)) in poses.iter().zip(&ax).enumerate() {
+        let small = imageops::resize(p, ((p.width() as f32 * s).round() as u32).max(1), ((p.height() as f32 * s).round() as u32).max(1), imageops::FilterType::Lanczos3);
+        let dx = (pad + half - a) * s;
+        let dy = (pad + tall - p.height() as f32) * s;
+        imageops::overlay(&mut strip, &small, i as i64 * fw as i64 + dx.round() as i64, dy.round() as i64);
+    }
+    add_outline(&mut strip, OUTLINE_PX);
+    let n = poses.len();
+    (strip, n)
+}
+
 /// Returns the frame strip and its frame count.
 /// `rows` = 2 for unit/tower sheets, 1 for base sheets; `frame_h` = output frame height.
 /// `cols` forces the column count; otherwise it's guessed from the aspect ratio (4 or 5).
 fn process(img: RgbaImage, name: &str, rows: u32, frame_h: u32, cols: Option<u32>) -> (RgbaImage, usize) {
-    let cols = cols.unwrap_or(((img.width() as f32 * rows as f32 / img.height() as f32).round() as u32).clamp(4, 5));
+    let guess = ((img.width() as f32 * rows as f32 / img.height() as f32).round() as u32).clamp(4, 5);
+    // a 16:9 sheet looks like 4x2 by its shape; if it actually holds 9+ separate poses it's 5x2
+    let guess = if guess == 4 && rows == ROWS && split_poses(&img).len() >= 9 { 5 } else { guess };
+    let cols = cols.unwrap_or(guess);
     let n = (cols * rows) as usize;
     let (cw, ch) = (img.width() / cols, img.height() / rows);
     let scale = |i: usize| FRAME_SCALES.iter().find(|(s, f, _)| name.contains(s) && *f == i).map_or(1., |e| e.2);

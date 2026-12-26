@@ -6,7 +6,7 @@ use crate::maps::{draw_prop, Biome, Prop, PropKind, Track, MAPS, ROAD_W};
 use crate::save::{chips_for, Boosts, Save};
 use crate::sprites;
 use crate::towers::{self, draw_tower, farm_roll, sprite_frame, Fire, Tower, CARD_SHARK, CROUPIER, GUNSLINGER, JESTER, LADY_LUCK, MOBSTER, MODES, ORACLE, PIT_BOSS, POP, ROBO_DEALER, SHOWGIRL, TOWERS};
-use crate::units::{crown, draw_fallen, draw_figure, Kind, Look, Shot, KINDS, LEGEND, SABOTEUR, THIEF};
+use crate::units::{draw_fallen, draw_figure, Kind, Look, Shot, BAT_RIDER, KINDS, LEGEND, SABOTEUR, THIEF, TROLL, TROLL_BOSS, WARCHIEF};
 use macroquad::camera::Camera;
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -52,8 +52,15 @@ const GAMBLE_SLOW: f32 = 0.75; // battle speed while a spin or hand is in progre
 const WAVE_BREAK: f32 = 10.;
 const FIRST_BREAK: f32 = 25.;
 const AGE_WAVES: u32 = 12; // goblins evolve every 12 waves
-const TROOP_KEYS: [KeyCode; 3] = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3];
-const TOWER_KEYS: [KeyCode; 6] = [KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
+/// 1-6 buy, place or send whatever card is in that spot on the open shop tab.
+const NUM_KEYS: [KeyCode; 6] = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6];
+
+/// An era's troop indices in shop order: cheapest first.
+fn troop_order(age: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..KINDS[age].len()).collect();
+    order.sort_by_key(|&i| KINDS[age][i].cost);
+    order
+}
 
 /// Tower indices in shop order: by the era they unlock in, then by price.
 fn tower_order() -> Vec<usize> {
@@ -101,7 +108,27 @@ const SHELF: usize = 3; // prize shelf slots
 const TOWER_GAP: f32 = 30.; // closest two towers can stand (centre to centre)
 const LEGEND_BOOST: (f32, f32) = (1.5, 1.75); // a legend's (health, damage) next to this era's heavy troop
 const QUEUE_MAX: usize = 6; // troops waiting to train
-const TRAIN_TIME: [f32; 3] = [1.0, 1.6, 3.0]; // seconds to train a basic / melee / heavy troop
+const TRAIN_TIME: [f32; 6] = [1.0, 1.6, 3.0, 1.8, 2.2, 4.0]; // seconds to train each role (ranged, melee, cavalry, fire, flyer, tank)
+const DRAG_HINT_WAVES: u32 = 3; // the drag-to-reorder tip shows for the first few breaks, then players know
+const BURN_TIME: f32 = 3.; // seconds a fire troop's hit keeps burning (its damage per second, again)
+/// Wave codes for the goblin-only creatures (0-2 are the goblin age's mirrored troops).
+pub const THIEF_K: usize = 6;
+pub const SABOTEUR_K: usize = 7;
+pub const BAT_K: usize = 8;
+pub const TROLL_K: usize = 9;
+pub const WARCHIEF_K: usize = 10;
+const RALLY_R: f32 = 110.; // a Warchief rallies goblins this close along the road
+const RALLY: f32 = 1.3; // ... making them this much faster and harder-hitting
+
+/// Goblin-only creatures (goblins don't mirror the player's fire troops, flyers or tanks):
+/// (wave code, kind, first wave, one more every N waves, most per wave, first-appearance warning).
+pub static UNIQUES: [(usize, &Kind, u32, u32, usize, &str); 5] = [
+    (THIEF_K, &THIEF, THIEF_WAVE, 3, 6, "Immune to towers! Only troops can stop them."),
+    (BAT_K, &BAT_RIDER, 15, 4, 4, "Fly over your troops! Only towers and ranged troops can hit them."),
+    (SABOTEUR_K, &SABOTEUR, SABOTEUR_WAVE, 5, 4, "Knock nearby towers out for 5s. Kill them fast!"),
+    (TROLL_K, &TROLL, 20, 5, 3, "Huge and slow. Soaks up an enormous beating."),
+    (WARCHIEF_K, &WARCHIEF, 26, 8, 2, "Rallies nearby goblins: faster and harder-hitting. Kill it first!"),
+];
 const CANCEL_BACK: f32 = 0.8; // part of the price refunded when an order is cancelled
 const CAMP_FRONT: f32 = 30.; // troops stop this far before the camp door
 const CAMP_REACH: f32 = 220.; // camp archers hit troops this close
@@ -109,15 +136,13 @@ const SIEGE_TIME: f32 = 30.; // seconds troops get to smash the camp after a wav
 const CHARGE: f32 = 3.; // troops run this much faster with nothing in their way during a siege
 const METEOR_R: f32 = 95.;
 
-/// (thieves, saboteurs) in wave `w`. Deterministic, so the HUD can warn about the next wave.
-pub fn specials(w: u32) -> (usize, usize) {
-    let thieves = if w >= THIEF_WAVE { (1 + (w - THIEF_WAVE) / 3).min(6) } else { 0 };
-    let saboteurs = if w >= SABOTEUR_WAVE { (1 + (w - SABOTEUR_WAVE) / 5).min(4) } else { 0 };
-    (thieves as usize, saboteurs as usize)
+/// How many of goblin-only creature `u` (a row of `UNIQUES`) come in wave `w`.
+fn unique_count(u: &(usize, &Kind, u32, u32, usize, &str), w: u32) -> usize {
+    if w < u.2 { 0 } else { (1 + ((w - u.2) / u.3) as usize).min(u.4) }
 }
 
 /// Wave composition as (kind index, boss?), in spawn order. Kind 0-2 = the goblin age's troops,
-/// 3 = Thief, 4 = Saboteur.
+/// the `*_K` codes = goblin-only creatures (`UNIQUES`).
 pub fn wave_plan(w: u32, mut r: impl FnMut() -> f32) -> Vec<(usize, bool)> {
     let n = 6 + (w as f32 * 1.4) as usize;
     let heavy = (w as f32 - 3.).max(0.) * 0.014; // no heavies in the opening waves
@@ -129,13 +154,13 @@ pub fn wave_plan(w: u32, mut r: impl FnMut() -> f32) -> Vec<(usize, bool)> {
             (if x < heavy { 2 } else if x < heavy + mid { 1 } else { 0 }, false)
         })
         .collect();
-    let (thieves, saboteurs) = specials(w);
-    for k in std::iter::repeat(3).take(thieves).chain(std::iter::repeat(4).take(saboteurs)) {
+    let extras: Vec<usize> = UNIQUES.iter().flat_map(|u| std::iter::repeat(u.0).take(unique_count(u, w))).collect();
+    for k in extras {
         let at = (r() * q.len() as f32) as usize;
         q.insert(at.min(q.len()), (k, false));
     }
     if w % 10 == 0 {
-        q.push((2, true));
+        q.push((if w >= 20 { TROLL_K } else { 2 }, true)); // from wave 20 a Troll Boss leads the boss waves
     }
     q
 }
@@ -165,13 +190,19 @@ pub struct Fighter {
     pub boss: bool,
     pub ability: f32, // Saboteur: seconds until it can knock out another tower
     pub legend: Option<HeroKind>,
+    #[serde(default)] // runs saved before fire troops existed
+    pub burn_t: f32,   // seconds left burning
+    #[serde(default)]
+    pub burn_dps: f32,
+    #[serde(default)]
+    pub rallied: bool, // near a Warchief: faster and harder-hitting
 }
 
 impl Fighter {
     pub fn new(id: u32, kind: &'static Kind, x: f32) -> Self {
         Fighter {
             id, kind, x, hp: kind.hp, max_hp: kind.hp, dmg: kind.dmg, speed: kind.speed, size: kind.size, cd: 0., anim: 0., flash: 0.,
-            moving: true, slow: 0., slow_t: 0., boss: false, ability: 2., legend: None,
+            moving: true, slow: 0., slow_t: 0., boss: false, ability: 2., legend: None, burn_t: 0., burn_dps: 0., rallied: false,
         }
     }
 }
@@ -183,38 +214,50 @@ pub struct Attack { pub from: f32, pub to: f32, pub dmg: f32, pub kind: &'static
 
 /// Moves one army along the lane. `dir` is +1 for troops (marching away from the casino), -1 for goblins.
 /// Army order is spawn order, so army[i-1] is always directly ahead of army[i].
+/// Flyers break the queue: they pass over everything, bomb what's below them, block nobody, and only
+/// ranged attackers can hit them.
 pub fn step_side(army: &mut [Fighter], foes: &[Fighter], dir: f32, dt: f32, out: &mut Vec<Attack>) {
-    let foe = foes.first();
+    let foe = foes.iter().find(|e| !e.kind.look.flies()); // the front of the enemy's ground line
     for i in 0..army.len() {
-        let back_ahead = if i > 0 { army[i - 1].x - dir * army[i - 1].size } else { 0. };
+        let flies = army[i].kind.look.flies();
+        let back_ahead = (0..i).rev().map(|j| &army[j]).find(|a| !a.kind.look.flies()).map(|a| a.x - dir * a.size);
         let f = &mut army[i];
         let front = f.x + dir * f.size;
-        let gap = if i > 0 { (back_ahead - front) * dir } else { f32::INFINITY };
-        let target = match foe {
-            Some(e) if ((e.x - dir * e.size) - front) * dir <= f.kind.range => Some((Target::Id(e.id), e.x)),
-            _ => None,
+        let gap = match back_ahead {
+            Some(b) if !flies => (b - front) * dir,
+            _ => f32::INFINITY,
         };
+        let reach = |e: &Fighter| ((e.x - dir * e.size) - front) * dir;
+        let target = if flies {
+            foes.iter().filter(|e| (e.x - f.x).abs() <= f.kind.range + e.size).min_by(|a, b| (a.x - f.x).abs().total_cmp(&(b.x - f.x).abs()))
+        } else if f.kind.shot == Shot::Melee {
+            foe.filter(|e| reach(e) <= f.kind.range)
+        } else {
+            foe.filter(|e| reach(e) <= f.kind.range).or_else(|| foes.iter().find(|e| e.kind.look.flies() && reach(e).abs() <= f.kind.range))
+        }
+        .map(|e| (Target::Id(e.id), e.x));
         f.cd -= dt;
         f.anim = (f.anim - dt).max(0.);
         f.flash = (f.flash - dt).max(0.);
         f.slow_t -= dt;
-        f.moving = target.is_none() && gap > GAP;
+        f.moving = flies || (target.is_none() && gap > GAP);
+        let rally = if f.rallied { RALLY } else { 1. };
         if f.moving {
             let slow = if f.slow_t > 0. { 1. - f.slow } else { 1. };
-            f.x += dir * f.speed * slow * dt;
+            f.x += dir * f.speed * slow * rally * dt;
         }
         if let Some((target, tx)) = target {
             if f.cd <= 0. {
                 f.cd = f.kind.cooldown;
                 f.anim = 0.3;
-                out.push(Attack { from: front, to: tx, dmg: f.dmg, kind: f.kind, target });
+                out.push(Attack { from: front, to: tx, dmg: f.dmg * rally, kind: f.kind, target });
             }
         }
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
-enum PLook { Rock, Arrow, Javelin, Boulder, Bullet, Shell, Laser, Plasma, Card, Dice }
+enum PLook { Rock, Arrow, Javelin, Boulder, Bullet, Shell, Laser, Plasma, Card, Dice, Fire, Bomb }
 
 #[derive(Serialize, Deserialize)]
 struct Proj { pos: Vec2, vel: Vec2, t: f32, grav: f32, look: PLook, target: Target, dmg: f32, splash: f32, spin: f32, tower: bool } // tower shots can't hurt Thieves
@@ -260,7 +303,7 @@ fn troop_desc(look: Look) -> &'static str {
     match look {
         Look::Slinger => "Cheap ranged caveman who pelts goblins with rocks from behind the line.",
         Look::Caveman => "Sturdy brawler who holds the front line with a big club.",
-        Look::DinoRider => "Heavy hitter on a raptor. Tough, fast and smashes hard.",
+        Look::DinoRider => "Shock cavalry on a raptor: fast, and hits hard.",
         Look::Spear => "Throws javelins from range. Cheap and effective.",
         Look::Hoplite => "Shield-and-spear wall that soaks up punishment.",
         Look::Chariot => "Charging chariot that hits hard and moves fast.",
@@ -272,12 +315,34 @@ fn troop_desc(look: Look) -> &'static str {
         Look::Cannon => "Rolling cannon whose shells splash crowds.",
         Look::Gunner => "Rapid-fire rifleman with great sustained damage.",
         Look::Riot => "Huge health pool behind a riot shield.",
-        Look::Tank => "A rolling fortress. Massive health and splash shells.",
+        Look::Tank => "A rolling fortress with massive health. Holds the line and batters the camp.",
+        Look::Artillery => "Long-range field gun whose shells splash crowds.",
+        Look::Firestarter => "Hurls flaming torches. Goblins burn, and the fire catches their neighbours.",
+        Look::Naphtha => "Slings pots of naphtha that burst into flames on a crowd.",
+        Look::Wizard => "Casts fireballs that set goblins alight, and sometimes chain lightning that slows them.",
+        Look::FireLancer => "An early gunpowder fire lance: a short blast of flame that burns a pack.",
+        Look::Flamethrower => "Sprays fire into the front of the pack. Burning spreads.",
+        Look::PlasmaTrooper => "Plasma bolts that ignite whatever they hit.",
+        Look::Pterodactyl => "Flies over the fight dropping rocks. Only ranged goblins can hit it.",
+        Look::Griffin => "Soars over the line to strike the goblins at the back.",
+        Look::Wyvern => "A winged rider that bombs the back of the wave and the camp.",
+        Look::Balloon => "Drifts over the battle dropping bombs. Fragile but untouchable by melee.",
+        Look::Biplane => "Strafes the whole wave from above, ending at the camp.",
+        Look::Jetpack => "Jets over the front line to bomb the goblins behind it.",
+        Look::Mammoth => "A walking wall. Huge health, little damage, and it batters the camp.",
+        Look::Elephant => "An armoured war elephant that soaks hits for the troops behind it.",
+        Look::Ram => "A battering ram: shrugs off hits and smashes the camp.",
+        Look::WarWagon => "An armoured war wagon that holds the road like a fortress.",
+        Look::Titan => "A towering walker with colossal armour. Guards the line and breaks the camp.",
         Look::Trooper => "Laser trooper firing a stream of bolts.",
         Look::CyberKnight => "Energy-sword duelist with enormous melee damage.",
         Look::Mech => "Walking mech with a plasma cannon that splashes crowds.",
         Look::Thief => "Sneaky goblin that towers can't hit. Only troops stop it.",
         Look::Saboteur => "Bomb-tossing goblin that knocks towers out for 5 seconds.",
+        Look::Troll => "A huge, slow troll that soaks up an enormous beating.",
+        Look::TrollBoss => "An armoured troll that leads the boss waves.",
+        Look::BatRider => "Flies over your troops straight at the casino. Towers and ranged troops can hit it.",
+        Look::Warchief => "Rallies the goblins around it: they move and hit 30% harder.",
     }
 }
 
@@ -825,6 +890,40 @@ impl Game {
         }
     }
 
+    /// A fire troop's hit: the target and anyone right next to it start burning.
+    fn ignite(&mut self, t: Target, dmg: f32) {
+        let Target::Id(id) = t;
+        let enemy = self.enemies.iter().any(|e| e.id == id);
+        let side = if enemy { &mut self.enemies } else { &mut self.units };
+        let Some(x) = side.iter().find(|f| f.id == id).map(|f| f.x) else { return };
+        for f in side.iter_mut().filter(|f| (f.x - x).abs() <= 30.) {
+            f.burn_t = BURN_TIME;
+            f.burn_dps = f.burn_dps.max(dmg);
+        }
+    }
+
+    /// A wizard's lightning: hits the target and the two nearest of its side, and slows them.
+    fn lightning(&mut self, from: f32, t: Target, dmg: f32) {
+        let Target::Id(id) = t;
+        let enemy = self.enemies.iter().any(|e| e.id == id);
+        let side = if enemy { &self.enemies } else { &self.units };
+        let Some(x) = side.iter().find(|f| f.id == id).map(|f| f.x) else { return };
+        let mut hit: Vec<(u32, f32)> = side.iter().filter(|f| (f.x - x).abs() <= 100.).map(|f| (f.id, f.x)).collect();
+        hit.sort_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()));
+        hit.truncate(3);
+        let mut last = self.track.pos(from) - vec2(0., 30.);
+        for (id, fx) in hit {
+            let p = self.track.pos(fx) - vec2(0., 20.);
+            self.tracers.push(Tracer { a: last, b: p, t: 0.2 });
+            last = p;
+            self.damage(Target::Id(id), dmg);
+            let side = if enemy { &mut self.enemies } else { &mut self.units };
+            if let Some(f) = side.iter_mut().find(|f| f.id == id) {
+                (f.slow, f.slow_t) = (0.4, 2.);
+            }
+        }
+    }
+
     fn damage(&mut self, t: Target, dmg: f32) {
         let Target::Id(id) = t;
         let oracle = self.enemies.iter().find(|e| e.id == id).is_some_and(|e| self.in_aura(ORACLE, self.track.pos(e.x)));
@@ -843,8 +942,8 @@ impl Game {
         let w = self.wave;
         let ga = goblin_age(w);
         let (k, era) = match ki {
-            3 => (&THIEF, era_mul(ga)),
-            4 => (&SABOTEUR, era_mul(ga)),
+            TROLL_K if boss => (&TROLL_BOSS, era_mul(ga)),
+            k if k >= THIEF_K => (UNIQUES.iter().find(|u| u.0 == k).expect("a goblin-only creature").1, era_mul(ga)),
             _ => (&KINDS[ga][ki], 1.),
         };
         let m = &MAPS[self.map];
@@ -909,6 +1008,10 @@ impl Game {
                 }
             }
         }
+        let chiefs: Vec<f32> = self.enemies.iter().filter(|e| e.kind.look == Look::Warchief).map(|e| e.x).collect();
+        for e in &mut self.enemies {
+            e.rallied = chiefs.iter().any(|&c| (c - e.x).abs() <= RALLY_R);
+        }
         step_side(&mut self.enemies, &self.units, -1., dt, &mut theirs);
         let streak = if self.casino.on_fire() { 2. } else { 1. }; // hot streak: double damage for troops and legends too
         let miracle = if self.spell_on(HeroKind::Joan) { 1.5 } else { 1. };
@@ -955,6 +1058,13 @@ impl Game {
             self.say(door - vec2(-60., 70.), format!("-{}", leaked.round()), RED_C, 28.);
         }
         for (a, splashy) in ours.into_iter().map(|a| (a, true)).chain(theirs.into_iter().map(|a| (a, false))) {
+            if a.kind.look == Look::Wizard && rand::gen_range(0, 3) == 0 {
+                self.lightning(a.from, a.target, a.dmg); // every few casts a wizard calls lightning instead
+                continue;
+            }
+            if a.kind.shot == Shot::Fire {
+                self.ignite(a.target, a.dmg);
+            }
             let (t, grav, look, splash) = match a.kind.shot {
                 Shot::Melee => {
                     self.damage(a.target, a.dmg);
@@ -968,6 +1078,8 @@ impl Game {
                 Shot::Javelin => (0.5, 300., PLook::Javelin, 0.),
                 Shot::Laser => (0.07, 0., PLook::Laser, 0.),
                 Shot::Plasma => (0.45, 120., PLook::Plasma, 45.),
+                Shot::Fire => (0.3, 0., PLook::Fire, 0.),
+                Shot::Bomb => (0.35, 500., PLook::Bomb, 30.),
             };
             let from = self.track.pos(a.from) - vec2(0., 22.);
             let to = self.track.pos(a.to) - vec2(0., 18.);
@@ -1004,11 +1116,16 @@ impl Game {
             }
         }
 
+        for f in self.units.iter_mut().chain(self.enemies.iter_mut()).filter(|f| f.burn_t > 0.) {
+            f.burn_t -= dt;
+            f.hp -= f.burn_dps * dt;
+        }
+
         let mut gold = 0;
         let mut xp = 0;
         let mut dead = vec![];
         for e in self.enemies.iter().filter(|e| e.hp <= 0.) {
-            let special = matches!(e.kind.look, Look::Thief | Look::Saboteur);
+            let special = e.kind.cost == 0; // goblin-only creatures (troop kinds all have a price)
             let base = e.kind.hp * if special { era_mul(goblin_age(self.wave)) } else { 1. };
             let pos = self.track.pos(e.x);
             let croupier = self.towers.iter().any(|t| t.def == CROUPIER && t.stun <= 0. && t.pos.distance(pos) <= t.stats(1.).range);
@@ -1071,7 +1188,7 @@ impl Game {
             if u.cd <= 0. && door - (u.x + u.size) <= u.kind.range + 4. {
                 u.cd = u.kind.cooldown;
                 u.anim = 0.3;
-                hit += u.dmg;
+                hit += u.dmg * if u.kind.look.is_tank() { 3. } else { 1. }; // tanks are battering rams
                 if u.kind.shot != Shot::Melee {
                     shots.push(u.x);
                 }
@@ -1602,16 +1719,20 @@ impl Game {
         if is_key_pressed(KeyCode::Backspace) && !self.training.is_empty() {
             self.cancel_order(self.training.len() - 1);
         }
-        for i in 0..3 {
-            if is_key_pressed(TROOP_KEYS[i]) {
-                self.buy_troop(i);
-            }
-        }
         for i in 0..6 {
-            if is_key_pressed(TOWER_KEYS[i]) {
-                self.set_tab(ShopTab::Towers);
-                if let Some(&t) = tower_order().get(self.page * 6 + i) {
-                    self.choose_tower(t); // the card in that slot of the page you're on
+            if is_key_pressed(NUM_KEYS[i]) {
+                match self.tab {
+                    ShopTab::Troops => self.buy_troop(troop_order(self.age)[i]),
+                    ShopTab::Towers => {
+                        if let Some(&t) = tower_order().get(self.page * 6 + i) {
+                            self.choose_tower(t); // the card in that slot of the page you're on
+                        }
+                    }
+                    ShopTab::Heroes => {
+                        if self.page * 6 + i < HEROES.len() {
+                            self.send_legend(self.page * 6 + i);
+                        }
+                    }
                 }
             }
         }
@@ -1691,7 +1812,8 @@ impl Game {
         let over_shelf = self.prize_shelf(m, live);
         let over_queue = self.troop_queue(m, live);
         if live {
-            self.field_input(m, over_popup || over_shelf || over_queue);
+            let over_controls = self.over_wave_controls(m);
+            self.field_input(m, over_popup || over_shelf || over_queue || over_controls);
         }
         self.draw_hud(m, live);
         self.draw_shop(m, live);
@@ -1813,6 +1935,15 @@ impl Game {
                     draw_circle(p.pos.x, p.pos.y, 11., Color::new(0.4, 0.9, 1., 0.3));
                     blob(p.pos.x, p.pos.y, 5., rgb(170, 240, 255));
                 }
+                PLook::Fire => {
+                    draw_circle(p.pos.x, p.pos.y, 9., Color::new(1., 0.45, 0.1, 0.35));
+                    blob(p.pos.x, p.pos.y, 5., rgb(255, 150, 50));
+                    draw_circle(p.pos.x, p.pos.y, 2.5, rgb(255, 235, 140));
+                }
+                PLook::Bomb => {
+                    blob(p.pos.x, p.pos.y, 4.5, rgb(45, 42, 50));
+                    draw_circle(p.pos.x + 2., p.pos.y - 4., 1.6, rgb(255, 200, 80));
+                }
                 PLook::Card => {
                     draw_rectangle_ex(p.pos.x, p.pos.y, 10., 14., DrawRectangleParams { offset: vec2(0.5, 0.5), rotation: p.spin, color: INK });
                     draw_rectangle_ex(p.pos.x, p.pos.y, 7., 11., DrawRectangleParams { offset: vec2(0.5, 0.5), rotation: p.spin, color: CREAM });
@@ -1890,9 +2021,12 @@ impl Game {
                     draw_circle_lines(s.x, s.y, 16., 3., GOLD_C);
                 }
                 self.draw_fighter(f, false, Some(m + vec2(0., 22.)));
-            } else if self.placing.is_none() {
-                let door = self.track.start();
-                text_co("Drag troops to change their order", door.x + 150., door.y + 58., 15., CREAM);
+            } else if self.placing.is_none() && self.wave < DRAG_HINT_WAVES {
+                // a help tip under the casino for the first few breaks, kept on screen
+                let tip = "Drag troops to change their order";
+                let half = text_w(tip, 15.) / 2. + 8.;
+                let x = (self.track.start().x + 14.).clamp(half, W - half);
+                text_co(tip, x, self.track.start().y + 58., 15., GOLD_C);
             }
         }
         self.draw_base_status();
@@ -1931,7 +2065,18 @@ impl Game {
         if f.slow_t > 0. {
             draw_ellipse(p.x, p.y + 4., f.size + 4., 8., 0., alpha(rgb(160, 215, 245), 0.7));
         }
-        let walk = if f.moving { self.time + f.id as f32 * 0.37 } else { 0. };
+        if f.rallied {
+            draw_ellipse_lines(p.x, p.y + 4., f.size + 3., 7., 0., 2., alpha(rgb(230, 70, 50), 0.8));
+        }
+        let p = if f.kind.look.flies() { p - vec2(0., 34. + (self.time * 3. + f.id as f32).sin() * 3.) } else { p };
+        if f.burn_t > 0. {
+            for k in 0..3 {
+                let flick = (self.time * 12. + k as f32 * 2.1 + f.id as f32).sin();
+                draw_circle(p.x - 8. + k as f32 * 8., p.y - 28. - flick * 3., 4. + flick, Color::new(1., 0.5 + 0.2 * flick, 0.1, 0.8));
+            }
+        }
+        // the walk cycle keeps pace with the unit, so a slow mammoth doesn't shuffle its legs like a sprinter
+        let walk = if f.moving { (self.time + f.id as f32 * 0.37) * (f.speed / 45.).clamp(0.6, 1.3) } else { 0. };
         let windup = !f.moving && f.cd > 0. && f.cd < 0.35;
         let left = if !enemy && self.retreat && f.moving { !self.faces_left(f.x, false) } else { self.faces_left(f.x, enemy) };
         if let Some(k) = f.legend {
@@ -1956,9 +2101,6 @@ impl Game {
         } else {
             draw_figure(f.kind, p.x, p.y + 4., s, enemy, left, walk, f.anim, f.flash > 0., windup);
         }
-        if f.boss {
-            crown(p.x - 2. * s, p.y + 4. - 52. * s, s);
-        }
         if f.hp < f.max_hp {
             let (w, y) = (if f.boss { 50. } else { 30. }, p.y - 62. * s);
             rrect(p.x - w / 2. - 2., y - 2., w + 4., 8., 4., INK);
@@ -1979,14 +2121,23 @@ impl Game {
         let height = if self.age == 4 && self.track.biome != Biome::Casino { 174. } else { 142. };
         let casino = Rect::new(8., (self.track.start().y - height - BASE_STATUS_H).max(8.), 168., 24.);
         let roof = self.track.end().y - if self.track.biome == Biome::Casino { 138. } else { 150. };
-        let camp = Rect::new(W - 176., (roof - BASE_STATUS_H).max(HUD_BOTTOM + 2.), 168., 24.);
+        let camp = Rect::new(W - 176., (roof - BASE_STATUS_H).max(self.play_controls().1.bottom() + 8.), 168., 24.);
         (casino, camp)
     }
 
-    fn wave_title_x(&self) -> f32 {
-        // On maps with a high casino, leave the top left corner for its badge
-        let casino = self.base_badges().0;
-        if casino.y < HUD_BOTTOM { casino.x + casino.w + 16. } else { 16. }
+    /// (Start wave, Auto): the top right corner.
+    fn wave_controls(&self) -> (Rect, Rect) {
+        (Rect::new(W - 14. - 192., 10., 120., 32.), Rect::new(W - 14. - 64., 10., 64., 32.))
+    }
+
+    /// (Pause / play, fast forward): just below the wave controls, reaching into the field.
+    fn play_controls(&self) -> (Rect, Rect) {
+        (Rect::new(W - 14. - 44., 56., 44., 32.), Rect::new(W - 14. - 128., 56., 76., 32.)) // fast forward left of pause
+    }
+
+    fn over_wave_controls(&self, m: Vec2) -> bool {
+        let ((start, auto), (pause, speed)) = (self.wave_controls(), self.play_controls());
+        [start, auto, pause, speed].iter().any(|r| r.contains(m))
     }
 
     fn age_progress(&self) -> f32 {
@@ -2047,34 +2198,49 @@ impl Game {
         } else {
             format!("Wave {} cleared! Start the next when ready", self.wave)
         };
-        let send = if self.wave_live { "Wave running".to_string() } else { format!("Start wave {} (N)", self.wave + 1) };
-        let auto = format!("Auto: {} (A)", if self.auto_start { "on" } else { "off" });
-        let speed = format!("Speed {}x (F)", self.selected_speed());
-        let pills = [
-            (if self.paused { "Resume (P)" } else { "Pause (P)" }, 110.),
-            (speed.as_str(), 120.), (send.as_str(), 170.), (auto.as_str(), 120.),
-        ];
-        let total: f32 = pills.iter().map(|p| p.1 + 8.).sum::<f32>() - 8.;
-        let mut x = W - 14. - total;
-        let left = self.wave_title_x();
-        let size = if title_w(&title, 26.) > x - left - 12. { 22. } else { 26. };
-        text_co(&title, left + title_w(&title, size) / 2., 34., size, CREAM);
-        for (i, (label, w)) in pills.iter().enumerate() {
-            let on = self.over.is_none() && (i != 2 || !self.wave_live);
-            let (fill, ink) = match i {
-                1 if self.fast_forward => (GOLD_C, DARK),
-                3 if self.auto_start => (GREEN_C, CREAM),
-                _ => (PILL, CREAM),
-            };
-            if button(Rect::new(x, 10., *w, 32.), label, on, m, fill, ink, 16.) {
-                match i {
-                    0 => self.paused = !self.paused,
-                    1 => self.cycle_speed(),
-                    2 => self.send_now(),
-                    _ => self.toggle_auto(),
-                }
+        // pause / play and fast forward, as icons
+        let on = self.over.is_none();
+        let (pause, speed) = self.play_controls();
+        // the wave message is centred, clear of the controls in the top right
+        let room = 2. * (self.wave_controls().0.x - W / 2.) - 24.;
+        let size = if title_w(&title, 26.) > room { 22. } else { 26. };
+        text_co(&title, W / 2., 34., size, CREAM);
+        if button(pause, "", on, m, PILL, CREAM, 16.) {
+            self.paused = !self.paused;
+        }
+        let c = pause.center();
+        if self.paused {
+            draw_triangle(c + vec2(-6., -9.), c + vec2(-6., 9.), c + vec2(9., 0.), CREAM); // play
+        } else {
+            draw_rectangle(c.x - 7., c.y - 8., 5., 16., CREAM);
+            draw_rectangle(c.x + 2., c.y - 8., 5., 16., CREAM);
+        }
+        let (fill, ink) = if self.fast_forward { (GOLD_C, DARK) } else { (PILL, CREAM) };
+        if button(speed, "", on, m, fill, ink, 16.) {
+            self.cycle_speed();
+        }
+        let c = vec2(speed.x + 22., speed.center().y);
+        for dx in [-8., 2.] {
+            draw_triangle(c + vec2(dx, -8.), c + vec2(dx, 8.), c + vec2(dx + 10., 0.), ink);
+        }
+        text_c(&format!("{}x", self.selected_speed()), speed.x + 54., speed.center().y + 6., 17., ink);
+
+        // top right: start the next wave (glowing red while one is waiting) and auto start
+        let (start, auto) = self.wave_controls();
+        let label = format!("Start wave {}", self.wave + 1);
+        if self.wave_live {
+            button(start, &label, false, m, PILL, CREAM, 15.); // greyed out while a wave runs
+        } else {
+            let pulse = 0.5 + 0.5 * (self.clock * 3.).sin();
+            rrect(start.x - 3., start.y - 3., start.w + 6., start.h + 6., 16., alpha(rgb(255, 90, 80), 0.18 + 0.2 * pulse));
+            let fill = mix(rgb(205, 40, 50), rgb(240, 70, 70), pulse);
+            if button(start, &label, on, m, fill, CREAM, 15.) {
+                self.send_now();
             }
-            x += w + 8.;
+        }
+        let (fill, ink) = if self.auto_start { (GREEN_C, CREAM) } else { (PILL, CREAM) };
+        if button(auto, "Auto", on, m, fill, ink, 15.) {
+            self.toggle_auto();
         }
         let mut y = HUD_BOTTOM + 4.;
         if live && self.placing.is_some() {
@@ -2104,14 +2270,8 @@ impl Game {
         if self.wave_live && self.banner <= 0. {
             return; // shown through the break and the wave's opening banner, then out of the way
         }
-        // only the first wave a special type ever shows up gets a warning
-        let mut rows = vec![];
-        if w == THIEF_WAVE {
-            rows.push((&THIEF, "Immune to towers! Only troops can stop them."));
-        }
-        if w == SABOTEUR_WAVE {
-            rows.push((&SABOTEUR, "Knock nearby towers out for 5s. Kill them fast!"));
-        }
+        // only the first wave a goblin-only creature ever shows up gets a warning
+        let rows: Vec<(&Kind, &str)> = UNIQUES.iter().filter(|u| u.2 == w).map(|u| (u.1, u.5)).collect();
         let pulse = 0.5 + 0.5 * (self.clock * 5.).sin();
         for (i, (k, tip)) in rows.into_iter().enumerate() {
             let (bw, bh) = (430., 46.);
@@ -2147,15 +2307,13 @@ impl Game {
         let mut info_rect = None;
         match self.tab {
             ShopTab::Troops => {
-                // this era's troops, then the next era's greyed out until you evolve
-                let eras = if self.age < LAST_AGE { 2 } else { 1 };
-                for i in 0..3 * eras {
-                    let (era, slot) = (self.age + i / 3, i % 3);
-                    let k = &KINDS[era][slot];
+                // this era's six troops (one per role), cheapest first
+                for (pos, &i) in troop_order(self.age).iter().enumerate() {
+                    let (k, slot) = (&KINDS[self.age][i], i);
                     let cost = self.price(k.cost);
-                    let r = Rect::new(14. + i as f32 * 103., 528., 98., 176.);
-                    let unlocked = era == self.age;
-                    let on = live && unlocked && self.gold >= cost;
+                    let r = Rect::new(14. + pos as f32 * 103., 528., 98., 176.);
+                    let unlocked = true;
+                    let on = live && self.gold >= cost;
                     let badge = vec2(r.x + 14., r.y + 38.);
                     let over_badge = badge.distance(m) < 14.;
                     let (clicked, lift) = card(r, live && unlocked, m, if on { CREAM } else { rgb(165, 150, 142) });
@@ -2164,13 +2322,12 @@ impl Game {
                     }
                     let (cx, y) = (r.x + r.w / 2., r.y + lift);
                     let tc = if on { DARK } else { rgb(95, 75, 80) };
-                    text_c(k.name, cx, y + 20., 14., tc);
-                    draw_figure(k, cx, y + 124., 1.25, false, false, 0., 0., false, false);
+                    text_c(k.name, cx, y + 20., 14. * ((r.w - 10.) / text_w(k.name, 14.)).min(1.), tc);
+                    // big units (chariots, elephants...) are drawn larger on the field: cap their card height to clear the name
+                    let fig = 1.25f32.min(82. / (56. * sprites::unit_scale(k.look)));
+                    draw_figure(k, cx, y + 124., fig, false, false, 0., 0., false, false);
                     coin(r.x + 20., y + 155., 9.);
                     draw_text(&cost.to_string(), r.x + 34., y + 163., 21., tc);
-                    if !unlocked {
-                        locked_overlay(r, y, era);
-                    }
                     info_badge(badge + vec2(0., lift), over_badge || self.info == Some((ShopTab::Troops, i)));
                     if over_badge {
                         hover_info = Some((ShopTab::Troops, i));
@@ -2314,10 +2471,20 @@ impl Game {
     fn card_info(&self, tab: ShopTab, i: usize) -> (String, String, String) {
         match tab {
             ShopTab::Troops => {
-                let k = &KINDS[(self.age + i / 3).min(LAST_AGE)][i % 3];
+                let k = &KINDS[self.age][i];
                 let vet = troop_scale(self.wave);
                 let (dmg, hp) = (k.dmg * self.b.troop_mul * TROOP_BUFF.1 * vet, k.hp * self.b.troop_mul * TROOP_BUFF.0 * vet);
-                let kind = if k.shot == Shot::Melee { "Melee" } else { "Ranged" };
+                let kind = if k.look.flies() {
+                    "Flying"
+                } else if k.look.is_tank() {
+                    "Tank"
+                } else if k.shot == Shot::Fire {
+                    "Burns"
+                } else if k.shot == Shot::Melee {
+                    "Melee"
+                } else {
+                    "Ranged"
+                };
                 (k.name.to_string(), troop_desc(k.look).to_string(), format!("{} dmg/s  ·  {} hp  ·  {kind}", (dmg / k.cooldown).round(), hp.round()))
             }
             ShopTab::Towers => {
@@ -2513,8 +2680,12 @@ mod tests {
             for age in 0..=LAST_AGE {
                 g.age = age;
                 let (casino, camp) = g.base_badges();
+                let ((start, auto), (pause, speed)) = (g.wave_controls(), g.play_controls());
+                for r in [start, auto, pause, speed] {
+                    assert!(r.x >= 0. && r.right() <= W && r.y >= 0. && !r.overlaps(&casino) && !r.overlaps(&camp), "{}: controls", map.name);
+                }
                 assert!(camp.y >= HUD_BOTTOM, "{}", map.name);
-                assert!(casino.y >= HUD_BOTTOM || casino.x + casino.w < g.wave_title_x(), "{}", map.name);
+
                 for (badge, door) in [(casino, g.track.start()), (camp, g.track.end())] {
                     assert!(badge.y >= 0. && badge.y + BASE_STATUS_H < door.y, "{}", map.name);
                     assert!(badge.x <= door.x && door.x <= badge.x + badge.w, "{}", map.name);
@@ -2585,6 +2756,7 @@ mod tests {
                     let p = vec2(x, y);
                     if y > 82. && y < FIELD_H - 14. && g.track.dist_to(p) > ROAD_W / 2. + 16. {
                         assert!(g.track.touches_water(p, 0.) && !g.can_place(p), "{}", map.name);
+                        assert!(g.tower_fits(CARD_SHARK, p) && g.tower_fits(towers::WHALE, p), "sharks and whales swim in {}'s water at {p:?}", map.name);
                         checked += 1;
                     }
                 }
@@ -2654,20 +2826,65 @@ mod tests {
     }
 
     #[test]
+    fn flyers_pass_over_the_line_and_melee_cant_reach_them() {
+        let mut ours = vec![Fighter::new(1, &KINDS[0][4], 100.)];
+        let theirs = vec![Fighter::new(2, &KINDS[0][1], 115.)]; // a club goblin right in its way
+        let mut out = vec![];
+        step_side(&mut ours, &theirs, 1., 0.1, &mut out);
+        assert!(ours[0].x > 100., "flyers aren't blocked");
+        assert_eq!(out.len(), 1, "it bombs the goblin below");
+        let mut goblins = theirs;
+        let mut back = vec![];
+        step_side(&mut goblins, &ours, -1., 0.1, &mut back);
+        assert!(back.is_empty(), "melee goblins can't hit a flyer");
+    }
+
+    #[test]
+    fn warchiefs_rally_goblins_near_them() {
+        let mut g = Game::new(0, &Save::default());
+        g.wave_live = true;
+        g.wave = 30;
+        for (k, x) in [(WARCHIEF_K, 600.), (0, 650.), (0, 1000.)] {
+            g.spawn_enemy(k, false);
+            g.enemies.last_mut().unwrap().x = x;
+        }
+        g.update(1. / 30.);
+        let rallied: Vec<bool> = g.enemies.iter().map(|e| e.rallied).collect();
+        assert_eq!(rallied, vec![true, true, false]);
+    }
+
+    #[test]
+    fn fire_burns_the_target_and_its_neighbours() {
+        let mut g = Game::new(0, &Save::default());
+        g.wave_live = true;
+        for x in [300., 320., 500.] {
+            g.spawn_enemy(0, false);
+            g.enemies.last_mut().unwrap().x = x;
+        }
+        let id = g.enemies[0].id;
+        g.ignite(Target::Id(id), 5.);
+        let burning: Vec<bool> = g.enemies.iter().map(|e| e.burn_t > 0.).collect();
+        assert_eq!(burning, vec![true, true, false], "the flames catch the goblin next to it, not one far away");
+        let hp = g.enemies[0].hp;
+        g.update(0.5);
+        assert!(g.enemies[0].hp < hp, "burning hurts over time");
+    }
+
+    #[test]
     fn towers_ignore_thieves_and_saboteurs_stun_towers() {
         let mut g = Game::new(0, &Save::default());
         g.wave = SABOTEUR_WAVE;
         let x = g.track.len() * 0.5;
         let p = g.track.pos(x);
         g.towers.push(Tower::new(p + vec2(0., 60.), 0, 0));
-        g.spawn_enemy(3, false); // thief
+        g.spawn_enemy(THIEF_K, false);
         g.enemies[0].x = x;
         let hp = g.enemies[0].hp;
         for _ in 0..60 {
             g.fire_towers(1. / 30.);
         }
         assert_eq!(g.enemies[0].hp, hp, "towers must not target thieves");
-        g.spawn_enemy(4, false); // saboteur
+        g.spawn_enemy(SABOTEUR_K, false);
         g.enemies[1].x = x;
         g.enemies[1].ability = 0.;
         g.sabotage(1. / 30.);
@@ -2720,6 +2937,14 @@ mod tests {
             g.update(1. / 30.);
         }
         assert!(g.wave_live, "auto start runs the countdown");
+    }
+
+    #[test]
+    fn troop_shop_is_sorted_by_price() {
+        for age in 0..KINDS.len() {
+            let costs: Vec<i32> = troop_order(age).iter().map(|&i| KINDS[age][i].cost).collect();
+            assert!(costs.windows(2).all(|w| w[0] <= w[1]), "{costs:?}");
+        }
     }
 
     #[test]
@@ -2856,9 +3081,14 @@ mod tests {
         assert_eq!(goblin_age(13), 1);
         assert_eq!(goblin_age(200), LAST_AGE);
         assert!(wave_plan(3, || 0.).iter().all(|w| w.0 != 2), "no heavies in the opening waves");
-        assert!(wave_plan(THIEF_WAVE - 1, || 0.5).iter().all(|w| w.0 < 3), "no specials before their first wave");
-        assert!(wave_plan(THIEF_WAVE, || 0.5).iter().any(|w| w.0 == 3));
-        assert!(wave_plan(SABOTEUR_WAVE, || 0.5).iter().any(|w| w.0 == 4));
+        assert!(wave_plan(THIEF_WAVE - 1, || 0.5).iter().all(|w| w.0 < THIEF_K), "no specials before their first wave");
+        for u in &UNIQUES {
+            assert!(wave_plan(u.2, || 0.5).iter().any(|w| w.0 == u.0), "{} arrives in wave {}", u.1.name, u.2);
+            assert!(wave_plan(u.2 - 1, || 0.5).iter().all(|w| w.0 != u.0), "and not before");
+        }
+        for w in 1..80 {
+            assert!(wave_plan(w, || 0.5).iter().all(|k| k.0 <= 2 || k.0 >= THIEF_K), "goblins never field fire troops, flyers or tanks");
+        }
         assert!(hp_scale(50) > 8.);
     }
 }

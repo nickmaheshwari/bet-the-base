@@ -81,7 +81,7 @@ impl Bot {
         // the Army style leans on troops: it fields them whenever goblins are out
         let threat = g.enemies.first().is_some_and(|e| e.x < g.track.len() * if self.style == Style::Army { 1.01 } else { 0.5 });
         if threat && g.units.len() < if self.style == Style::Army { 14 } else { 8 } {
-            let best = (0..3).filter(|&i| g.price(KINDS[g.age][i].cost) <= g.gold).max_by(|&a, &b| {
+            let best = (0..KINDS[g.age].len()).filter(|&i| g.price(KINDS[g.age][i].cost) <= g.gold).max_by(|&a, &b| {
                 let v = |i: usize| { let k = &KINDS[g.age][i]; (k.dmg / k.cooldown * k.hp).sqrt() / k.cost as f32 };
                 v(a).total_cmp(&v(b))
             });
@@ -195,7 +195,7 @@ fn play(map: usize, style: Style, seed: u64) -> Run {
 #[ignore]
 fn balance() {
     for style in [Style::Saver, Style::Gambler, Style::Army] {
-        for (map, m) in MAPS.iter().enumerate() {
+        for (map, m) in MAPS.iter().enumerate().take(3) { // the classics: the reference numbers in CLAUDE.md
             let mut runs: Vec<Run> = std::thread::scope(|sc| {
                 let hs: Vec<_> = (0..12).map(|s| sc.spawn(move || play(map, style, 1000 + s))).collect();
                 hs.into_iter().map(|h| h.join().unwrap()).collect()

@@ -15,7 +15,7 @@ pub enum Key {
     Tower(usize),     // index into towers::TOWERS
     Base(bool, usize), // (goblin camp?, age)
     Prop(Biome, u8),   // map scenery: cell of that biome's 4x2 prop sheet
-    Legend(HeroKind),  // 10 frames: walk 0-5, windup, attack, follow-through, power (older sheets: 8, walk 0-3)
+    Legend(HeroKind),  // one frame per pose, in sheet order (`legend_frames` says which plays when)
     Terrain,
     Landmarks,
     CasinoFloor,
@@ -31,7 +31,7 @@ thread_local! {
     static LOGO: RefCell<Option<Texture2D>> = const { RefCell::new(None) };
 }
 
-/// The "Bet the Base" title logo (from assets/singles/app_logo).
+/// The "Bet the Base" title logo (from assets/singles/logo_final).
 pub fn logo() -> Option<Texture2D> {
     LOGO.with(|l| l.borrow().clone())
 }
@@ -43,7 +43,7 @@ macro_rules! strip {
 }
 
 pub fn load() {
-    let logo = Texture2D::from_file_with_format(include_bytes!("../assets/sprites/app_logo.png"), None);
+    let logo = Texture2D::from_file_with_format(include_bytes!("../assets/sprites/logo_final.png"), None);
     logo.set_filter(FilterMode::Linear);
     LOGO.with(|l| *l.borrow_mut() = Some(logo));
 
@@ -185,6 +185,16 @@ pub fn load() {
         (Key::Unit(Look::Caveman, true), strip!("goblin_caveman"), 1.),
         (Key::Unit(Look::DinoRider, false), strip!("dino_rider"), 1.25),
         (Key::Unit(Look::DinoRider, true), strip!("goblin_dino_rider"), 1.25),
+        (Key::Unit(Look::Firestarter, false), strip!("firestarter_stone_age"), 1.),
+        (Key::Unit(Look::BatRider, true), strip!("goblin_bat_rider"), 1.25),
+        (Key::Unit(Look::Troll, true), strip!("goblin_troll"), 1.6),
+        (Key::Unit(Look::TrollBoss, true), strip!("goblin_troll_boss"), 1.6),
+        (Key::Unit(Look::Warchief, true), strip!("goblin_warchief"), 1.1),
+        (Key::Unit(Look::Pterodactyl, false), strip!("pterodactyl_rider_stone_age"), 1.25),
+        (Key::Unit(Look::Mammoth, false), strip!("mammoth_rider_stone_age"), 1.75),
+        (Key::Unit(Look::Naphtha, false), strip!("naphtha_slinger"), 1.),
+        (Key::Unit(Look::Elephant, false), strip!("war_elephant"), 1.75),
+        (Key::Unit(Look::Griffin, false), strip!("griffen_rider"), 1.25),
         (Key::Tower(0), strip!("dealer_tower"), 1.),
         (Key::Tower(1), strip!("dice_cannon_tower"), 1.15),
         (Key::Tower(2), strip!("slot_machine_tower"), 1.),
@@ -251,8 +261,15 @@ fn blit(sh: &Sheet, frame: f32, x: f32, gy: f32, height: f32, flip: bool, color:
 /// Returns false when the unit has no strip yet.
 pub fn draw(look: Look, x: f32, gy: f32, height: f32, enemy: bool, left: bool, pose: Pose) -> bool {
     with_sheet(Key::Unit(look, enemy), |sh, tinted| {
+        // walk loops that skip frames where a weapon jumps (the goblin chariot's spear swings too fast;
+        // the war elephant's rider holds his spear level only in the first walk frame)
+        let walk: &[usize] = match (look, enemy) {
+            (Look::Chariot, true) => &[0, 1],
+            (Look::Elephant, _) => &[1, 2, 3, 2],
+            _ => &[0, 1, 2, 3],
+        };
         let frame = match pose {
-            Pose::Walk(phase) => (phase.max(0.) as usize % 4) as f32,
+            Pose::Walk(phase) => walk[phase.max(0.) as usize % walk.len()] as f32,
             Pose::Idle => 4.,
             Pose::Windup => 5.,
             Pose::Release => 6.,
@@ -265,6 +282,11 @@ pub fn draw(look: Look, x: f32, gy: f32, height: f32, enemy: bool, left: bool, p
         blit(sh, frame, x, gy, height, left, color, 0.);
     })
     .is_some()
+}
+
+/// The draw scale of a troop's painted strip (1 without one).
+pub fn unit_scale(look: Look) -> f32 {
+    with_sheet(Key::Unit(look, false), |sh, _| sh.scale).unwrap_or(1.)
 }
 
 /// Draws a single-image icon (`Key::Chip` / `Key::SlotIcon`) `h` px tall, centred on `c`. False without art.
@@ -284,28 +306,35 @@ pub fn draw_card(suit: u8, rank: u8, r: Rect) -> bool {
     .is_some()
 }
 
+/// Which strip frames each legend pose plays: (idle, walk loop, windup, attack, hurt). Strips come from the
+/// converter's pose splitter, one frame per pose in sheet order.
+fn legend_frames(kind: HeroKind, frames: usize) -> (usize, &'static [usize], usize, usize, usize) {
+    match (kind, frames) {
+        // Ramesses: idle 0-3, step, windup, attack, follow-through, power, other step
+        (HeroKind::Ramesses, 10) => (0, &[4, 0, 9, 0], 5, 6, 7),
+        // Joan: idle, step, two run poses (the banner comes and goes), windup, attack, leap, cheer
+        (HeroKind::Joan, 8) => (0, &[1, 0], 4, 5, 4),
+        // Gilgamesh's separate pose images, in file-name order: attack, windup, right-foot step, power, left-foot step
+        (HeroKind::Gilgamesh, 5) => (2, &[2, 4], 1, 0, 1),
+        // the standard sheet: idle 0-3, steps 4-5, windup, attack, follow-through, power
+        (_, 10) => (0, &[4, 0, 5, 0], 6, 7, 8),
+        _ => (0, &[0], 0, 0, 0),
+    }
+}
+
 /// Draws a legend walking the road (feet at (x, gy)). Returns false when it has no strip yet.
 pub fn draw_legend(kind: HeroKind, x: f32, gy: f32, height: f32, left: bool, pose: Pose, color: Color) -> bool {
     with_sheet(Key::Legend(kind), |sh, _| {
-        // 10-frame sheets: a 6-frame walk, windup, attack, follow-through, power; older 8-frame ones have a 4-frame walk
-        let walk = if sh.frames >= 10. { 6 } else { 4 };
-        let mut gy = gy;
-        // Ramesses' sheet has its extra walk step last (walk 0-4 + 9, windup 5, attack 6, follow-through 7, power 8)
-        let order: [f32; 10] = if kind == HeroKind::Ramesses { [0., 1., 2., 3., 4., 9., 5., 6., 7., 8.] } else { [0., 1., 2., 3., 4., 5., 6., 7., 8., 9.] };
-        let frame = match pose {
-            Pose::Walk(phase) if walk == 6 => (phase.max(0.) as usize % walk) as f32,
-            Pose::Walk(phase) => {
-                // older strips have no walk (frames 0-3 are idle poses), so hold the first one and bob
-                gy -= (phase * std::f32::consts::FRAC_PI_2).sin().abs() * height * 0.04;
-                0.
-            }
-            Pose::Idle => 0.,
-            Pose::Windup => walk as f32,
-            Pose::Release => walk as f32 + 1.,
-            Pose::Hurt => walk as f32 + 2.,
+        let (idle, walk, windup, attack, hurt) = legend_frames(kind, sh.frames as usize);
+        let (frame, bob) = match pose {
+            // step, stand, other step, stand; the body rises a little on the standing frames
+            Pose::Walk(phase) => (walk[phase.max(0.) as usize % walk.len()], (phase * std::f32::consts::FRAC_PI_2).sin().abs() * height * 0.025),
+            Pose::Idle => (idle, 0.),
+            Pose::Windup => (windup, 0.),
+            Pose::Release => (attack, 0.),
+            Pose::Hurt => (hurt, 0.),
         };
-        let frame = if walk == 6 { order[frame as usize] } else { frame };
-        blit(sh, frame, x, gy, height, left, color, 0.);
+        blit(sh, frame as f32, x, gy - bob, height, left, color, 0.);
     })
     .is_some()
 }
@@ -405,4 +434,22 @@ pub fn draw_corpse(look: Look, x: f32, gy: f32, height: f32, enemy: bool, left: 
         }
     })
     .is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legend_frame_tables_fit_their_strips() {
+        let manifest = include_str!("../assets/sprites/manifest.txt");
+        let frames = |name: &str| manifest.lines().find_map(|l| l.strip_prefix(&format!("{name} "))).and_then(|f| f.trim().parse::<usize>().ok()).unwrap();
+        for (kind, strip) in [(HeroKind::Otzi, "otzi"), (HeroKind::Gilgamesh, "gilgamesh"), (HeroKind::Ramesses, "ramses"), (HeroKind::Leonidas, "leonidas"), (HeroKind::Joan, "joan"),
+            (HeroKind::Leonardo, "leonardo"), (HeroKind::Lincoln, "lincoln"), (HeroKind::Napoleon, "napoleon"), (HeroKind::Roosevelt, "teddy"), (HeroKind::Armstrong, "armstrong")] {
+            let n = frames(strip);
+            let (idle, walk, windup, attack, hurt) = legend_frames(kind, n);
+            assert!(walk.len() > 1, "{strip} ({n} frames) has a real walk loop");
+            assert!(walk.iter().chain(&[idle, windup, attack, hurt]).all(|&f| f < n), "{strip}: frame out of range");
+        }
+    }
 }

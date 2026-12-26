@@ -12,12 +12,30 @@ pub enum Look {
     Musketeer, Swashbuckler, Cannon,
     Gunner, Riot, Tank,
     Trooper, CyberKnight, Mech,
-    Thief, Saboteur, // special goblins (never troops)
+    Artillery,
+    // fire troops: hits set goblins burning, and the flames catch their neighbours
+    Firestarter, Naphtha, Wizard, FireLancer, Flamethrower, PlasmaTrooper,
+    // flyers: pass over the line, bomb what's below, and only ranged attackers can hit them
+    Pterodactyl, Griffin, Wyvern, Balloon, Biplane, Jetpack,
+    // tanks: huge health and little damage; they hold the line and batter the camp
+    Mammoth, Elephant, Ram, WarWagon, Titan,
+    Thief, Saboteur, Troll, TrollBoss, BatRider, Warchief, // goblin-only creatures (never troops)
+}
+
+impl Look {
+    pub fn flies(self) -> bool {
+        matches!(self, Look::Pterodactyl | Look::Griffin | Look::Wyvern | Look::Balloon | Look::Biplane | Look::Jetpack | Look::BatRider)
+    }
+
+    pub fn is_tank(self) -> bool {
+        matches!(self, Look::Mammoth | Look::Elephant | Look::Ram | Look::WarWagon | Look::Tank | Look::Titan | Look::Troll)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Shot { Melee, Rock, Arrow, Javelin, Boulder, Bullet, Shell, Laser, Plasma }
+pub enum Shot { Melee, Rock, Arrow, Javelin, Boulder, Bullet, Shell, Laser, Plasma, Fire, Bomb }
 
+#[derive(Clone, Copy)]
 pub struct Kind {
     pub name: &'static str,
     pub look: Look,
@@ -32,37 +50,56 @@ pub struct Kind {
     pub color: Color,
 }
 
+/// Each era's six troops, one per role: ranged, melee, cavalry/siege, fire, flyer, tank.
 #[rustfmt::skip]
-pub static KINDS: [[Kind; 3]; 6] = [
+pub static KINDS: [[Kind; 6]; 6] = [
     [
         Kind { name: "Rock Slinger", look: Look::Slinger, shot: Shot::Rock, cost: 15, hp: 55., dmg: 9., range: 150., cooldown: 1.3, speed: 42., size: 12., color: rgb(160, 120, 80) },
         Kind { name: "Club Caveman", look: Look::Caveman, shot: Shot::Melee, cost: 25, hp: 120., dmg: 18., range: 6., cooldown: 1.0, speed: 46., size: 14., color: rgb(175, 115, 75) },
-        Kind { name: "Dino Rider", look: Look::DinoRider, shot: Shot::Melee, cost: 100, hp: 360., dmg: 34., range: 8., cooldown: 1.3, speed: 38., size: 26., color: rgb(125, 165, 95) },
+        Kind { name: "Dino Rider", look: Look::DinoRider, shot: Shot::Melee, cost: 100, hp: 300., dmg: 44., range: 8., cooldown: 1.1, speed: 58., size: 26., color: rgb(125, 165, 95) },
+        Kind { name: "Firestarter", look: Look::Firestarter, shot: Shot::Fire, cost: 40, hp: 70., dmg: 8., range: 110., cooldown: 1.4, speed: 44., size: 12., color: rgb(215, 110, 50) },
+        Kind { name: "Pterodactyl Rider", look: Look::Pterodactyl, shot: Shot::Bomb, cost: 70, hp: 90., dmg: 14., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(150, 120, 160) },
+        Kind { name: "Woolly Mammoth", look: Look::Mammoth, shot: Shot::Melee, cost: 160, hp: 900., dmg: 14., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(130, 95, 70) },
     ],
     [
         Kind { name: "Spear Thrower", look: Look::Spear, shot: Shot::Javelin, cost: 30, hp: 90., dmg: 15., range: 170., cooldown: 1.25, speed: 43., size: 12., color: rgb(190, 140, 90) },
         Kind { name: "Hoplite", look: Look::Hoplite, shot: Shot::Melee, cost: 55, hp: 220., dmg: 26., range: 8., cooldown: 1.0, speed: 42., size: 15., color: rgb(170, 60, 55) },
         Kind { name: "Chariot", look: Look::Chariot, shot: Shot::Melee, cost: 260, hp: 480., dmg: 55., range: 10., cooldown: 1.2, speed: 50., size: 30., color: rgb(190, 145, 70) },
+        Kind { name: "Naphtha Slinger", look: Look::Naphtha, shot: Shot::Fire, cost: 88, hp: 128., dmg: 15., range: 120., cooldown: 1.4, speed: 44., size: 12., color: rgb(200, 120, 60) },
+        Kind { name: "Griffin Rider", look: Look::Griffin, shot: Shot::Bomb, cost: 154, hp: 165., dmg: 26., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(200, 160, 90) },
+        Kind { name: "War Elephant", look: Look::Elephant, shot: Shot::Melee, cost: 352, hp: 1647., dmg: 26., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(150, 150, 160) },
     ],
     [
         Kind { name: "Archer", look: Look::Archer, shot: Shot::Arrow, cost: 60, hp: 140., dmg: 22., range: 190., cooldown: 1.2, speed: 44., size: 12., color: rgb(105, 140, 95) },
         Kind { name: "Knight", look: Look::Knight, shot: Shot::Melee, cost: 110, hp: 320., dmg: 38., range: 6., cooldown: 1.0, speed: 42., size: 15., color: rgb(115, 125, 165) },
         Kind { name: "Catapult", look: Look::Catapult, shot: Shot::Boulder, cost: 600, hp: 600., dmg: 80., range: 240., cooldown: 2.8, speed: 26., size: 28., color: rgb(150, 110, 75) },
+        Kind { name: "Fire Wizard", look: Look::Wizard, shot: Shot::Fire, cost: 176, hp: 187., dmg: 21., range: 170., cooldown: 1.4, speed: 44., size: 12., color: rgb(150, 70, 170) },
+        Kind { name: "Wyvern Rider", look: Look::Wyvern, shot: Shot::Bomb, cost: 308, hp: 240., dmg: 37., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(90, 130, 100) },
+        Kind { name: "Battering Ram", look: Look::Ram, shot: Shot::Melee, cost: 704, hp: 2403., dmg: 37., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(140, 100, 65) },
     ],
     [
         Kind { name: "Musketeer", look: Look::Musketeer, shot: Shot::Bullet, cost: 120, hp: 220., dmg: 40., range: 220., cooldown: 2.0, speed: 42., size: 12., color: rgb(60, 80, 140) },
         Kind { name: "Swashbuckler", look: Look::Swashbuckler, shot: Shot::Melee, cost: 240, hp: 520., dmg: 50., range: 7., cooldown: 0.9, speed: 46., size: 15., color: rgb(165, 50, 60) },
         Kind { name: "Cannon", look: Look::Cannon, shot: Shot::Shell, cost: 1300, hp: 1100., dmg: 130., range: 250., cooldown: 2.6, speed: 24., size: 30., color: rgb(130, 95, 60) },
+        Kind { name: "Fire Lancer", look: Look::FireLancer, shot: Shot::Fire, cost: 384, hp: 303., dmg: 35., range: 130., cooldown: 1.4, speed: 44., size: 12., color: rgb(190, 80, 50) },
+        Kind { name: "Balloon Bomber", look: Look::Balloon, shot: Shot::Bomb, cost: 672, hp: 390., dmg: 61., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(200, 80, 70) },
+        Kind { name: "War Wagon", look: Look::WarWagon, shot: Shot::Melee, cost: 1536, hp: 3897., dmg: 61., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(120, 90, 60) },
     ],
     [
         Kind { name: "Gunner", look: Look::Gunner, shot: Shot::Bullet, cost: 260, hp: 330., dmg: 14., range: 210., cooldown: 0.35, speed: 48., size: 13., color: rgb(110, 140, 90) },
         Kind { name: "Riot Guard", look: Look::Riot, shot: Shot::Melee, cost: 520, hp: 900., dmg: 60., range: 6., cooldown: 1.0, speed: 40., size: 16., color: rgb(85, 95, 115) },
-        Kind { name: "Tank", look: Look::Tank, shot: Shot::Shell, cost: 2800, hp: 2200., dmg: 160., range: 230., cooldown: 2.0, speed: 30., size: 34., color: rgb(115, 145, 95) },
+        Kind { name: "Field Artillery", look: Look::Artillery, shot: Shot::Shell, cost: 2800, hp: 2200., dmg: 160., range: 230., cooldown: 2.0, speed: 30., size: 34., color: rgb(115, 145, 95) },
+        Kind { name: "Flamethrower", look: Look::Flamethrower, shot: Shot::Fire, cost: 832, hp: 525., dmg: 60., range: 130., cooldown: 1.4, speed: 44., size: 12., color: rgb(120, 110, 80) },
+        Kind { name: "Biplane", look: Look::Biplane, shot: Shot::Bomb, cost: 1456, hp: 675., dmg: 105., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(120, 140, 90) },
+        Kind { name: "Tank", look: Look::Tank, shot: Shot::Melee, cost: 3328, hp: 6750., dmg: 105., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(115, 145, 95) },
     ],
     [
         Kind { name: "Laser Trooper", look: Look::Trooper, shot: Shot::Laser, cost: 550, hp: 650., dmg: 30., range: 240., cooldown: 0.3, speed: 50., size: 13., color: rgb(225, 230, 240) },
         Kind { name: "Cyber Knight", look: Look::CyberKnight, shot: Shot::Melee, cost: 1100, hp: 1800., dmg: 120., range: 8., cooldown: 0.8, speed: 48., size: 16., color: rgb(70, 75, 95) },
         Kind { name: "Mech Walker", look: Look::Mech, shot: Shot::Plasma, cost: 6000, hp: 4800., dmg: 320., range: 260., cooldown: 1.8, speed: 30., size: 34., color: rgb(150, 160, 180) },
+        Kind { name: "Plasma Trooper", look: Look::PlasmaTrooper, shot: Shot::Fire, cost: 1760, hp: 1050., dmg: 120., range: 190., cooldown: 1.4, speed: 44., size: 12., color: rgb(240, 120, 70) },
+        Kind { name: "Jetpack Trooper", look: Look::Jetpack, shot: Shot::Bomb, cost: 3080, hp: 1350., dmg: 210., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(200, 205, 220) },
+        Kind { name: "Titan Walker", look: Look::Titan, shot: Shot::Melee, cost: 7040, hp: 13500., dmg: 210., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(150, 160, 180) },
     ],
 ];
 
@@ -71,6 +108,11 @@ pub static KINDS: [[Kind; 3]; 6] = [
 /// Base stats for legends walking the road (their health and damage are set from the current era when sent).
 pub static LEGEND: Kind = Kind { name: "Legend", look: Look::Knight, shot: Shot::Melee, cost: 0, hp: 1., dmg: 1., range: 10., cooldown: 0.9, speed: 46., size: 15., color: rgb(240, 190, 50) };
 pub static THIEF: Kind = Kind { name: "Thief", look: Look::Thief, shot: Shot::Melee, cost: 0, hp: 70., dmg: 8., range: 6., cooldown: 0.8, speed: 58., size: 12., color: rgb(55, 50, 70) };
+pub static TROLL: Kind = Kind { name: "Troll", look: Look::Troll, shot: Shot::Melee, cost: 0, hp: 420., dmg: 16., range: 8., cooldown: 1.4, speed: 24., size: 26., color: rgb(110, 130, 95) };
+/// The armoured Troll that leads boss waves from wave 20 (same stats as a Troll; bosses get their own multiplier).
+pub static TROLL_BOSS: Kind = Kind { name: "Troll Boss", look: Look::TrollBoss, ..TROLL };
+pub static BAT_RIDER: Kind = Kind { name: "Bat Rider", look: Look::BatRider, shot: Shot::Bomb, cost: 0, hp: 70., dmg: 10., range: 20., cooldown: 1.2, speed: 62., size: 14., color: rgb(80, 60, 90) };
+pub static WARCHIEF: Kind = Kind { name: "Warchief", look: Look::Warchief, shot: Shot::Melee, cost: 0, hp: 420., dmg: 26., range: 8., cooldown: 1.0, speed: 40., size: 18., color: rgb(170, 50, 45) };
 pub static SABOTEUR: Kind = Kind { name: "Saboteur", look: Look::Saboteur, shot: Shot::Melee, cost: 0, hp: 90., dmg: 10., range: 6., cooldown: 1.0, speed: 40., size: 13., color: rgb(150, 95, 50) };
 
 const WOOD: Color = rgb(140, 100, 65);
@@ -179,6 +221,16 @@ pub fn draw_figure(k: &Kind, x: f32, gy: f32, s: f32, enemy: bool, left: bool, w
         return;
     }
     let dir = if left { -1. } else { 1. };
+    // no art yet: borrow a related troop's painted strip and add the telltale extra (tanks draw bigger)
+    if let Some((proxy, extra)) = stand_in(k.look) {
+        let big = if k.look.is_tank() { 1.3 } else { 1. };
+        if sprites::draw(proxy, x, gy + 2. * s, 56. * s * big, enemy, left, pose) {
+            let mut f = Fig::new(x, gy, dir, s * big);
+            add_extra(&mut f, extra, walk * 60.);
+            f.draw(if flash { 1. } else { 0. }, 1., false);
+            return;
+        }
+    }
     let x = if k.shot == Shot::Melee { x + dir * attack * 25. * s } else { x };
     let mut f = Fig::new(x, gy, dir, s);
     fig_unit(&mut f, k, enemy, walk * 60., (attack / 0.3).clamp(0., 1.), windup);
@@ -246,7 +298,81 @@ fn wheels(f: &mut Fig, at: &[f32], r: f32, walk: f32) {
 }
 
 /// Builds the figure for `k`. `walk` grows while walking; `swing` runs 1 -> 0 right after an attack.
+/// Stand-in for the new roles until they have art: (the figure to borrow, what to add on top).
+fn stand_in(look: Look) -> Option<(Look, Extra)> {
+    use Look::*;
+    Some(match look {
+        Firestarter => (Slinger, Extra::Flame),
+        Naphtha => (Spear, Extra::Flame),
+        Wizard => (Archer, Extra::Flame),
+        FireLancer => (Musketeer, Extra::Flame),
+        Flamethrower => (Gunner, Extra::Flame),
+        PlasmaTrooper => (Trooper, Extra::Flame),
+        Pterodactyl => (Slinger, Extra::Wings),
+        Griffin => (Spear, Extra::Wings),
+        Wyvern => (Knight, Extra::Wings),
+        Balloon => (Musketeer, Extra::Balloon),
+        Biplane => (Gunner, Extra::Wings),
+        Jetpack => (Trooper, Extra::Jet),
+        Mammoth | Elephant => (DinoRider, Extra::Tusks),
+        Ram => (Catapult, Extra::None),
+        WarWagon | Artillery => (Cannon, Extra::None),
+        Titan => (Mech, Extra::None),
+        Troll => (Caveman, Extra::None),
+        BatRider => (Slinger, Extra::BatWings),
+        Warchief => (Knight, Extra::Banner),
+        _ => return None,
+    })
+}
+
+/// Draws a stand-in's telltale extra (flame, wings, balloon, jetpack or tusks) on its borrowed figure.
+fn add_extra(f: &mut Fig, extra: Extra, walk: f32) {
+    let flap = (walk * 0.3).sin() * 6.;
+    match extra {
+        Extra::Flame => {
+            f.dot(16., 30., 5.5, rgb(255, 140, 40));
+            f.dot(17., 33., 3., rgb(255, 230, 120));
+        }
+        Extra::Wings => {
+            f.poly(&[(-4., 30.), (-30., 44. + flap), (-18., 30.)], rgb(150, 120, 160));
+            f.poly(&[(-2., 32.), (-24., 52. + flap), (-12., 34.)], rgb(180, 150, 190));
+        }
+        Extra::Balloon => {
+            f.cap((-8., 62.), (0., 56.), 1., INK);
+            f.cap((8., 62.), (0., 56.), 1., INK);
+            f.dot(0., 74., 15., rgb(220, 80, 70));
+            f.dot(-5., 79., 5., rgb(250, 140, 120));
+        }
+        Extra::Jet => {
+            f.cap((-8., 18.), (-8., 30.), 4., GUNMETAL);
+            f.dot(-8., 12. + flap * 0.3, 4., rgb(255, 170, 60));
+        }
+        Extra::Tusks => {
+            f.cap((22., 14.), (30., 22.), 2.5, CREAM);
+            f.cap((26., 12.), (34., 18.), 2., CREAM);
+        }
+        Extra::BatWings => {
+            f.poly(&[(-4., 32.), (-34., 50. + flap), (-26., 40.), (-20., 46. + flap), (-12., 34.)], rgb(60, 45, 70));
+            f.poly(&[(4., 32.), (30., 48. - flap), (22., 40.), (16., 45. - flap), (10., 34.)], rgb(80, 60, 90));
+        }
+        Extra::Banner => {
+            f.cap((-12., 0.), (-12., 70.), 1.5, rgb(110, 80, 55));
+            f.poly(&[(-12., 70.), (8., 64.), (-12., 56.)], rgb(200, 45, 40));
+            f.dot(-12., 72., 2.5, rgb(240, 190, 50));
+        }
+        Extra::None => {}
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Extra { None, Flame, Wings, Balloon, Jet, Tusks, BatWings, Banner }
+
 fn fig_unit(f: &mut Fig, k: &Kind, goblin: bool, walk: f32, swing: f32, windup: bool) {
+    if let Some((proxy, extra)) = stand_in(k.look) {
+        fig_unit(f, &Kind { look: proxy, ..*k }, goblin, walk, swing, windup);
+        add_extra(f, extra, walk);
+        return;
+    }
     let cloth = if goblin { Color::new(k.color.r * 0.75 + 0.2, k.color.g * 0.5, k.color.b * 0.45, 1.) } else { k.color };
     let dark = mix(cloth, INK, 0.3);
     let skin = if goblin { GOBLIN_SKIN } else { SKIN };
@@ -528,17 +654,7 @@ fn fig_unit(f: &mut Fig, k: &Kind, goblin: bool, walk: f32, swing: f32, windup: 
             f.cap((b.0 + 3., b.1 + 5.), (b.0 + 6., b.1 + 9.), 1.2, rgb(140, 110, 80));
             f.dot(b.0 + 7., b.1 + 10., 2.4, rgb(255, 200, 80));
         }
+        _ => {} // the new roles draw through `stand_in`
     }
 }
-
-pub fn crown(x: f32, y: f32, s: f32) {
-    let g = rgb(250, 205, 60);
-    boxy(x - 9. * s, y, 18. * s, 5. * s, g);
-    for dx in [-7., 0., 7.] {
-        tri(vec2(x + (dx - 3.5) * s, y), vec2(x + (dx + 3.5) * s, y), vec2(x + dx * s, y - 8. * s), g);
-    }
-    draw_circle(x, y + 2.5 * s, 1.8 * s, RED_C);
-}
-
-
 

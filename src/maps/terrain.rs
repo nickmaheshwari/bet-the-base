@@ -1,5 +1,5 @@
 //! Ground and roadside scenery shared by the map picker and the battlefield
-use super::{Biome, Palette, Prop};
+use super::{Biome, Palette, Prop, PropKind};
 use crate::gfx::*;
 use crate::sprites;
 use macroquad::prelude::*;
@@ -61,7 +61,8 @@ impl Terrain {
 impl Style {
     /// Dress existing obstacles after placement so their footprints and the scenery seed stay intact
     pub(super) fn dress(&self, props: &mut [Prop]) {
-        let mut slots: Vec<_> = props.iter_mut().filter(|p| p.blocks()).collect();
+        // lakes stay lakes: they're the biggest props, and dressing them hid the water sharks and whales swim in
+        let mut slots: Vec<_> = props.iter_mut().filter(|p| p.blocks() && p.kind != PropKind::Pond).collect();
         slots.sort_by(|a, b| b.r.total_cmp(&a.r));
         for (i, p) in slots.into_iter().enumerate() {
             let landmark = match i % 5 {

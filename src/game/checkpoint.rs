@@ -12,7 +12,7 @@ pub(super) mod unit_kind {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<&'static Kind, D::Error> {
         let name = String::deserialize(d)?;
-        KINDS.iter().flatten().chain([&THIEF, &SABOTEUR, &LEGEND])
+        KINDS.iter().flatten().chain([&THIEF, &SABOTEUR, &LEGEND, &TROLL, &TROLL_BOSS, &BAT_RIDER, &WARCHIEF])
             .find(|k| k.name == name).ok_or_else(|| serde::de::Error::custom("unknown unit"))
     }
 }
@@ -45,7 +45,7 @@ impl Game {
         let mut g: Box<Game> = serde_json::from_str(save.run.as_deref()?).ok()?;
         let map = MAPS.get(g.map)?;
         if g.age > LAST_AGE || g.hp <= 0. || !(1..=3).contains(&g.speed)
-            || g.queue.iter().any(|&(i, _)| i > 4)
+            || g.queue.iter().any(|&(i, _)| (3..THIEF_K).contains(&i) || i > WARCHIEF_K)
             || g.training.iter().any(|&(era, i, _)| era > LAST_AGE || i >= KINDS[era].len())
             || g.towers.iter().any(|t| t.def >= TOWERS.len() || t.mode >= MODES.len() || t.tiers.iter().any(|&v| v > 3))
             || !g.casino.valid_checkpoint()
@@ -98,7 +98,7 @@ mod tests {
         g.send_legend(0);
         g.start_wave();
         for i in 0..15 {
-            g.spawn_enemy(i % 5, i == 2);
+            g.spawn_enemy([0, 1, 2, THIEF_K, SABOTEUR_K][i % 5], i == 2);
         }
         g.casino.heat = 0.75;
         save.run = Some(serde_json::to_string(&g).unwrap());

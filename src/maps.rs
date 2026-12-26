@@ -4,6 +4,9 @@ use crate::sprites;
 use macroquad::prelude::*;
 
 pub const ROAD_W: f32 = 46.;
+/// The casino is drawn this far right of the road's start so it isn't cut off by the field's left edge
+/// (the road simply runs in under it).
+const CASINO_NUDGE: f32 = 14.;
 /// (map, x, y, radius) lakes added on top of the two `Track::add_lakes` picks.
 const EXTRA_LAKES: [(&str, f32, f32, f32); 2] = [("Royal Flush Forest", 930., 447., 38.), ("Royal Flush Forest", 880., 320., 34.)];
 const SPLINE_STEPS: usize = 32;
@@ -128,6 +131,7 @@ pub enum PropKind {
     Cactus, Mesa, Barrel, Sandstone, Skull, Bones, Tumbleweed, Chips,
     SnowPine, Snowman, IceRock, IcePond, Tuft, Drift, Card,
     Fixture(Fixture),
+    Fountain, // Velvet Royale's water: sharks and whales swim in it
 }
 
 pub struct Prop { pub pos: Vec2, pub r: f32, pub kind: PropKind, landmark: Option<Landmark> }
@@ -146,7 +150,7 @@ impl Prop {
                 let delta = (p - self.pos).abs() - item.size() * 0.5;
                 delta.max(Vec2::ZERO).length_squared() <= radius * radius
             }
-            PropKind::Pond => self.pos.distance(p) <= self.r + radius,
+            PropKind::Pond | PropKind::Fountain => self.pos.distance(p) <= self.r + radius,
             _ => false,
         }
     }
@@ -198,6 +202,10 @@ impl Track {
         t.find_bridges();
         if biome == Biome::Casino {
             t.props = floor::furniture();
+            // two fountains for sharks and whales, beside (not on) the build gaps between the tables
+            for (x, y) in [(450., 205.), (830., 335.)] {
+                t.props.push(Prop { pos: vec2(x, y), r: 36., kind: PropKind::Fountain, landmark: None });
+            }
             return t;
         }
         let mut rng = Lcg(seed.wrapping_mul(0x9E3779B97F4A7C15) | 1);
@@ -299,11 +307,12 @@ impl Track {
     }
 
     /// Whether `p` is on the open water of a pond or lake (not its rim).
+    /// Covers our lakes and the maps' rivers, pools and inlets (`water`), but not their banks or the road's bridges.
     pub fn in_water(&self, p: Vec2) -> bool {
-        self.props.iter().filter(|q| q.kind == PropKind::Pond).any(|q| {
+        self.props.iter().filter(|q| matches!(q.kind, PropKind::Pond | PropKind::Fountain)).any(|q| {
             let d = p - q.pos;
             (d.x / (q.r * 0.95)).powi(2) + (d.y / (q.r * 0.5)).powi(2) <= 1.
-        })
+        }) || (self.water.touches(p, -8.) && self.dist_to(p) > ROAD_W / 2. + 14.)
     }
 
     pub fn len(&self) -> f32 {
@@ -342,7 +351,7 @@ impl Track {
             floor::entrance(self.end(), true, goblin_age, time);
         } else {
             let snow = self.biome == Biome::Arctic;
-            crate::bases::casino(self.start(), age, time, snow);
+            crate::bases::casino(self.start() + vec2(CASINO_NUDGE, 0.), age, time, snow);
             crate::bases::camp(self.end(), goblin_age, time, snow, camp_frame);
         }
     }
@@ -438,7 +447,7 @@ impl Track {
 fn painted(kind: PropKind, r: f32) -> (Biome, u8, f32, f32, bool, bool) {
     use PropKind::*;
     match kind {
-        Fixture(_) => unreachable!(),
+        Fixture(_) | Fountain => unreachable!(),
         Tree => (Biome::Forest, 0, 2.6, 0.9, true, true),
         Pine => (Biome::Forest, 1, 2.2, 1.0, true, true),
         Bush => (Biome::Forest, 2, 2.4, 0.6, true, true),
@@ -465,9 +474,37 @@ fn painted(kind: PropKind, r: f32) -> (Biome, u8, f32, f32, bool, bool) {
     }
 }
 
+/// A marble casino fountain in 3/4 view: rim, rippling pool, and a tiered spout with falling droplets.
+fn fountain(c: Vec2, r: f32, t: f32) {
+    let (rx, ry) = (r * 1.15, r * 0.68);
+    draw_ellipse(c.x + 3., c.y + 6., rx + 3., ry + 3., 0., Color::new(0., 0., 0., 0.25));
+    draw_ellipse(c.x, c.y, rx + 2., ry + 2., 0., rgb(52, 42, 55));
+    draw_ellipse(c.x, c.y, rx, ry, 0., rgb(236, 226, 205));
+    draw_ellipse_lines(c.x, c.y, rx - 3., ry - 2., 0., 2., rgb(212, 170, 70));
+    draw_ellipse(c.x, c.y + 1., r * 0.95, r * 0.53, 0., rgb(60, 140, 205));
+    for k in 0..2 {
+        let f = (t * 0.5 + k as f32 * 0.5).fract();
+        draw_ellipse_lines(c.x, c.y + 1., r * (0.3 + 0.6 * f), r * (0.17 + 0.33 * f), 0., 1.5, Color::new(0.85, 0.95, 1., 0.6 * (1. - f)));
+    }
+    draw_ellipse(c.x, c.y - 2., r * 0.28, r * 0.15, 0., rgb(220, 208, 185));
+    draw_rectangle(c.x - 3., c.y - r * 0.55, 6., r * 0.53, rgb(220, 208, 185));
+    draw_ellipse(c.x, c.y - r * 0.55, r * 0.3, r * 0.12, 0., rgb(236, 226, 205));
+    draw_ellipse(c.x, c.y - r * 0.57, r * 0.24, r * 0.08, 0., rgb(110, 180, 230));
+    for k in 0..6 {
+        let f = (t * 1.2 + k as f32 / 6.).fract();
+        let dir = if k % 2 == 0 { 1. } else { -1. };
+        let p = vec2(c.x + dir * r * 0.35 * f, c.y - r * 0.6 + r * 0.55 * f * f);
+        draw_circle(p.x, p.y, 1.8, Color::new(0.8, 0.93, 1., 1. - f * 0.6));
+    }
+}
+
 pub fn draw_prop(pr: &Prop, time: f32) {
     if let PropKind::Fixture(item) = pr.kind {
         item.draw(pr.pos, time);
+        return;
+    }
+    if pr.kind == PropKind::Fountain {
+        fountain(pr.pos, pr.r, time);
         return;
     }
     let (x0, y, r) = (pr.pos.x, pr.pos.y, pr.r);
@@ -486,7 +523,7 @@ pub fn draw_prop(pr: &Prop, time: f32) {
     }
     let x = x0;
     match pr.kind {
-        PropKind::Fixture(_) => unreachable!(),
+        PropKind::Fixture(_) | PropKind::Fountain => unreachable!(),
         PropKind::Tree => {
             shadow(x + 3., y + r * 0.9, r * 0.9, r * 0.32);
             boxy(x - 3., y + r * 0.3, 6., r * 0.6, rgb(125, 90, 65));
@@ -615,7 +652,7 @@ mod tests {
                 continue;
             }
             if track.biome == Biome::Casino {
-                assert!(track.props.iter().all(|p| matches!(p.kind, PropKind::Fixture(_))));
+                assert!(track.props.iter().all(|p| matches!(p.kind, PropKind::Fixture(_) | PropKind::Fountain)));
                 continue;
             }
             let plain = MapDef { terrain: Terrain::Classic(track.biome), ..*map };
@@ -633,6 +670,17 @@ mod tests {
             }
         }
         assert!(seen.into_iter().all(|used| used));
+    }
+
+    #[test]
+    fn every_map_has_water_for_sharks_and_whales() {
+        for (i, m) in MAPS.iter().enumerate() {
+            let t = Track::new(m, i as u64 + 1);
+            let river = m.water.iter().any(|p| p.iter().any(|&(x, y, _)| x < 0. || x > W || y < 0. || y > FIELD_H));
+            // visible (not dressed as a landmark) and at least medium-sized
+            let bodies = t.props.iter().filter(|p| matches!(p.kind, PropKind::Pond | PropKind::Fountain) && p.r >= 36. && p.landmark.is_none()).count();
+            assert!(river || bodies >= 2, "{} needs a river or two medium lakes/fountains (has {bodies})", m.name);
+        }
     }
 
     #[test]
