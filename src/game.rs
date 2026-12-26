@@ -2121,22 +2121,26 @@ impl Game {
         let height = if self.age == 4 && self.track.biome != Biome::Casino { 174. } else { 142. };
         let casino = Rect::new(8., (self.track.start().y - height - BASE_STATUS_H).max(8.), 168., 24.);
         let roof = self.track.end().y - if self.track.biome == Biome::Casino { 138. } else { 150. };
-        let camp = Rect::new(W - 176., (roof - BASE_STATUS_H).max(self.play_controls().1.bottom() + 8.), 168., 24.);
+        // clear of the corner controls at their biggest (touch) size, so the badge never moves mid-run
+        let camp = Rect::new(W - 176., (roof - BASE_STATUS_H).max(Self::play_controls(1.5).1.bottom() + 8.), 168., 24.);
         (casino, camp)
     }
 
     /// (Start wave, Auto): the top right corner.
-    fn wave_controls(&self) -> (Rect, Rect) {
-        (Rect::new(W - 14. - 192., 10., 120., 32.), Rect::new(W - 14. - 64., 10., 64., 32.))
+    /// `k` scales them (1.5 on touch screens, `hud_k`).
+    fn wave_controls(k: f32) -> (Rect, Rect) {
+        let (sw, aw, h) = (120. * k, 64. * k, 32. * k);
+        (Rect::new(W - 14. - aw - 8. - sw, 10., sw, h), Rect::new(W - 14. - aw, 10., aw, h))
     }
 
     /// (Pause / play, fast forward): just below the wave controls, reaching into the field.
-    fn play_controls(&self) -> (Rect, Rect) {
-        (Rect::new(W - 14. - 44., 56., 44., 32.), Rect::new(W - 14. - 128., 56., 76., 32.)) // fast forward left of pause
+    fn play_controls(k: f32) -> (Rect, Rect) {
+        let (pw, fw, h, y) = (44. * k, 76. * k, 32. * k, 10. + 32. * k + 14.);
+        (Rect::new(W - 14. - pw, y, pw, h), Rect::new(W - 14. - pw - 8. - fw, y, fw, h)) // fast forward left of pause
     }
 
     fn over_wave_controls(&self, m: Vec2) -> bool {
-        let ((start, auto), (pause, speed)) = (self.wave_controls(), self.play_controls());
+        let ((start, auto), (pause, speed)) = (Self::wave_controls(hud_k()), Self::play_controls(hud_k()));
         [start, auto, pause, speed].iter().any(|r| r.contains(m))
     }
 
@@ -2200,9 +2204,10 @@ impl Game {
         };
         // pause / play and fast forward, as icons
         let on = self.over.is_none();
-        let (pause, speed) = self.play_controls();
+        let k = hud_k();
+        let (pause, speed) = Self::play_controls(k);
         // the wave message is centred, clear of the controls in the top right
-        let room = 2. * (self.wave_controls().0.x - W / 2.) - 24.;
+        let room = 2. * (Self::wave_controls(k).0.x - W / 2.) - 24.;
         let size = if title_w(&title, 26.) > room { 22. } else { 26. };
         text_co(&title, W / 2., 34., size, CREAM);
         if button(pause, "", on, m, PILL, CREAM, 16.) {
@@ -2210,36 +2215,36 @@ impl Game {
         }
         let c = pause.center();
         if self.paused {
-            draw_triangle(c + vec2(-6., -9.), c + vec2(-6., 9.), c + vec2(9., 0.), CREAM); // play
+            draw_triangle(c + vec2(-6., -9.) * k, c + vec2(-6., 9.) * k, c + vec2(9., 0.) * k, CREAM); // play
         } else {
-            draw_rectangle(c.x - 7., c.y - 8., 5., 16., CREAM);
-            draw_rectangle(c.x + 2., c.y - 8., 5., 16., CREAM);
+            draw_rectangle(c.x - 7. * k, c.y - 8. * k, 5. * k, 16. * k, CREAM);
+            draw_rectangle(c.x + 2. * k, c.y - 8. * k, 5. * k, 16. * k, CREAM);
         }
         let (fill, ink) = if self.fast_forward { (GOLD_C, DARK) } else { (PILL, CREAM) };
         if button(speed, "", on, m, fill, ink, 16.) {
             self.cycle_speed();
         }
-        let c = vec2(speed.x + 22., speed.center().y);
+        let c = vec2(speed.x + 22. * k, speed.center().y);
         for dx in [-8., 2.] {
-            draw_triangle(c + vec2(dx, -8.), c + vec2(dx, 8.), c + vec2(dx + 10., 0.), ink);
+            draw_triangle(c + vec2(dx, -8.) * k, c + vec2(dx, 8.) * k, c + vec2(dx + 10., 0.) * k, ink);
         }
-        text_c(&format!("{}x", self.selected_speed()), speed.x + 54., speed.center().y + 6., 17., ink);
+        text_c(&format!("{}x", self.selected_speed()), speed.x + 54. * k, speed.center().y + 6. * k, 17. * k, ink);
 
         // top right: start the next wave (glowing red while one is waiting) and auto start
-        let (start, auto) = self.wave_controls();
+        let (start, auto) = Self::wave_controls(k);
         let label = format!("Start wave {}", self.wave + 1);
         if self.wave_live {
-            button(start, &label, false, m, PILL, CREAM, 15.); // greyed out while a wave runs
+            button(start, &label, false, m, PILL, CREAM, 15. * k); // greyed out while a wave runs
         } else {
             let pulse = 0.5 + 0.5 * (self.clock * 3.).sin();
             rrect(start.x - 3., start.y - 3., start.w + 6., start.h + 6., 16., alpha(rgb(255, 90, 80), 0.18 + 0.2 * pulse));
             let fill = mix(rgb(205, 40, 50), rgb(240, 70, 70), pulse);
-            if button(start, &label, on, m, fill, CREAM, 15.) {
+            if button(start, &label, on, m, fill, CREAM, 15. * k) {
                 self.send_now();
             }
         }
         let (fill, ink) = if self.auto_start { (GREEN_C, CREAM) } else { (PILL, CREAM) };
-        if button(auto, "Auto", on, m, fill, ink, 15.) {
+        if button(auto, "Auto", on, m, fill, ink, 15. * k) {
             self.toggle_auto();
         }
         let mut y = HUD_BOTTOM + 4.;
@@ -2680,9 +2685,11 @@ mod tests {
             for age in 0..=LAST_AGE {
                 g.age = age;
                 let (casino, camp) = g.base_badges();
-                let ((start, auto), (pause, speed)) = (g.wave_controls(), g.play_controls());
+                for k in [1., 1.5] {
+                let ((start, auto), (pause, speed)) = (Game::wave_controls(k), Game::play_controls(k));
                 for r in [start, auto, pause, speed] {
                     assert!(r.x >= 0. && r.right() <= W && r.y >= 0. && !r.overlaps(&casino) && !r.overlaps(&camp), "{}: controls", map.name);
+                }
                 }
                 assert!(camp.y >= HUD_BOTTOM, "{}", map.name);
 

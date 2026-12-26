@@ -9,6 +9,25 @@ pub const W: f32 = 1280.;
 pub const H: f32 = 720.;
 pub const FIELD_H: f32 = 470.;
 pub const HUD_BOTTOM: f32 = 52.;
+
+thread_local! {
+    static TOUCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// True once the screen has been touched (phones and tablets), for bigger tap targets; stays on.
+pub fn touch_ui() -> bool {
+    TOUCHED.with(|t| {
+        if !touches().is_empty() {
+            t.set(true);
+        }
+        t.get()
+    })
+}
+
+/// Scale for the corner controls: 1.5x on touch screens.
+pub fn hud_k() -> f32 {
+    if touch_ui() { 1.5 } else { 1. }
+}
 pub const BASE_STATUS_H: f32 = 42.; // age badge, health and spacing
 
 pub const INK: Color = rgb(52, 42, 55);
