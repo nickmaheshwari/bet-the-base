@@ -4,13 +4,14 @@
 use super::*;
 
 /// (title, explanation) per step; `Game::tutorial_spot` says what each one highlights.
-const STEPS: [(&str, &str); 14] = [
+const STEPS: [(&str, &str); 15] = [
     ("Welcome to Bet the Base!", "Goblins hoards are marching to your casino, aiming to loot and destroy it. Hold them off for as many waves as you can, and play casino games to earn extra gold and unlock Legends that will aid in your defense."),
     ("Protect your casino", "This is the casino. Goblins that make it to the door damage it, and when its health runs out, the slots stop spinning, game over!"),
     ("The goblin camp", "Goblins march out of their camp on the right. When you defeat a wave your troops can storm the camp for bonus gold. Be careful though, because the goblins will fight back!"),
     ("Your gold", "Defeating goblins and clearing waves earns gold. Spend it on towers and troops, or bet it at the casino to try and run up your winnings."),
     ("Towers", "The Casino's Towers can be placed around the map, and will permentately aid in your defenses. You can place a tower by tapping it, then clicking the spot on the map where you want to build it (or optionally drag the Tower there). Once placed, you can tap a built tower to upgrade or sell it."),
     ("Troops", "The Casino can hire Troops, who wait at the casino door and march down the road to fight when a new wave starts. However unlike towers, they can be lost in battle if their health falls to zero."),
+    ("The hold line", "See the flag on the bridge over the lava? That's the hold line. During a wave your troops march up to it and stand their ground there, so build towers close enough to back them up. Once the wave is cleared, they can charge the goblin camp."),
     ("Start the wave", "Press Start when you're ready for the next wave. You can take breaks between waves for building up your defenses and hitting the casino. Click the 'Auto' button to start each wave for you automatically after a short break."),
     ("Speed and pause", "Fast-forward the battle up to 10x, or pause at any time."),
     ("The casino", "Hit the casino to bet your gold on slots, blackjack or roulette. Every bet heats the casino up, and a full heat bar gives everything double damage for 10 seconds. Big wins drop free prizes."),
@@ -20,6 +21,8 @@ const STEPS: [(&str, &str); 14] = [
     ("Prizes and abilities", "Prizes from the casino and your legends' abilities will appear here in this corner when unlocked. Tap one to use it when you need it most!"),
     ("You're ready!", "Build a tower or two, train some troops, then start wave 1. Good luck, and remember: the house doesn't always win!"),
 ];
+
+const HOLD_STEP: usize = 6; // the hold line's place in `STEPS`
 
 impl Game {
     /// The part of the screen step `i` is about (`None` = just the explanation, centred); `k` is `hud_k()`.
@@ -33,13 +36,18 @@ impl Game {
             3 => Some(Rect::new(10., 480., 200., 42.)),
             4 => Some(Rect::new(10., 524., 628., 184.)),
             5 => Some(Rect::new(214., 486., 83., 28.)),
-            6 => Some(union(start, auto)),
-            7 => Some(union(pause, speed)),
-            8 => Some(Rect::new(646., 482., 622., 228.)),
-            9 => Some(Rect::new(660., 498., 26., 196.)), // the expand strip down the casino's left side
-            10 => Some(Rect::new(388., 486., 83., 28.)),
-            11 => Some(Rect::new(476., 486., 154., 28.)),
-            12 => Some((1..SHELF).fold(Self::shelf_rect(0), |r, k| union(r, Self::shelf_rect(k)))),
+            HOLD_STEP => {
+                // the flag, its caption and the bridge it stands on
+                let p = self.track.pos(self.hold_line());
+                Some(Rect::new((p.x - 155.).clamp(6., W - 316.), p.y - 68., 310., 106.))
+            }
+            7 => Some(union(start, auto)),
+            8 => Some(union(pause, speed)),
+            9 => Some(Rect::new(646., 482., 622., 228.)),
+            10 => Some(Rect::new(660., 498., 26., 196.)), // the expand strip down the casino's left side
+            11 => Some(Rect::new(388., 486., 83., 28.)),
+            12 => Some(Rect::new(476., 486., 154., 28.)),
+            13 => Some((1..SHELF).fold(Self::shelf_rect(0), |r, k| union(r, Self::shelf_rect(k)))),
             _ => None,
         }
     }
@@ -102,6 +110,17 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hold_line_step_shows_the_flag() {
+        assert_eq!(STEPS[HOLD_STEP].0, "The hold line");
+        for &map in crate::maps::tables() {
+            let g = Game::new(map, &Save::default());
+            let flag = g.track.pos(g.hold_line());
+            let spot = g.tutorial_spot(HOLD_STEP, 1.).unwrap();
+            assert!(spot.contains(flag) && spot.contains(flag - vec2(0., 39.)), "{}", MAPS[map].name);
+        }
+    }
 
     #[test]
     fn every_tutorial_spotlight_is_on_screen() {
