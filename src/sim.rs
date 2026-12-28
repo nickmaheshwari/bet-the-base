@@ -208,7 +208,8 @@ fn play_with(map: usize, style: Style, seed: u64, legend: Option<usize>) -> Run 
 #[ignore]
 fn balance() {
     for style in [Style::Saver, Style::Gambler, Style::Army] {
-        for (map, m) in MAPS.iter().enumerate().take(3) { // the classics: the reference numbers in CLAUDE.md
+        for map in [8, 18, 2] { // Cactus Crown (Easy), Split Rail Bluff (Medium), Cold Deck Glacier (Hard): the reference numbers in CLAUDE.md
+            let m = &MAPS[map];
             let mut runs: Vec<Run> = std::thread::scope(|sc| {
                 let hs: Vec<_> = (0..12).map(|s| sc.spawn(move || play(map, style, 1000 + s))).collect();
                 hs.into_iter().map(|h| h.join().unwrap()).collect()

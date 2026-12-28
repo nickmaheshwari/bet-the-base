@@ -1,7 +1,7 @@
 //! Front end: title screen -> main menu -> map select / Cash In Chips (permanent perks) / Shop (soon).
 use crate::game::Game;
 use crate::gfx::*;
-use crate::maps::{draw_prop, Track, MAPS};
+use crate::maps::{draw_prop, tables, Track, MAPS};
 use crate::save::{Save, PERKS};
 use crate::sprites;
 use macroquad::prelude::*;
@@ -34,14 +34,11 @@ fn render_preview(track: &Track) -> RenderTarget {
     rt
 }
 
-const SHELVES: [&str; 5] = ["Classics", "Easy", "Medium", "Hard", "Expert"];
+const SHELVES: [&str; 4] = ["Easy", "Medium", "Hard", "Expert"];
 const PER_PAGE: usize = 3;
 
 fn shelf_maps(shelf: usize) -> Vec<usize> {
-    MAPS.iter().enumerate().filter_map(|(i, map)| {
-        let group = if i < 3 { "Classics" } else { map.difficulty };
-        (group == SHELVES[shelf]).then_some(i)
-    }).collect()
+    tables().iter().copied().filter(|&i| MAPS[i].difficulty == SHELVES[shelf]).collect()
 }
 
 pub struct Menu {
@@ -272,7 +269,7 @@ impl Menu {
         let burgundy = rgb(120, 28, 48);
         let mut next_shelf = self.shelf;
         for (i, label) in SHELVES.iter().enumerate() {
-            let r = Rect::new(196. + i as f32 * 180., 112., 168., 44.);
+            let r = Rect::new(286. + i as f32 * 180., 112., 168., 44.);
             let (fill, ink) = if i == self.shelf { (GOLD_C, DARK) } else { (burgundy, CREAM) };
             if button(r, label, true, m, fill, ink, 22.) {
                 next_shelf = i;
@@ -368,6 +365,6 @@ mod tests {
             seen.extend(ids);
         }
         seen.sort_unstable();
-        assert_eq!(seen, (0..MAPS.len()).collect::<Vec<_>>());
+        assert_eq!(seen, tables());
     }
 }

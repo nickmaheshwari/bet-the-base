@@ -1,5 +1,5 @@
 //! Waterways, shoreline detail and timber crossings
-use super::{spline, Biome, Track, ROAD_W, SPLINE_STEPS};
+use super::{spline, territory::rift, Biome, Track, ROAD_W, SPLINE_STEPS};
 use crate::gfx::*;
 use macroquad::prelude::*;
 use std::cell::OnceCell;
@@ -10,6 +10,7 @@ pub(super) struct Water {
     ripples: Vec<(Vec2, f32)>,
     bridges: Vec<(f32, f32)>,
     surface: OnceCell<Texture2D>,
+    pub(super) foul_from: f32, // past the rift here, it's toxic sludge
 }
 
 impl Water {
@@ -68,6 +69,9 @@ impl Water {
             let (x, y) = ((i % w) as f32, (i / w) as f32);
             let wave = (x * 0.11 + (y * 0.23).sin()).sin() + (y * 0.16 - x * 0.07).cos();
             let edge = d + wave * 0.9;
+            // the colours of the goblins' toxic pool
+            let foul = x > rift(self.foul_from, y);
+            let (bank, shallows, deep) = if foul { (rgb(104, 72, 48), rgb(134, 208, 54), rgb(48, 128, 48)) } else { (bank, shallows, deep) };
             let color = if edge < -6. {
                 alpha(shade(bank, 0.48), ((edge + 9.) * 0.28).clamp(0., 0.75))
             } else if edge < -1. {
@@ -100,6 +104,12 @@ impl Water {
         for (i, &(p, phase)) in self.ripples.iter().enumerate() {
             let t = phase + time * 1.6;
             let x = p.x + t.sin() * 2.5;
+            if p.x > rift(self.foul_from, p.y) {
+                if i % 2 == 0 {
+                    bubble(p, 2.5 + phase * 0.6, time * 0.35 + phase);
+                }
+                continue;
+            }
             if i % 8 == 2 && biome != Biome::Desert {
                 let y = p.y + 0.8 * t.cos();
                 if biome == Biome::Arctic {
@@ -126,6 +136,21 @@ impl Water {
     }
 }
 
+/// A bubble in toxic sludge: it swells, pops into a ring, and starts again.
+pub(super) fn bubble(p: Vec2, size: f32, t: f32) {
+    let t = t.fract();
+    if t < 0.75 {
+        let r = size * (0.25 + t);
+        draw_ellipse(p.x, p.y + r * 0.5, r * 1.7, r * 0.7, 0., rgb(76, 164, 48));
+        draw_circle(p.x, p.y, r, rgb(66, 140, 38));
+        draw_circle(p.x, p.y, r * 0.84, rgb(158, 236, 58));
+        draw_circle(p.x - r * 0.3, p.y - r * 0.35, r * 0.28, rgb(236, 255, 176));
+    } else {
+        let k = (t - 0.75) * 4.;
+        draw_ellipse_lines(p.x, p.y + size * 0.4, size * (1.4 + k), size * (0.6 + 0.45 * k), 0., 1.5, alpha(rgb(190, 250, 96), 1. - k));
+    }
+}
+
 impl Track {
     pub fn touches_water(&self, p: Vec2, radius: f32) -> bool {
         self.water.touches(p, radius)
@@ -133,12 +158,9 @@ impl Track {
 
     /// Store crossings in road distance so the deck bends with the original route
     pub(super) fn find_bridges(&mut self) {
-        if self.water.pools.is_empty() {
-            return;
-        }
         let mut start = None;
         for (&p, &d) in self.pts.iter().zip(&self.cum) {
-            if self.water.touches(p, 12.) {
+            if self.water.touches(p, 12.) || self.in_lava(p, 6.) {
                 start.get_or_insert(d);
             } else if let Some(a) = start.take() {
                 self.water.bridges.push(((a - 6.).max(0.), d));
@@ -202,7 +224,8 @@ mod tests {
                 }
             }
             for &(a, b) in &track.water.bridges {
-                assert!(track.touches_water(track.pos((a + b) / 2.), 0.), "dry bridge on {}", map.name);
+                let middle = track.pos((a + b) / 2.);
+                assert!(track.touches_water(middle, 0.) || track.in_lava(middle, 12.), "dry bridge on {}", map.name);
                 crossings += 1;
             }
         }

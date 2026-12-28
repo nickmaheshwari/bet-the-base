@@ -16,6 +16,9 @@ pub enum Key {
     TowerUpgrade(usize, [usize; 2]), // tower index and tiers for its two paths
     Base(bool, usize), // (goblin camp?, age)
     Prop(Biome, u8),   // map scenery: cell of that biome's 4x2 prop sheet
+    Wasteland,         // the goblins' half: painted ash
+    Lava,              // the river between the halves, running top to bottom
+    Blight(u8),        // the goblins' half: cell of the goblin prop sheet
     Legend(HeroKind),  // one frame per pose, in sheet order (`legend_frames` says which plays when)
     Terrain,
     Landmarks,
@@ -214,6 +217,16 @@ pub fn load() {
         (Key::Prop(Biome::Arctic, 5), strip!("artic_map_assets_5"), 1.),
         (Key::Prop(Biome::Arctic, 6), strip!("artic_map_assets_6"), 1.),
         (Key::Prop(Biome::Arctic, 7), strip!("artic_map_assets_7"), 1.),
+        (Key::Blight(0), strip!("goblin_map_assets_0"), 1.),
+        (Key::Blight(1), strip!("goblin_map_assets_1"), 1.),
+        (Key::Blight(2), strip!("goblin_map_assets_2"), 1.),
+        (Key::Blight(3), strip!("goblin_map_assets_3"), 1.),
+        (Key::Blight(4), strip!("goblin_map_assets_4"), 1.),
+        (Key::Blight(5), strip!("goblin_map_assets_5"), 1.),
+        (Key::Blight(6), strip!("goblin_map_assets_6"), 1.),
+        (Key::Blight(7), strip!("goblin_map_assets_7"), 1.),
+        (Key::Wasteland, ("goblin_ground", include_bytes!("../assets/map_stuff/goblin_ground.png")), 1.),
+        (Key::Lava, ("lava_river", include_bytes!("../assets/map_stuff/lava_river.png")), 1.),
         (Key::Terrain, ("terrain", include_bytes!("../assets/map_stuff/terrain.png")), 1.),
         (Key::Landmarks, ("landmarks", include_bytes!("../assets/map_stuff/landmarks.png")), 1.),
         (Key::CasinoFloor, ("casino_floor", include_bytes!("../assets/map_stuff/casino_floor.png")), 1.),
@@ -589,6 +602,34 @@ pub fn draw_terrain(row: u8, tint: Color, offset: f32, flip_x: bool) {
     });
 }
 
+/// The goblins' ground, right of the line `edge(y)`. `offset` (0 to 1) picks which stretch of the painting shows.
+pub fn draw_wasteland(edge: impl Fn(f32) -> f32, offset: f32) {
+    const ROW: f32 = 5.;
+    with_sheet(Key::Wasteland, |sh, _| {
+        let k = sh.tex.height() / FIELD_H; // painting pixels per game pixel
+        let left = offset * (sh.tex.width() / k - W / 2. - 200.);
+        for i in 0..(FIELD_H / ROW) as i32 {
+            let y = i as f32 * ROW;
+            let x = edge(y).round();
+            let source = Rect::new((left + x - W / 2. + 160.) * k, y * k, (W - x) * k, ROW * k);
+            draw_texture_ex(&sh.tex, x, y, WHITE, DrawTextureParams { source: Some(source), dest_size: Some(vec2(W - x, ROW)), ..Default::default() });
+        }
+    });
+}
+
+/// The lava river, bent to follow `middle(y)`.
+pub fn draw_lava(middle: impl Fn(f32) -> f32) {
+    with_sheet(Key::Lava, |sh, _| {
+        let k = sh.tex.height() / FIELD_H;
+        let w = sh.tex.width() / k;
+        for y in 0..FIELD_H as i32 {
+            let y = y as f32;
+            let source = Rect::new(0., y * k, sh.tex.width(), k);
+            draw_texture_ex(&sh.tex, middle(y) - w / 2., y, WHITE, DrawTextureParams { source: Some(source), dest_size: Some(vec2(w, 1.)), ..Default::default() });
+        }
+    });
+}
+
 /// Draw one of the nine casino floor sprites at its display aspect ratio
 pub fn draw_fixture(cell: u8, center: Vec2, size: Vec2) {
     with_sheet(Key::CasinoFloor, |sh, _| {
@@ -615,7 +656,16 @@ pub fn draw_landmark(cell: u8, feet: Vec2, size: f32, lean: f32) {
 /// Draws map prop `i` of `biome` `w` px wide, its bottom edge at `gy`, tilted by `lean` radians around
 /// its base (breeze sway). Returns false without art.
 pub fn draw_prop(biome: Biome, i: u8, x: f32, gy: f32, w: f32, lean: f32) -> bool {
-    with_sheet(Key::Prop(biome, i), |sh, _| {
+    prop(Key::Prop(biome, i), x, gy, w, lean)
+}
+
+/// Scenery of the goblins' half (cells: tree, pine, bush, boulder, toxic pool, flowers, mushrooms, die).
+pub fn draw_blight(i: u8, x: f32, gy: f32, w: f32, lean: f32) -> bool {
+    prop(Key::Blight(i), x, gy, w, lean)
+}
+
+fn prop(key: Key, x: f32, gy: f32, w: f32, lean: f32) -> bool {
+    with_sheet(key, |sh, _| {
         let h = w * sh.tex.height() / sh.tex.width();
         let params = DrawTextureParams { dest_size: Some(vec2(w, h)), rotation: lean, pivot: Some(vec2(x, gy)), ..Default::default() };
         draw_texture_ex(&sh.tex, x - w / 2., gy - h, WHITE, params);
