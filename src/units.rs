@@ -75,7 +75,7 @@ pub static KINDS: [[Kind; 6]; 6] = [
         Kind { name: "Catapult", look: Look::Catapult, shot: Shot::Boulder, cost: 600, hp: 600., dmg: 80., range: 240., cooldown: 2.8, speed: 26., size: 28., color: rgb(150, 110, 75) },
         Kind { name: "Fire Wizard", look: Look::Wizard, shot: Shot::Fire, cost: 176, hp: 187., dmg: 21., range: 170., cooldown: 1.4, speed: 44., size: 12., color: rgb(150, 70, 170) },
         Kind { name: "Kite Rider", look: Look::Wyvern, shot: Shot::Bomb, cost: 308, hp: 240., dmg: 37., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(90, 130, 100) },
-        Kind { name: "Battering Ram", look: Look::Ram, shot: Shot::Melee, cost: 704, hp: 2403., dmg: 37., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(140, 100, 65) },
+        Kind { name: "Armoured War Horse", look: Look::Ram, shot: Shot::Melee, cost: 704, hp: 2403., dmg: 37., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(140, 100, 65) },
     ],
     [
         Kind { name: "Musketeer", look: Look::Musketeer, shot: Shot::Bullet, cost: 120, hp: 220., dmg: 40., range: 220., cooldown: 2.0, speed: 42., size: 12., color: rgb(60, 80, 140) },

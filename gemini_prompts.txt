@@ -11,7 +11,7 @@ How to use:
 Contents:
   Part 1: Legends (25)  - 19 new legends, Doc Holliday and Al Capone (never got sheets), and
                           regenerated Ramesses II, Lincoln, Napoleon and Roosevelt
-  Part 2: Troops (30)   - Medieval, Gunpowder, Modern and Future troops, with goblin twins for
+  Part 2: Troops (31)   - Medieval, Gunpowder, Modern and Future troops, with goblin twins for
                           the ranged, melee and siege roles (goblins don't field the other roles)
   Part 3: Towers (2)    - Jester and Gunslinger
 
@@ -880,15 +880,15 @@ Frames, left to right, top row first:
 10. Defeated: crashed and dazed on the ground.
 
 ==============================================================================
-TROOP: Battering Ram (Medieval, tank)
-Save as: assets/sheets/medieval/battering_ram.jpeg
-Attach as style reference: assets/sheets/medieval/human_knights.jpeg
+TROOP: Goblin Battering Ram (Goblins, siege creature)
+Save as: assets/sheets/goblins/goblin_battering_ram.jpeg
+Attach as style reference: assets/sheets/medieval/goblin_catapult.jpeg
 ==============================================================================
 Create a 2D game sprite sheet in a 5-column x 2-row grid (10 frames), matching the attached reference art style exactly: chibi cartoon, thick dark outlines, flat bright colors, big head, small body.
 
 Eyes: draw every eye as a simple solid black oval, exactly like the reference. No eye whites, irises, pupils, highlights, eyelashes or realistic human eyes.
 
-Character: a medieval battering ram: a heavy wooden log with an iron ram-head cap hanging under a sloped wooden roof on four wheels, pushed by two helmeted soldiers peeking out from underneath. Full body, side view, facing right.
+Character: a goblin battering ram: a heavy wooden log capped with a crude iron ram-head shaped like a snarling goblin skull, hanging on ropes under a patched, spiked wooden roof on four wobbly mismatched wheels, pushed by two grinning green goblins (pointy ears, long noses) peeking out from underneath. Scrappy, dirty and menacing. Full body, side view, facing right.
 
 Background: flat solid magenta (#FF00FF), no shadows, no ground line, no text, no watermark.
 
@@ -900,11 +900,38 @@ Frames, left to right, top row first:
 3. Moving: third phase.
 4. Moving: fourth phase (loops back to frame 1).
 5. Idle: standing still, engine or crew at rest.
-6. Attack windup: the log swung back on its ropes.
-7. Attack release: the log swung forward, the iron head striking with an impact burst.
+6. Attack windup: the log swung back on its ropes, the goblins straining.
+7. Attack release: the log swung forward, the iron skull striking with an impact burst.
 8. Hurt: jolted, dented, a puff of smoke.
 9. Dying: breaking apart, tilting, smoke pouring out.
 10. Defeated: a wrecked, smoking heap.
+
+==============================================================================
+TROOP: Armoured War Horse (Medieval, tank)
+Save as: assets/sheets/medieval/armoured_war_horse.jpeg
+Attach as style reference: assets/sheets/medieval/human_knights.jpeg
+==============================================================================
+Create a 2D game sprite sheet in a 5-column x 2-row grid (10 frames), matching the attached reference art style exactly: chibi cartoon, thick dark outlines, flat bright colors, big head, small body.
+
+Eyes: draw every eye as a simple solid black oval, exactly like the reference. No eye whites, irises, pupils, highlights, eyelashes or realistic human eyes.
+
+Character: a knight's armoured warhorse (a destrier) in full steel plate barding with a blue-and-gold caparison cloth, ridden by a knight in plate armour with a lance and a kite shield. Big, sturdy and heavily protected. Full body, side view, facing right.
+
+Background: flat solid magenta (#FF00FF), no shadows, no ground line, no text, no watermark.
+
+Layout rules: every frame is centered in its own equal-sized cell with wide magenta gaps; no part of the character, weapon or effect crosses into a neighboring cell. Same size, proportions and height in every frame. WALKING RULE: FRAMES 1 AND 3 MUST HAVE DIFFERENT LEGS FORWARD (THE OPPOSITE DIAGONAL PAIR), NEVER THE SAME LEGS TWICE. Hooves on the same baseline in every standing frame. The knight's mouth stays closed in frames 1-5. Each frame changes only slightly from the previous one, for smooth motion.
+
+Frames, left to right, top row first:
+1. Walking: front-left and back-right legs forward (a steady trot).
+2. Walking: legs passing under the body.
+3. Walking: front-right and back-left legs forward (the mirror of frame 1).
+4. Walking: legs passing again (loops back to frame 1).
+5. Idle: the horse standing square and snorting, the knight upright.
+6. Attack windup: the horse rearing slightly, the knight drawing back the lance.
+7. Attack release: the horse lunging forward, the lance thrusting with an impact burst.
+8. Hurt: the horse flinching sideways, the knight wincing behind his shield.
+9. Dying: the horse stumbling down onto its knees.
+10. Defeated: horse and knight lying on the ground, dazed.
 
 ==============================================================================
 TROOP: Musketeer (Gunpowder, ranged)
@@ -1015,15 +1042,15 @@ Frames, left to right, top row first:
 10. Defeated: lying on the ground.
 
 ==============================================================================
-GOBLIN TROOP: Swashbuckler (Gunpowder, melee) GOBLIN
-Save as: assets/sheets/gunpowder/goblin_swashbuckler.jpeg
-Attach as style reference: assets/sheets/medieval/human_knights.jpeg
+TROOP: Goblin Pirate (Gunpowder, goblin melee)
+Save as: assets/sheets/gunpowder/goblin_pirate.jpeg
+Attach as style reference: assets/sheets/medieval/goblin_knights.jpeg
 ==============================================================================
 Create a 2D game sprite sheet in a 5-column x 2-row grid (10 frames), matching the attached reference art style exactly: chibi cartoon, thick dark outlines, flat bright colors, big head, small body.
 
 Eyes: draw every eye as a simple solid black oval, exactly like the reference. No eye whites, irises, pupils, highlights, eyelashes or realistic human eyes.
 
-Character: a dashing swashbuckler in a red coat, a white puffy shirt, a black tricorn hat and boots, carrying a cutlass. Goblin version: green skin, pointy ears, long nose, sharp grin, scrappy patched and mismatched gear in darker, dirtier colors, but the same equipment and silhouette as the human unit. Full body, side view, facing right.
+Character: a scrappy goblin pirate: green skin, pointy ears, long nose and a gap-toothed grin, an eyepatch, a red bandana, a ragged striped shirt, a peg leg and a notched cutlass. Full body, side view, facing right.
 
 Background: flat solid magenta (#FF00FF), no shadows, no ground line, no text, no watermark.
 
@@ -1042,15 +1069,15 @@ Frames, left to right, top row first:
 10. Defeated: lying on the ground.
 
 ==============================================================================
-GOBLIN TROOP: Cannon (Gunpowder, siege) GOBLIN
-Save as: assets/sheets/gunpowder/goblin_cannon.jpeg
-Attach as style reference: assets/sheets/medieval/human_knights.jpeg
+TROOP: Goblin Siege Tower (Gunpowder, goblin siege)
+Save as: assets/sheets/gunpowder/goblin_siege_tower.jpeg
+Attach as style reference: assets/sheets/medieval/goblin_catapult.jpeg
 ==============================================================================
 Create a 2D game sprite sheet in a 5-column x 2-row grid (10 frames), matching the attached reference art style exactly: chibi cartoon, thick dark outlines, flat bright colors, big head, small body.
 
 Eyes: draw every eye as a simple solid black oval, exactly like the reference. No eye whites, irises, pupils, highlights, eyelashes or realistic human eyes.
 
-Character: a bronze cannon on a wooden wheeled carriage, pushed and fired by a gunner in a red coat holding a lit match on a stick. Goblin version: green skin, pointy ears, long nose, sharp grin, scrappy patched and mismatched gear in darker, dirtier colors, but the same equipment and silhouette as the human unit. Full body, side view, facing right.
+Character: a rickety goblin siege tower: a tall, leaning wooden tower on four wobbly wheels, patched with mismatched planks and scrap metal, with spikes, a tattered goblin banner on top and a drawbridge-style hatch at the front. Two grinning green goblins (pointy ears, long noses) ride on the top platform with crude blunderbusses, and a third goblin pushes from behind. Scrappy, dirty and menacing. Full body, side view, facing right.
 
 Background: flat solid magenta (#FF00FF), no shadows, no ground line, no text, no watermark.
 
@@ -1062,8 +1089,8 @@ Frames, left to right, top row first:
 3. Moving: third phase.
 4. Moving: fourth phase (loops back to frame 1).
 5. Idle: standing still, engine or crew at rest.
-6. Attack windup: the gunner lowering the lit match to the cannon's touch-hole.
-7. Attack release: the cannon firing with a big flash, a cloud of smoke and a cannonball flying right.
+6. Attack windup: the goblins on top aiming their blunderbusses, the tower creaking to a stop.
+7. Attack release: both blunderbusses firing forward with a burst of smoke and scrap shot.
 8. Hurt: jolted, dented, a puff of smoke.
 9. Dying: breaking apart, tilting, smoke pouring out.
 10. Defeated: a wrecked, smoking heap.
@@ -1258,15 +1285,15 @@ Frames, left to right, top row first:
 10. Defeated: lying on the ground.
 
 ==============================================================================
-GOBLIN TROOP: Riot Guard (Modern, melee) GOBLIN
-Save as: assets/sheets/modern/goblin_riot_guard.jpeg
-Attach as style reference: assets/sheets/medieval/human_knights.jpeg
+TROOP: Goblin Brute (Modern, goblin melee)
+Save as: assets/sheets/modern/goblin_brute.jpeg
+Attach as style reference: assets/sheets/medieval/goblin_knights.jpeg
 ==============================================================================
 Create a 2D game sprite sheet in a 5-column x 2-row grid (10 frames), matching the attached reference art style exactly: chibi cartoon, thick dark outlines, flat bright colors, big head, small body.
 
 Eyes: draw every eye as a simple solid black oval, exactly like the reference. No eye whites, irises, pupils, highlights, eyelashes or realistic human eyes.
 
-Character: a riot guard in dark-blue body armor and a helmet with a visor, holding a tall clear riot shield and a baton. Goblin version: green skin, pointy ears, long nose, sharp grin, scrappy patched and mismatched gear in darker, dirtier colors, but the same equipment and silhouette as the human unit. Full body, side view, facing right.
+Character: a hulking goblin brute: green skin, pointy ears, a tiny head on huge shoulders, a dented trash-can lid as a shield and a spiked baseball bat, in a torn vest and patched jeans. Full body, side view, facing right.
 
 Background: flat solid magenta (#FF00FF), no shadows, no ground line, no text, no watermark.
 
@@ -1278,22 +1305,22 @@ Frames, left to right, top row first:
 3. Walking: RIGHT LEG FORWARD, left leg back (the mirror of frame 1).
 4. Walking: legs passing again (loops back to frame 1).
 5. Idle: standing ready.
-6. Attack windup: the shield braced and the baton raised.
-7. Attack release: the baton striking forward over the shield.
+6. Attack windup: the spiked bat raised high over the trash-can lid.
+7. Attack release: the bat smashing down and forward with an impact burst.
 8. Hurt: recoiling, wincing.
 9. Dying: falling over backwards.
 10. Defeated: lying on the ground.
 
 ==============================================================================
-GOBLIN TROOP: Field Artillery (Modern, siege) GOBLIN
-Save as: assets/sheets/modern/goblin_field_artillery.jpeg
-Attach as style reference: assets/sheets/medieval/human_knights.jpeg
+TROOP: Goblin Junk Truck (Modern, goblin siege)
+Save as: assets/sheets/modern/goblin_junk_truck.jpeg
+Attach as style reference: assets/sheets/medieval/goblin_knights.jpeg
 ==============================================================================
 Create a 2D game sprite sheet in a 5-column x 2-row grid (10 frames), matching the attached reference art style exactly: chibi cartoon, thick dark outlines, flat bright colors, big head, small body.
 
 Eyes: draw every eye as a simple solid black oval, exactly like the reference. No eye whites, irises, pupils, highlights, eyelashes or realistic human eyes.
 
-Character: a modern field gun on two rubber wheels with a long barrel and a gun shield, crewed by a soldier in a helmet. Goblin version: green skin, pointy ears, long nose, sharp grin, scrappy patched and mismatched gear in darker, dirtier colors, but the same equipment and silhouette as the human unit. Full body, side view, facing right.
+Character: a rusty, dented goblin pickup truck with mismatched wheels and smoking exhaust, a goblin driver leaning out of the window, and a scrap-metal catapult bolted into the truck bed loaded with junk. Full body, side view, facing right.
 
 Background: flat solid magenta (#FF00FF), no shadows, no ground line, no text, no watermark.
 
@@ -1305,8 +1332,8 @@ Frames, left to right, top row first:
 3. Moving: third phase.
 4. Moving: fourth phase (loops back to frame 1).
 5. Idle: standing still, engine or crew at rest.
-6. Attack windup: the crewman loading a shell into the breech.
-7. Attack release: the gun firing with a big flash and recoil, smoke rolling out.
+6. Attack windup: the scrap catapult arm cranked back, loaded with a lump of junk.
+7. Attack release: the catapult flinging the junk forward in an arc.
 8. Hurt: jolted, dented, a puff of smoke.
 9. Dying: breaking apart, tilting, smoke pouring out.
 10. Defeated: a wrecked, smoking heap.
@@ -1474,15 +1501,15 @@ Frames, left to right, top row first:
 10. Defeated: a wrecked, smoking heap.
 
 ==============================================================================
-GOBLIN TROOP: Laser Trooper (Future, ranged) GOBLIN
-Save as: assets/sheets/future/goblin_laser_trooper.jpeg
-Attach as style reference: assets/sheets/medieval/human_knights.jpeg
+TROOP: Goblin Ray-Gun Raider (Future, goblin ranged)
+Save as: assets/sheets/future/goblin_ray_gun_raider.jpeg
+Attach as style reference: assets/sheets/medieval/goblin_knights.jpeg
 ==============================================================================
 Create a 2D game sprite sheet in a 5-column x 2-row grid (10 frames), matching the attached reference art style exactly: chibi cartoon, thick dark outlines, flat bright colors, big head, small body.
 
 Eyes: draw every eye as a simple solid black oval, exactly like the reference. No eye whites, irises, pupils, highlights, eyelashes or realistic human eyes.
 
-Character: a sci-fi soldier in sleek white-and-silver armor with a glowing blue visor helmet, carrying a laser rifle. Goblin version: green skin, pointy ears, long nose, sharp grin, scrappy patched and mismatched gear in darker, dirtier colors, but the same equipment and silhouette as the human unit. Full body, side view, facing right.
+Character: a goblin raider in mismatched scavenged space armor and a cracked fishbowl helmet, holding a clunky homemade ray gun held together with tape and sparking wires. Full body, side view, facing right.
 
 Background: flat solid magenta (#FF00FF), no shadows, no ground line, no text, no watermark.
 
@@ -1494,22 +1521,22 @@ Frames, left to right, top row first:
 3. Walking: RIGHT LEG FORWARD, left leg back (the mirror of frame 1).
 4. Walking: legs passing again (loops back to frame 1).
 5. Idle: standing ready.
-6. Attack windup: the laser rifle raised and charging with a blue glow.
-7. Attack release: the rifle firing a bright blue laser bolt.
+6. Attack windup: the ray gun charging with crackling green sparks.
+7. Attack release: the ray gun firing a wobbly green zap.
 8. Hurt: recoiling, wincing.
 9. Dying: falling over backwards.
 10. Defeated: lying on the ground.
 
 ==============================================================================
-GOBLIN TROOP: Cyber Knight (Future, melee) GOBLIN
-Save as: assets/sheets/future/goblin_cyber_knight.jpeg
-Attach as style reference: assets/sheets/medieval/human_knights.jpeg
+TROOP: Goblin Cyborg (Future, goblin melee)
+Save as: assets/sheets/future/goblin_cyborg.jpeg
+Attach as style reference: assets/sheets/medieval/goblin_knights.jpeg
 ==============================================================================
 Create a 2D game sprite sheet in a 5-column x 2-row grid (10 frames), matching the attached reference art style exactly: chibi cartoon, thick dark outlines, flat bright colors, big head, small body.
 
 Eyes: draw every eye as a simple solid black oval, exactly like the reference. No eye whites, irises, pupils, highlights, eyelashes or realistic human eyes.
 
-Character: a futuristic cyber knight in dark gunmetal power armor with glowing cyan seams and a horned helmet, wielding a glowing energy sword. Goblin version: green skin, pointy ears, long nose, sharp grin, scrappy patched and mismatched gear in darker, dirtier colors, but the same equipment and silhouette as the human unit. Full body, side view, facing right.
+Character: a goblin cyborg: half green goblin, half scrap metal, with a glowing red robot eye, one mechanical arm ending in a buzzing saw blade and exposed wires and bolts. Full body, side view, facing right.
 
 Background: flat solid magenta (#FF00FF), no shadows, no ground line, no text, no watermark.
 
@@ -1521,22 +1548,22 @@ Frames, left to right, top row first:
 3. Walking: RIGHT LEG FORWARD, left leg back (the mirror of frame 1).
 4. Walking: legs passing again (loops back to frame 1).
 5. Idle: standing ready.
-6. Attack windup: the energy sword raised high, crackling.
-7. Attack release: the energy sword slashing forward in a bright arc.
+6. Attack windup: the saw arm drawn back, blade spinning up.
+7. Attack release: the saw arm slashing forward with sparks.
 8. Hurt: recoiling, wincing.
 9. Dying: falling over backwards.
 10. Defeated: lying on the ground.
 
 ==============================================================================
-GOBLIN TROOP: Mech Walker (Future, siege) GOBLIN
-Save as: assets/sheets/future/goblin_mech_walker.jpeg
-Attach as style reference: assets/sheets/medieval/human_knights.jpeg
+TROOP: Goblin Scrap Mech (Future, goblin siege)
+Save as: assets/sheets/future/goblin_scrap_mech.jpeg
+Attach as style reference: assets/sheets/medieval/goblin_knights.jpeg
 ==============================================================================
 Create a 2D game sprite sheet in a 5-column x 2-row grid (10 frames), matching the attached reference art style exactly: chibi cartoon, thick dark outlines, flat bright colors, big head, small body.
 
 Eyes: draw every eye as a simple solid black oval, exactly like the reference. No eye whites, irises, pupils, highlights, eyelashes or realistic human eyes.
 
-Character: a two-legged sci-fi mech walker with a boxy silver cockpit, a pilot visible behind the glass and a big plasma cannon on one arm. Goblin version: green skin, pointy ears, long nose, sharp grin, scrappy patched and mismatched gear in darker, dirtier colors, but the same equipment and silhouette as the human unit. Full body, side view, facing right.
+Character: a wobbly two-legged walker built from junk (oil drums, car doors and pipes), a goblin pilot grinning in an open cockpit, and a rusty pipe cannon on one arm. Full body, side view, facing right.
 
 Background: flat solid magenta (#FF00FF), no shadows, no ground line, no text, no watermark.
 
@@ -1548,8 +1575,8 @@ Frames, left to right, top row first:
 3. Moving: third phase.
 4. Moving: fourth phase (loops back to frame 1).
 5. Idle: standing still, engine or crew at rest.
-6. Attack windup: the plasma cannon charging with a glowing purple ball.
-7. Attack release: the cannon firing a big purple plasma blast.
+6. Attack windup: the pipe cannon charging, steam hissing from the joints.
+7. Attack release: the pipe cannon firing a blast of scrap and smoke.
 8. Hurt: jolted, dented, a puff of smoke.
 9. Dying: breaking apart, tilting, smoke pouring out.
 10. Defeated: a wrecked, smoking heap.

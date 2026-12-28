@@ -336,7 +336,7 @@ fn troop_desc(look: Look) -> &'static str {
         Look::Jetpack => "Jets over the front line to bomb the goblins behind it.",
         Look::Mammoth => "A walking wall. Huge health, little damage, and it batters the camp.",
         Look::Elephant => "An armoured war elephant that soaks hits for the troops behind it.",
-        Look::Ram => "A battering ram: shrugs off hits and smashes the camp.",
+        Look::Ram => "A knight on a horse in full plate: shrugs off hits and tramples the camp.",
         Look::WarWagon => "An armoured war wagon that holds the road like a fortress.",
         Look::Titan => "A towering walker with colossal armour. Guards the line and breaks the camp.",
         Look::Trooper => "Laser trooper firing a stream of bolts.",
@@ -411,7 +411,8 @@ fn info_badge(c: Vec2, active: bool) {
 
 /// Tooltip above a shop card: name, wrapped description, gold stats line.
 fn info_tooltip(card: Rect, title: &str, desc: &str, stats: &str) {
-    let w = 280.;
+    // wide enough for the title and the stats line (legends' are long), within the screen
+    let w = (title_w(title, 20.) + 30.).max(title_w(stats, 16.) + 30.).clamp(280., W - 16.);
     let lines = wrap(desc, w - 28., 15.);
     let h = 66. + lines.len() as f32 * 18.;
     let x = (card.x + card.w / 2. - w / 2.).clamp(8., W - w - 8.);
@@ -2020,7 +2021,6 @@ impl Game {
 
     /// Desktop benchmark (`BTB_BENCH`): a busy Medieval-era game, kept busy by buying troops and starting waves.
     pub fn bench_tick(&mut self, frame: u32) {
-        if let Ok(v) = std::env::var("BTB_LTAB") { let i: usize = v.parse().unwrap(); self.tab = ShopTab::Heroes; self.page = i / 6; self.info = Some((ShopTab::Heroes, i)); self.age = HEROES[i].about().age; if std::env::var("BTB_PICK").is_ok() { self.pick_legend = 1; } return; } // TEMP
         if frame == 0 {
             self.age = 2;
             self.wave = std::env::var("BTB_WAVE").ok().and_then(|v| v.parse().ok()).unwrap_or(14);
@@ -2616,7 +2616,8 @@ impl Game {
                         self.send_legend(i);
                     }
                     let (cx, y) = (r.x + r.w / 2., r.y + lift);
-                    text_c(a.name, cx, y + 20., 14., if open { DARK } else { CREAM });
+                    let size = (14. * ((r.w - 10.) / text_w(a.name, 14.)).min(1.)).floor(); // long names shrink to fit the card
+                    text_c(a.name, cx, y + 20., size, if open { DARK } else { CREAM });
                     // the legend's own sprite (black silhouette until you have one), or its figure if it has no strip
                     draw_ellipse(cx, y + 121., 24., 7., 0., alpha(INK, 0.25));
                     if !sprites::draw_legend(kind, cx, y + 124., 66., false, sprites::Pose::Idle, if open { WHITE } else { Color::new(0.1, 0.05, 0.08, 1.) }) {
