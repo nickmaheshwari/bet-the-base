@@ -602,11 +602,11 @@ pub fn draw_fixture(cell: u8, center: Vec2, size: Vec2) {
 }
 
 /// Square cutouts in a 4x3 atlas with transparent gutters
-pub fn draw_landmark(cell: u8, feet: Vec2, size: f32, lean: f32) {
+pub fn draw_landmark(cell: u8, feet: Vec2, size: f32, lean: f32, tint: Color) {
     with_sheet(Key::Landmarks, |sh, _| {
         let side = sh.tex.width() / 4.;
         let source = Rect::new((cell % 4) as f32 * side, (cell / 4) as f32 * side, side, side);
-        draw_texture_ex(&sh.tex, feet.x - size / 2., feet.y - size, WHITE, DrawTextureParams {
+        draw_texture_ex(&sh.tex, feet.x - size / 2., feet.y - size, tint, DrawTextureParams {
             source: Some(source), dest_size: Some(vec2(size, size)), rotation: lean, pivot: Some(feet), ..Default::default()
         });
     });
@@ -614,11 +614,11 @@ pub fn draw_landmark(cell: u8, feet: Vec2, size: f32, lean: f32) {
 
 /// Draws map prop `i` of `biome` `w` px wide, its bottom edge at `gy`, tilted by `lean` radians around
 /// its base (breeze sway). Returns false without art.
-pub fn draw_prop(biome: Biome, i: u8, x: f32, gy: f32, w: f32, lean: f32) -> bool {
+pub fn draw_prop(biome: Biome, i: u8, x: f32, gy: f32, w: f32, lean: f32, tint: Color) -> bool {
     with_sheet(Key::Prop(biome, i), |sh, _| {
         let h = w * sh.tex.height() / sh.tex.width();
         let params = DrawTextureParams { dest_size: Some(vec2(w, h)), rotation: lean, pivot: Some(vec2(x, gy)), ..Default::default() };
-        draw_texture_ex(&sh.tex, x - w / 2., gy - h, WHITE, params);
+        draw_texture_ex(&sh.tex, x - w / 2., gy - h, tint, params);
     })
     .is_some()
 }

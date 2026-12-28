@@ -1652,9 +1652,10 @@ impl Game {
         }
     }
 
-    /// How far along the road troops march during a wave: always halfway (user request).
+    /// How far along the road troops march during a wave: to the border between the green side and the
+    /// goblins' poisoned one, on a level stretch of road that differs per map (`maps/territory.rs`, user request).
     fn hold_line(&self) -> f32 {
-        self.track.len() / 2.
+        self.track.front
     }
 
     /// The furthest troops can stand without goblins stopping to shoot in the camp's doorway, which would
@@ -3480,14 +3481,13 @@ mod tests {
     }
 
     #[test]
-    fn hold_line_is_halfway_whatever_the_towers() {
+    fn hold_line_is_the_border_whatever_the_towers() {
         for map in 0..MAPS.len() {
             let mut g = Game::new(map, &Save::default());
-            let half = g.track.len() / 2.;
-            assert_eq!(g.hold_line(), half, "{}", MAPS[map].name);
-            g.towers.push(Tower::new(g.track.pos(half * 0.5), 0, 0));
-            assert_eq!(g.hold_line(), half, "{}", MAPS[map].name);
-            assert!(half < g.doorway(), "{}: clear of the camp", MAPS[map].name);
+            let front = g.track.front;
+            g.towers.push(Tower::new(g.track.pos(front * 0.5), 0, 0));
+            assert_eq!(g.hold_line(), front, "{}", MAPS[map].name);
+            assert!(front < g.doorway(), "{}: clear of the camp", MAPS[map].name);
         }
     }
 
