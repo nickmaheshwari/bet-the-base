@@ -26,6 +26,8 @@ const BASE_MAX: u32 = 360;
 const BASE_FRAME_H: u32 = 300; // base sheet frames draw ~150-190px tall; 2x headroom // bases draw ~160px tall; 2x headroom for hi-dpi without bloating the web build
 const OUTLINE: [u8; 3] = [52, 42, 55];
 const PALETTE_SIZE: usize = 64;
+/// Sub-folders of assets/sheets and assets/sheets/legends that hold sheets (not legend pose folders).
+const SHEET_FOLDERS: [&str; 8] = ["stone", "bronze", "medieval", "gunpowder", "modern", "future", "goblins", "towers"];
 const OUTLINE_PX: f32 = 1.2; // uniform outer outline on sheets, in output pixels
 
 /// Per-sheet fixes for frames the generator drew at the wrong scale: (name contains, frame index, scale).
@@ -43,14 +45,23 @@ fn main() {
     // (folder, max size of the longest side for single images; 0 = frame sheet)
     let mut inputs: Vec<(PathBuf, String, u32, RgbaImage)> = vec![];
     // map_stuff holds 4x2 prop sheets that get split into one image per prop
+    // sheets are sorted into era folders (plus goblins/ and towers/) only for the user's convenience; the
+    // output name is the file name, so a sheet can sit in any of them (or loose in assets/sheets)
     for (dir, single) in [("assets/sheets", 0), ("assets/sheets/legends", 0), ("assets/singles", SINGLE_MAX), ("assets/bases", BASE_MAX), ("assets/map_stuff", PROP_MAX), ("assets/icons", ICON_MAX)] {
-        let Ok(entries) = std::fs::read_dir(dir) else { continue };
-        let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
-        paths.sort();
+        let sub = if dir.starts_with("assets/sheets") { SHEET_FOLDERS.as_slice() } else { &[] };
+        let mut paths: Vec<PathBuf> = std::iter::once(dir.to_string()).chain(sub.iter().map(|f| format!("{dir}/{f}")))
+            .filter_map(|d| std::fs::read_dir(d).ok())
+            .flatten()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .collect();
+        // by file name, not folder: the shared palette depends on input order, so moving a sheet between
+        // folders must not change the art
+        paths.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
         for path in paths.clone() {
             // legends/<name>/ holds one pose per image (for sheets Gemini couldn't draw cleanly); it replaces <name>.jpeg
             if path.is_dir() {
-                if dir != "assets/sheets/legends" {
+                let folder = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if !dir.starts_with("assets/sheets/legends") || SHEET_FOLDERS.contains(&folder) {
                     continue;
                 }
                 if let Some(img) = stitch_poses(&path) {
@@ -133,7 +144,7 @@ fn main() {
             (process_single(img, &name, single), 1)
         } else {
             // legend poses are found as separate shapes and lined up on their feet and body, not cut from a grid
-            let legend = path.parent().is_some_and(|d| d.ends_with("legends")) || path.is_dir();
+            let legend = path.components().any(|c| c.as_os_str() == "legends");
             if legend { pose_strip(split_poses(&img), FRAME_H) } else { process(img, &name, ROWS, FRAME_H, None) }
         };
         let out = out_dir.join(format!("{name}.png"));

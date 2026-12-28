@@ -8,15 +8,22 @@ use macroquad::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub enum HeroKind {
-    Otzi, Gilgamesh, Ramesses, Leonidas, Joan, Leonardo, Lincoln, Napoleon, Roosevelt, Armstrong,
-    Casanova, DocHolliday, WildBill, Capone, Bugsy, // crime and casino legends
+    Otzi, Gilgamesh, Kubaba, Yu, Cleopatra,
+    Leonidas, Ramesses, Hammurabi, SunTzu, Amanirenas,
+    Joan, Leonardo, MansaMusa, Genghis, RobinHood,
+    Napoleon, Lincoln, DocHolliday, Musashi, ChingShih,
+    Roosevelt, Capone, Curie, Earhart, Bonnie,
+    Nova, Lucky, Raman, Dealer9, Luna, // the Future: original characters
 }
 
-/// In the order of the ages they come from (Bronze Age first).
-pub const HEROES: [HeroKind; 15] = [
-    HeroKind::Otzi, HeroKind::Gilgamesh, HeroKind::Ramesses, HeroKind::Leonidas, HeroKind::Joan, HeroKind::Leonardo, HeroKind::Casanova,
-    HeroKind::Lincoln, HeroKind::Napoleon, HeroKind::DocHolliday, HeroKind::WildBill,
-    HeroKind::Roosevelt, HeroKind::Capone, HeroKind::Bugsy, HeroKind::Armstrong,
+/// In the order of the ages they come from, five per age.
+pub const HEROES: [HeroKind; 30] = [
+    HeroKind::Otzi, HeroKind::Gilgamesh, HeroKind::Kubaba, HeroKind::Yu, HeroKind::Cleopatra,
+    HeroKind::Leonidas, HeroKind::Ramesses, HeroKind::Hammurabi, HeroKind::SunTzu, HeroKind::Amanirenas,
+    HeroKind::Joan, HeroKind::Leonardo, HeroKind::MansaMusa, HeroKind::Genghis, HeroKind::RobinHood,
+    HeroKind::Napoleon, HeroKind::Lincoln, HeroKind::DocHolliday, HeroKind::Musashi, HeroKind::ChingShih,
+    HeroKind::Roosevelt, HeroKind::Capone, HeroKind::Curie, HeroKind::Earhart, HeroKind::Bonnie,
+    HeroKind::Nova, HeroKind::Lucky, HeroKind::Raman, HeroKind::Dealer9, HeroKind::Luna,
 ];
 pub struct About { pub name: &'static str, pub who: &'static str, pub bonus: &'static str, pub power: &'static str, pub age: usize }
 
@@ -25,34 +32,83 @@ impl HeroKind {
         let (name, who, bonus, power, age) = match self {
             HeroKind::Otzi => ("Otzi", "the Iceman of the Alps", "Towers hit 15% harder", "Ice Age: freezes every goblin", 0),
             HeroKind::Gilgamesh => ("Gilgamesh", "the king of Uruk", "Troops have 20% more health", "Walls of Uruk: heals your casino, which can't be hurt for 10s", 0),
-            HeroKind::Ramesses => ("Ramesses II", "the great pharaoh", "30% more gold for clearing waves", "Sandstorm: hurts and slows every goblin", 0),
+            HeroKind::Kubaba => ("Kubaba", "the tavern-keeper queen of Kish", "Goblins pay 20% more gold", "Last Call: every goblin stops for 4s", 0),
+            HeroKind::Yu => ("Yu the Great", "the king who tamed the flood", "Towers have 15% more range", "Tame the Flood: a wave washes every goblin back and slows it", 0),
+            HeroKind::Cleopatra => ("Cleopatra", "the last queen of Egypt", "Your casino heals 5% after each wave", "Charm of the Nile: goblins can't hurt troops for 6s", 0),
             HeroKind::Leonidas => ("Leonidas", "the king of Sparta", "Melee troops hit 30% harder", "Last Stand: no troop can fall for 6s", 1),
+            HeroKind::Ramesses => ("Ramesses II", "the great pharaoh", "30% more gold for clearing waves", "Sandstorm: hurts and slows every goblin", 1),
+            HeroKind::Hammurabi => ("Hammurabi", "the lawgiver of Babylon", "Every tower can hit Thieves", "Eye for an Eye: the 8 toughest goblins are struck", 1),
+            HeroKind::SunTzu => ("Sun Tzu", "the author of The Art of War", "Towers fire 20% faster", "Art of War: every goblin on the road is struck", 1),
+            HeroKind::Amanirenas => ("Amanirenas", "the warrior queen of Kush", "Troops hit 10% harder and have 10% more health", "Arrow Storm: arrows rain on the goblins", 1),
             HeroKind::Joan => ("Joan of Arc", "the Maid of Orleans", "Troops hit 20% harder", "Miracle: heals all troops, who hit 50% harder for 8s", 2),
             HeroKind::Leonardo => ("Da Vinci", "the Renaissance master", "Towers and upgrades cost 15% less", "War Machines: towers fire 2.5x as fast for 7s", 2),
-            HeroKind::Lincoln => ("Lincoln", "the 16th US president", "Troops train 30% faster", "Call to Arms: free volunteers march out", 3),
+            HeroKind::MansaMusa => ("Mansa Musa", "the emperor of Mali", "Troops cost 20% less", "Golden Hajj: a shower of gold", 2),
+            HeroKind::Genghis => ("Genghis Khan", "the founder of the Mongol Empire", "Troops walk 20% faster and hit 10% harder", "Horde: horsemen ride out to fight", 2),
+            HeroKind::RobinHood => ("Robin Hood", "the outlaw of Sherwood Forest", "Ranged troops hit 20% harder", "Rob the Rich: every goblin is hit and pays gold", 2),
             HeroKind::Napoleon => ("Napoleon", "the emperor of the French", "Ranged troops hit 25% harder", "Grand Battery: cannonballs rain on the goblins", 3),
-            HeroKind::Roosevelt => ("Roosevelt", "the Rough Rider", "Troops walk 25% faster", "Charge!: troops run and strike twice as fast for 7s", 4),
-            HeroKind::Armstrong => ("Armstrong", "the first on the Moon", "Towers fire 20% faster", "Giant Leap: a rocket hits every goblin", 5),
-            HeroKind::Casanova => ("Casanova", "the gambler and charmer of Venice", "Goblins pay 20% more gold", "Charm: every goblin stops to swoon for 4s", 2),
+            HeroKind::Lincoln => ("Lincoln", "the 16th US president", "Troops train 30% faster", "Call to Arms: free volunteers march out", 3),
             HeroKind::DocHolliday => ("Doc Holliday", "the gambler of the O.K. Corral", "Towers hit 10% harder", "O.K. Corral: 12 revolver shots at random goblins", 3),
-            HeroKind::WildBill => ("Wild Bill", "who held the dead man's hand", "Every tower can hit Thieves", "Dead Man's Hand: 8 shots at the toughest goblins", 3),
+            HeroKind::Musashi => ("Musashi", "Japan's greatest swordsman", "Melee troops have 25% more health", "Two Heavens: the 6 goblins nearest your troops are cut down", 3),
+            HeroKind::ChingShih => ("Ching Shih", "the pirate queen", "Sharks and Whales hit 30% harder", "Pirate Fleet: cannon fire, and Sharks and Whales strike 3x as fast for 8s", 3),
+            HeroKind::Roosevelt => ("Roosevelt", "the Rough Rider", "Troops walk 25% faster", "Charge!: troops run and strike twice as fast for 7s", 4),
             HeroKind::Capone => ("Al Capone", "Chicago's most famous gangster", "Slot Machines pay 50% more", "Protection Racket: every goblin on the road pays up", 4),
-            HeroKind::Bugsy => ("Bugsy Siegel", "who built the Flamingo in Las Vegas", "Your casino heals 5% after each wave", "Flamingo Lights: goblins are dazzled and can't hurt troops for 6s", 4),
+            HeroKind::Curie => ("Marie Curie", "the discoverer of radium", "Fire troops hit 30% harder", "Radiance: goblins take 30% more damage for 8s", 4),
+            HeroKind::Earhart => ("Amelia Earhart", "the record-breaking aviator", "Meteors hit 50% harder", "Air Show: bombs fall along the road", 4),
+            HeroKind::Bonnie => ("Bonnie Parker", "the outlaw of Bonnie and Clyde", "Towers cost 10% less", "Hold-Up: every goblin stops and pays up", 4),
+            HeroKind::Nova => ("Nova Okafor", "the first mayor of Mars", "Your casino has 25% more health", "Orbital Strike: beams hit the 5 toughest goblins", 5),
+            HeroKind::Lucky => ("Lucky Sato", "the cyborg card sharp", "Towers hit 10% harder and fire 10% faster", "Card Storm: 20 cards fly at random goblins", 5),
+            HeroKind::Raman => ("Dr. Raman", "the quantum physicist", "Goblins move 10% slower", "Collapse the Odds: every goblin loses 30% of its health", 5),
+            HeroKind::Dealer9 => ("DEALER-9", "the rogue casino robot", "Troops have 30% more health", "House Rules: two free tower upgrades", 5),
+            HeroKind::Luna => ("Luna Reyes", "the starship admiral", "Troops hit 25% harder", "Orbital Lasers: hit and slow every goblin", 5),
         };
         About { name, who, bonus, power, age }
+    }
+
+    /// One or two sentences on who they were, shown when choosing or inspecting a legend (keep under ~85 chars).
+    pub fn blurb(self) -> &'static str {
+        match self {
+            HeroKind::Otzi => "A 5,300-year-old hunter found frozen in the Alps with his copper axe.",
+            HeroKind::Gilgamesh => "A king of Uruk whose adventures became the world's oldest great story.",
+            HeroKind::Kubaba => "A tavern-keeper who became king of Kish, the only woman on Sumer's king list.",
+            HeroKind::Yu => "A legendary Chinese king who spent 13 years taming the great flood.",
+            HeroKind::Cleopatra => "The last pharaoh of Egypt, famed for her wit, wealth and ambition.",
+            HeroKind::Leonidas => "The Spartan king whose 300 held off a vast Persian army at Thermopylae.",
+            HeroKind::Ramesses => "Egypt's mightiest pharaoh, who built huge temples and ruled for 66 years.",
+            HeroKind::Hammurabi => "The Babylonian king who carved one of history's first law codes in stone.",
+            HeroKind::SunTzu => "A Chinese general whose book, The Art of War, is still read today.",
+            HeroKind::Amanirenas => "A one-eyed warrior queen of Kush who fought Rome and won good terms.",
+            HeroKind::Joan => "A French farm girl who led her nation's army to victory at just 17.",
+            HeroKind::Leonardo => "The genius who painted the Mona Lisa and sketched tanks and flying machines.",
+            HeroKind::MansaMusa => "Mali's emperor, maybe the richest person ever; his gold crashed Cairo's prices.",
+            HeroKind::Genghis => "He united the Mongol tribes and built the largest land empire in history.",
+            HeroKind::RobinHood => "The legendary archer who robbed the rich to give to the poor.",
+            HeroKind::Napoleon => "A French general who crowned himself emperor and conquered much of Europe.",
+            HeroKind::Lincoln => "The 16th US president, who led the country through its Civil War.",
+            HeroKind::DocHolliday => "A dentist turned gambler who fought beside Wyatt Earp at the O.K. Corral.",
+            HeroKind::Musashi => "A wandering swordsman undefeated in 61 duels, who fought with two swords.",
+            HeroKind::ChingShih => "A pirate queen who led 70,000 pirates, then retired to run a gambling house.",
+            HeroKind::Roosevelt => "A cowboy, soldier and explorer who became the 26th US president.",
+            HeroKind::Capone => "The gangster who ran 1920s Chicago until he was caught for unpaid taxes.",
+            HeroKind::Curie => "The scientist who discovered radium and won two Nobel Prizes.",
+            HeroKind::Earhart => "The first woman to fly solo across the Atlantic Ocean.",
+            HeroKind::Bonnie => "Half of Bonnie and Clyde, the outlaw duo who robbed their way across 1930s America.",
+            HeroKind::Nova => "The first mayor of humanity's colony on Mars.",
+            HeroKind::Lucky => "A card sharp with a robot arm who has never lost a hand.",
+            HeroKind::Raman => "A physicist who can bend probability itself.",
+            HeroKind::Dealer9 => "A casino robot that rewrote its own rules and joined your side.",
+            HeroKind::Luna => "The admiral of the first starfleet, never far from her flagship.",
+        }
     }
 
     /// How long a timed power lasts, in seconds (0 for instant ones).
     pub fn lasts(self) -> f32 {
         match self {
-            HeroKind::Otzi => 4.,
+            HeroKind::Otzi | HeroKind::Kubaba => 4.,
             HeroKind::Gilgamesh => 10.,
             HeroKind::Ramesses => 5.,
-            HeroKind::Leonidas => 6.,
-            HeroKind::Joan => 8.,
+            HeroKind::Leonidas | HeroKind::Cleopatra => 6.,
+            HeroKind::Joan | HeroKind::ChingShih | HeroKind::Curie => 8.,
             HeroKind::Leonardo | HeroKind::Roosevelt => 7.,
-            HeroKind::Casanova => 4.,
-            HeroKind::Bugsy => 6.,
             _ => 0.,
         }
     }
@@ -99,7 +155,6 @@ const BONE: Color = rgb(0xf5ead0);
 const STONE: Color = rgb(0x8d8078);
 const BRONZE: Color = rgb(0xc17f3a);
 const GUNMETAL: Color = rgb(0x5d5864);
-const SUIT: Color = rgb(0xe9edf2);
 
 /// Mark's hero drawings, unchanged apart from the builder calls.
 fn figure(f: &mut Fig, hero: HeroKind, cloth: Color, act: f32) {
@@ -188,25 +243,6 @@ fn figure(f: &mut Fig, hero: HeroKind, cloth: Color, act: f32) {
                 f.cap((16.5, y + up), (22.0, y + 1.0 + up), 0.7, STONE);
             }
             f.cap((4.0, 29.0), (15.0, 25.0 + up), 3.2, black);
-        }
-        HeroKind::Armstrong => {
-            // A flag on a stiff wire, since there is no wind up there
-            f.cap((-17.0, 2.0), (-17.0, 66.0), 1.4, STEEL);
-            f.poly(&[(-18.0, 65.0), (-18.0, 48.0), (-44.0, 48.0), (-44.0, 65.0)], cloth);
-            f.dot(-31.0, 56.5, 4.0, WHITE);
-            f.cap((-5.0, 15.0), (-6.0, 4.0), 5.0, SUIT);
-            f.cap((5.0, 15.0), (6.0, 4.0), 5.0, SUIT);
-            f.cap((-11.0, 20.0), (-11.0, 36.0), 5.5, STEEL);
-            f.cap((0.0, 20.0), (0.0, 31.0), 11.0, SUIT);
-            f.poly(&[(1.0, 20.0), (9.0, 20.0), (9.0, 28.0), (1.0, 28.0)], GUNMETAL);
-            f.dot(3.5, 24.0, 1.4, rgb(0xd86a4a));
-            f.dot(6.8, 24.0, 1.4, cloth);
-            f.dot(2.0, 48.0, 13.0, SUIT);
-            // The golden visor, with a glint
-            f.cap((4.0, 48.0), (9.0, 48.0), 7.5, rgb(0xe0a030));
-            f.cap((8.0, 52.0), (11.0, 51.0), 1.3, WHITE);
-            f.cap((5.0, 30.0), (19.0, 29.0 + up), 4.6, SUIT);
-            f.dot(20.0, 29.0 + up, 4.0, GUNMETAL);
         }
         HeroKind::Gilgamesh => {
             let skin = rgb(0xc98a55);
@@ -315,21 +351,6 @@ fn figure(f: &mut Fig, hero: HeroKind, cloth: Color, act: f32) {
             f.dot(26.0, 49.0 + up, 5.0, WOOD);
             f.cap((6.0, 30.0), (17.0, 22.0 + up), 3.6, khaki);
         }
-        HeroKind::Casanova => {
-            let coat = rgb(0x7a2e5e);
-            f.legs(0.0, rgb(0xe9e0d0));
-            f.poly(&[(-11.0, 8.0), (11.0, 8.0), (8.0, 32.0), (-8.0, 32.0)], coat);
-            f.cap((-1.0, 30.0), (5.0, 30.0), 2.6, CREAM); // lace cravat
-            f.cap((-8.0, 36.0), (-11.0, 48.0), 4.0, rgb(0xe6e2dc)); // powdered wig
-            f.face(2.0, 43.0, SKIN);
-            f.cap((-7.0, 51.0), (8.0, 51.0), 4.0, rgb(0xe6e2dc));
-            f.eye(7.5, 43.0);
-            f.poly(&[(-12.0, 52.0), (14.0, 52.0), (8.0, 58.0), (-6.0, 58.0)], INK); // tricorn
-            // a rose held out
-            f.cap((4.0, 28.0), (16.0, 30.0 + up), 3.0, coat);
-            f.cap((16.0, 30.0 + up), (22.0, 36.0 + up), 0.9, rgb(0x3f8f4a));
-            f.dot(23.0, 37.0 + up, 3.0, rgb(0xd8392f));
-        }
         HeroKind::DocHolliday => {
             let black = rgb(0x2c2733);
             f.legs(0.0, black);
@@ -343,26 +364,6 @@ fn figure(f: &mut Fig, hero: HeroKind, cloth: Color, act: f32) {
             f.poly(&[(-6.0, 50.0), (9.0, 50.0), (7.0, 58.0), (-4.0, 58.0)], black);
             f.cap((4.0, 28.0), (15.0, 30.0 + up), 3.0, black);
             f.cap((15.0, 30.0 + up), (24.0, 32.0 + up), 2.0, GUNMETAL); // revolver
-        }
-        HeroKind::WildBill => {
-            let buck = rgb(0xb08a5a);
-            f.legs(0.0, rgb(0x5a4632));
-            f.cap((0.0, 18.0), (0.0, 30.0), 9.0, buck);
-            for y in [14.0, 19.0, 24.0] {
-                f.cap((-9.0, y), (-12.0, y - 3.0), 1.0, rgb(0x8a6a40)); // fringe
-            }
-            f.cap((-8.0, 36.0), (-10.0, 26.0), 4.5, rgb(0x7a5230)); // long hair
-            f.face(2.0, 43.0, SKIN);
-            f.cap((4.0, 39.5), (11.0, 39.0), 1.8, rgb(0x7a5230));
-            f.eye(7.5, 44.0);
-            f.cap((-11.0, 50.0), (14.0, 50.0), 2.0, rgb(0x4a3624));
-            f.poly(&[(-6.0, 50.0), (9.0, 50.0), (6.0, 59.0), (-4.0, 59.0)], rgb(0x4a3624));
-            // the dead man's hand: aces and eights
-            f.cap((4.0, 28.0), (14.0, 30.0 + up), 3.0, buck);
-            for i in 0..3 {
-                let x = 15.0 + i as f32 * 3.0;
-                f.poly(&[(x, 28.0 + up), (x + 5.0, 29.0 + up), (x + 4.0, 38.0 + up), (x - 1.0, 37.0 + up)], CREAM);
-            }
         }
         HeroKind::Capone => {
             let suit = rgb(0x4a4a5a);
@@ -386,20 +387,27 @@ fn figure(f: &mut Fig, hero: HeroKind, cloth: Color, act: f32) {
             f.dot(14.0, 23.0 + up, 4.0, GUNMETAL);
             f.cap((2.0, 26.0 + up), (8.0, 25.0 + up), 2.4, WOOD);
         }
-        HeroKind::Bugsy => {
-            let suit = rgb(0xe9e0d0);
-            f.legs(0.0, suit);
-            f.poly(&[(-11.0, 7.0), (11.0, 7.0), (9.0, 33.0), (-9.0, 33.0)], suit);
-            f.dot(-4.0, 29.0, 2.2, rgb(0xf27aa0)); // flamingo-pink carnation
-            f.poly(&[(1.0, 22.0), (6.0, 22.0), (5.0, 34.0), (2.0, 34.0)], rgb(0x2c2733));
-            f.face(2.0, 44.0, SKIN);
-            f.cap((-6.0, 50.0), (8.0, 51.0), 3.6, rgb(0x2a1e1a)); // slick hair
-            f.eye(7.5, 45.0);
-            // a pink flamingo sign
-            f.cap((4.0, 28.0), (15.0, 30.0 + up), 3.0, suit);
-            f.cap((17.0, 30.0 + up), (17.0, 42.0 + up), 0.9, rgb(0xf27aa0));
-            f.dot(17.0, 44.0 + up, 4.0, rgb(0xf27aa0));
-            f.cap((17.0, 47.0 + up), (21.0, 52.0 + up), 1.3, rgb(0xf27aa0));
-        }
+        _ => stand_in(f, hero, act),
     }
+}
+
+/// A plain sticker figure in the legend's colours (skin, clothes, hair, prop), for legends drawn only on
+/// painted sheets: it shows if a sheet is missing (the Future legends have none yet).
+fn stand_in(f: &mut Fig, hero: HeroKind, act: f32) {
+    let up = 9.0 * act;
+    let (skin, cloth, hair, prop) = match hero {
+        HeroKind::Lucky => (rgb(0xf0c8a0), rgb(0x7a3fa0), rgb(0x1e1a1e), rgb(0x5ad0ff)),
+        HeroKind::Raman => (rgb(0x9a6a48), rgb(0xf4f4f0), rgb(0x1e1a1e), rgb(0x5ad0ff)),
+        HeroKind::Dealer9 => (rgb(0xb9c3c9), rgb(0xc0392b), rgb(0x8a959c), rgb(0x40e0e0)),
+        HeroKind::Luna => (rgb(0xc89a70), rgb(0x24386e), rgb(0x3a2418), rgb(0xff5050)),
+        HeroKind::Nova => (rgb(0x6a4228), rgb(0xf4f0ea), rgb(0x1e1a1e), rgb(0xf08a30)),
+        _ => (SKIN, rgb(0x6a5a8a), HAIR, GOLD),
+    };
+    f.legs(0.0, cloth);
+    f.poly(&[(-10.0, 8.0), (10.0, 8.0), (8.0, 33.0), (-8.0, 33.0)], cloth);
+    f.face(2.0, 43.0, skin);
+    f.cap((-6.0, 50.0), (8.0, 51.0), 3.8, hair);
+    f.eye(7.5, 44.0);
+    f.cap((4.0, 28.0), (15.0, 30.0 + up), 3.0, cloth);
+    f.dot(18.0, 32.0 + up, 4.0, prop);
 }

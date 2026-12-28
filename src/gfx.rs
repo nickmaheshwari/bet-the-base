@@ -10,6 +10,22 @@ pub const H: f32 = 720.;
 pub const FIELD_H: f32 = 470.;
 pub const HUD_BOTTOM: f32 = 52.;
 
+/// A 0-100 slider: drag (or tap) along the track. Returns the value, changed while the pointer is down on it.
+pub fn slider(r: Rect, v: u8, m: Vec2) -> u8 {
+    let y = r.y + r.h / 2.;
+    rrect(r.x, y - 4., r.w, 8., 4., Color::new(0.25, 0.15, 0.2, 0.35));
+    let x = r.x + r.w * v as f32 / 100.;
+    rrect(r.x, y - 4., (x - r.x).max(8.), 8., 4., GOLD_C);
+    draw_circle(x, y, 11., INK);
+    draw_circle(x, y, 9., CREAM);
+    let grab = Rect::new(r.x - 12., r.y - 8., r.w + 24., r.h + 16.); // generous for fingers
+    if is_mouse_button_down(MouseButton::Left) && grab.contains(m) {
+        (((m.x - r.x) / r.w).clamp(0., 1.) * 100.).round() as u8
+    } else {
+        v
+    }
+}
+
 thread_local! {
     static TOUCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -339,7 +355,11 @@ pub fn button(r: Rect, label: &str, on: bool, m: Vec2, fill: Color, text: Color,
     if !label.is_empty() {
         title_c(label, r.x + r.w / 2., r.y + dy + r.h / 2. + size * 0.36, size * 1.08, if on { text } else { shade(text, 0.85) });
     }
-    hover && is_mouse_button_pressed(MouseButton::Left)
+    let clicked = hover && is_mouse_button_pressed(MouseButton::Left);
+    if clicked {
+        crate::sfx::play(crate::sfx::Sfx::Click);
+    }
+    clicked
 }
 
 /// Shop card; returns (clicked, hover lift).

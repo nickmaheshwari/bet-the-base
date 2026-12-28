@@ -168,7 +168,11 @@ pub struct Track {
     dashes: Vec<(Vec2, Vec2)>,
     marks: Vec<(Vec2, f32)>,       // road surface detail: cobbles / pebbles / ice glints (pos, angle)
     tracks: Vec<(Vec2, Vec2)>,     // desert tire tracks
+    baked: std::cell::OnceCell<RenderTarget>, // ground, water and road in one image (see `bake`)
 }
+
+/// The baked field is drawn at twice the game's resolution so it stays sharp on big and high-DPI screens.
+const BAKE_SCALE: f32 = 2.;
 
 /// Catmull-Rom spline through the control points.
 fn spline(ctrl: &[Vec2]) -> Vec<Vec2> {
@@ -198,6 +202,7 @@ impl Track {
         let water = Water::new(map.water, seed);
         let mut t = Track {
             pts, cum, props: vec![], biome, style, water, ticks: vec![], patches: vec![], dashes: vec![], marks: vec![], tracks: vec![],
+            baked: Default::default(),
         };
         t.find_bridges();
         if biome == Biome::Casino {
@@ -356,7 +361,51 @@ impl Track {
         }
     }
 
+    /// Draws the static ground, water and road once into an image. The road alone is thousands of
+    /// overlapping circles, which was most of every frame's cost. Call outside any camera; it leaves the
+    /// screen camera set. The casino floor keeps drawing live (its border lights chase).
+    pub fn bake(&self) {
+        if self.biome == Biome::Casino || self.baked.get().is_some() {
+            return;
+        }
+        let rt = render_target((W * BAKE_SCALE) as u32, (FIELD_H * BAKE_SCALE) as u32);
+        rt.texture.set_filter(FilterMode::Linear);
+        let mut cam = Camera2D::from_display_rect(Rect::new(0., 0., W, FIELD_H));
+        cam.render_target = Some(rt.clone());
+        set_camera(&cam);
+        clear_background(BLACK);
+        self.draw_ground_layer(0., false);
+        self.draw_road();
+        use_screen();
+        let _ = self.baked.set(rt);
+    }
+
+    /// Ground and road: the baked image plus what moves (ice glints, ripples, with bridges back over them).
+    pub fn draw_field(&self, time: f32) {
+        let Some(rt) = self.baked.get() else {
+            self.draw_ground(time);
+            self.draw_road();
+            return;
+        };
+        draw_texture_ex(&rt.texture, 0., 0., WHITE, DrawTextureParams { dest_size: Some(vec2(W, FIELD_H)), flip_y: true, ..Default::default() });
+        if self.biome == Biome::Arctic {
+            for (i, p) in self.ticks.iter().enumerate() {
+                if (time * 0.7 + i as f32 * 0.618) % 4. < 0.25 {
+                    draw_circle(p.x, p.y, 2., palette(self.biome).ground);
+                    draw_line(p.x - 4., p.y, p.x + 4., p.y, 1.5, WHITE);
+                    draw_line(p.x, p.y - 4., p.x, p.y + 4., 1.5, WHITE);
+                }
+            }
+        }
+        self.water.draw_ripples(self.biome, time);
+        self.draw_bridges();
+    }
+
     pub fn draw_ground(&self, time: f32) {
+        self.draw_ground_layer(time, true);
+    }
+
+    fn draw_ground_layer(&self, time: f32, ripples: bool) {
         if self.biome == Biome::Casino {
             floor::carpet(time);
             return;
@@ -392,7 +441,11 @@ impl Track {
                 }
             }
         }
-        self.water.draw(self.biome, time);
+        if ripples {
+            self.water.draw(self.biome, time);
+        } else {
+            self.water.draw_surface(self.biome);
+        }
     }
 
     pub fn draw_road(&self) {

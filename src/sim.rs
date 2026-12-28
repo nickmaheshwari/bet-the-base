@@ -165,6 +165,11 @@ impl Bot {
 struct Run { wave: u32, age: usize, gold_at: [i32; 4], towers_at: [usize; 4] }
 
 fn play(map: usize, style: Style, seed: u64) -> Run {
+    play_with(map, style, seed, None)
+}
+
+/// `legend`: a legend (index into `HEROES`) joins at waves 10 and 20, its ability fired straight away.
+fn play_with(map: usize, style: Style, seed: u64, legend: Option<usize>) -> Run {
     rand::srand(seed);
     let mut g = Game::new(map, &Save::default());
     let mut bot = Bot::new(&g, style);
@@ -177,7 +182,15 @@ fn play(map: usize, style: Style, seed: u64) -> Run {
             bot.think = 0.25;
             bot.act(&mut g);
         }
+        let before = g.wave;
         g.update(DT);
+        if let Some(i) = legend.filter(|_| g.wave != before && (g.wave == 10 || g.wave == 20)) {
+            g.legends[i] += 1;
+            g.send_legend(i);
+            if let Some(slot) = g.prizes.iter().position(|p| matches!(p, Prize::Power(_))) {
+                g.use_prize(slot);
+            }
+        }
         if let Some(c) = checkpoints.iter().position(|&c| c == g.wave) {
             if c >= earned_seen {
                 earned_seen = c + 1;
@@ -234,3 +247,154 @@ fn trace() {
     }
     println!("end wave {} hp {:.0}", g.wave, g.hp);
 }
+
+// ---------- balance lab: each unit on its own, at equal budgets ----------
+
+/// Starts wave `wave` with eight times the usual goblins, arriving fast, and a casino that can't fall, so a defense
+/// is measured on its own.
+fn goblin_stream(g: &mut Game, wave: u32) {
+    g.hp = 1e12;
+    g.wave = wave - 1;
+    g.start_wave();
+    let once = g.queue.clone();
+    for _ in 0..7 {
+        g.queue.extend(once.iter().copied());
+    }
+    g.spawn_gap = 0.3; // a flood, so the score measures the defense, not how many goblins turned up
+}
+
+/// Goblin health destroyed over `secs` (damage dealt, capped at each goblin's health; leaks don't count),
+/// and the seconds until the player's troops were all gone (or `secs`).
+fn damage_done(g: &mut Game, secs: f32) -> (f32, f32) {
+    let (mut done, mut lasted) = (0., secs);
+    for step in 0..(secs / DT) as usize {
+        let before: Vec<(u32, f32, f32)> = g.enemies.iter().map(|e| (e.id, e.x, e.hp)).collect();
+        let had_units = !g.units.is_empty();
+        g.update(DT);
+        for (id, x, hp) in before {
+            match g.enemies.iter().find(|e| e.id == id) {
+                Some(e) => done += (hp - e.hp).max(0.),
+                None if x > 40. => done += hp.max(0.), // killed (not leaked into the casino)
+                None => {}
+            }
+        }
+        if had_units && g.units.is_empty() && lasted == secs {
+            lasted = step as f32 * DT;
+        }
+    }
+    (done, lasted)
+}
+
+/// Wave each era is measured at (mid-era goblins, no boss).
+fn lab_wave(era: usize) -> u32 {
+    [6, 18, 28][era]
+}
+
+fn troop_trial(era: usize, role: usize, seed: u64) -> (f32, f32) {
+    rand::srand(seed);
+    let mut g = Game::new(0, &Save::default());
+    g.age = era;
+    goblin_stream(&mut g, lab_wave(era));
+    let k = &KINDS[era][role];
+    let budget = 20. * KINDS[era][1].cost as f32;
+    let n = (budget / k.cost as f32).floor().max(1.) as usize;
+    for _ in 0..n {
+        g.spawn_troop(era, role);
+    }
+    // start them where the goblins arrive (clear of the camp's archers) so every troop fights at once,
+    // instead of slow and fast troops spending different times walking there
+    let front = g.track.len() - 500.;
+    for (i, u) in g.units.iter_mut().enumerate() {
+        u.x = front - i as f32 * 2. * u.size;
+    }
+    let (done, lasted) = damage_done(&mut g, 90.);
+    (done / (n as f32 * k.cost as f32), lasted)
+}
+
+/// Each tower placed greedily where it covers the most road; `path` upgrades every copy to tier 2 there.
+fn tower_trial(def: usize, path: Option<usize>, era: usize, seed: u64) -> f32 {
+    rand::srand(seed);
+    let mut g = Game::new(0, &Save::default());
+    g.age = era;
+    goblin_stream(&mut g, lab_wave(era));
+    let ups: i32 = path.map_or(0, |p| TOWERS[def].paths[p][..2].iter().map(|u| u.cost).sum());
+    let unit = TOWERS[def].cost + ups;
+    let budget = [900., 2500., 6000.][era];
+    let n = (budget / unit as f32).floor().max(1.) as usize;
+    let road: Vec<Vec2> = (0..(g.track.len() / 10.) as usize).map(|i| g.track.pos(i as f32 * 10.)).collect();
+    let mut probe = Tower::new(Vec2::ZERO, def, 0);
+    if let Some(p) = path {
+        probe.tiers[p] = 2;
+    }
+    let range = probe.stats(1.).range;
+    for _ in 0..n {
+        let best = (20..1260).step_by(12).flat_map(|x| (60..460).step_by(12).map(move |y| vec2(x as f32, y as f32)))
+            .filter(|&p| g.tower_fits(def, p))
+            .max_by_key(|&p| road.iter().filter(|q| q.distance(p) <= range).count());
+        let Some(p) = best else { break };
+        let mut t = Tower::new(p, def, unit);
+        t.tiers = probe.tiers;
+        g.towers.push(t);
+    }
+    let placed = g.towers.len().max(1);
+    damage_done(&mut g, 90.).0 / (placed as f32 * unit as f32)
+}
+
+fn median(mut v: Vec<f32>) -> f32 {
+    v.sort_by(f32::total_cmp);
+    v[v.len() / 2]
+}
+
+#[test]
+#[ignore]
+fn lab_troops() {
+    for era in 0..3 {
+        println!("--- {} troops vs wave {} goblins (budget {} gold each) ---", AGES[era], lab_wave(era), 20 * KINDS[era][1].cost);
+        for (role, k) in KINDS[era].iter().enumerate() {
+            let runs: Vec<(f32, f32)> = std::thread::scope(|sc| {
+                let hs: Vec<_> = (0..8).map(|s| sc.spawn(move || troop_trial(era, role, 500 + s))).collect();
+                hs.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            println!("{:18} cost {:5}  goblin hp per gold {:6.1}  lasted {:4.0}s",
+                k.name, k.cost, median(runs.iter().map(|r| r.0).collect()), median(runs.iter().map(|r| r.1).collect()));
+        }
+    }
+}
+
+#[test]
+#[ignore]
+fn lab_towers() {
+    for era in 0..3 {
+        println!("--- {} towers vs wave {} goblins ---", AGES[era], lab_wave(era));
+        for def in (0..TOWERS.len()).filter(|&d| TOWERS[d].unlock <= era && TOWERS[d].fire != Fire::Farm) {
+            let row: Vec<f32> = [None, Some(0), Some(1)].into_iter().map(|path| {
+                let runs: Vec<f32> = std::thread::scope(|sc| {
+                    let hs: Vec<_> = (0..6).map(|s| sc.spawn(move || tower_trial(def, path, era, 700 + s))).collect();
+                    hs.into_iter().map(|h| h.join().unwrap()).collect()
+                });
+                median(runs)
+            }).collect();
+            println!("{:14} cost {:4}  hp/gold  base {:6.1}  {} x2 {:6.1}  {} x2 {:6.1}",
+                TOWERS[def].name, TOWERS[def].cost, row[0], TOWERS[def].path_names[0], row[1], TOWERS[def].path_names[1], row[2]);
+        }
+    }
+}
+
+#[test]
+#[ignore]
+fn lab_legends() {
+    let waves = |legend: Option<usize>| -> Vec<f32> {
+        std::thread::scope(|sc| {
+            let hs: Vec<_> = (0..12).map(|s| sc.spawn(move || play_with(0, Style::Saver, 900 + s, legend).wave as f32)).collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        })
+    };
+    let base = waves(None);
+    let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+    println!("no legend: median wave {:.0}, mean {:.1}", median(base.clone()), mean(&base));
+    for (i, h) in HEROES.iter().enumerate() {
+        let w = waves(Some(i));
+        println!("{:16} (era {})  median wave {:3.0}  mean {:5.1}  ({:+.1})", h.about().name, h.about().age, median(w.clone()), mean(&w), mean(&w) - mean(&base));
+    }
+}
+

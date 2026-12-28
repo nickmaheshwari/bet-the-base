@@ -30,11 +30,16 @@ pub struct Save {
     pub runs: u32,
     pub run: Option<String>,
     pub failed: bool, // last write failed, keep the in-memory progress for another attempt
+    pub volume: [u8; 3], // music, sound effects, battle sounds, in percent
+    pub tutorial_done: bool, // the first-run tutorial has been seen (Settings can replay it)
 }
+
+/// Starting volumes (music, sound effects, battle): the music is meant to sit quietly underneath.
+pub const DEFAULT_VOLUME: [u8; 3] = [25, 80, 70];
 
 impl Default for Save {
     fn default() -> Self {
-        Save { chips: 0, perks: [0; 8], best: [0; MAP_COUNT], runs: 0, run: None, failed: false }
+        Save { chips: 0, perks: [0; 8], best: [0; MAP_COUNT], runs: 0, run: None, failed: false, volume: DEFAULT_VOLUME, tutorial_done: false }
     }
 }
 
@@ -46,6 +51,9 @@ pub fn chips_for(wave: u32, mul: f32) -> i64 {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn path() -> PathBuf {
+    if let Some(p) = std::env::var_os("BTB_SAVE") {
+        return PathBuf::from(p); // benchmarks and tests keep away from the player's save
+    }
     std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("BetTheBase")).unwrap_or_else(|| PathBuf::from(".")).join("save.txt")
 }
 
@@ -89,6 +97,12 @@ impl Save {
 
     pub fn to_text(&self) -> String {
         let mut s = format!("chips={}\nruns={}\n", self.chips, self.runs);
+        if self.tutorial_done {
+            s += "tutorial=1\n";
+        }
+        for (i, v) in self.volume.iter().enumerate() {
+            s += &format!("volume{i}={v}\n");
+        }
         for (i, p) in self.perks.iter().enumerate() {
             s += &format!("perk{i}={p}\n");
         }
@@ -111,9 +125,12 @@ impl Save {
             match k {
                 "chips" => s.chips = v.parse().unwrap_or(0),
                 "runs" => s.runs = v.parse().unwrap_or(0),
+                "tutorial" => s.tutorial_done = v == "1",
                 "run_v1" => s.run = Some(v.to_owned()),
                 _ => {
-                    if let Some(i) = idx("perk").filter(|&i| i < s.perks.len()) {
+                    if let Some(i) = idx("volume").filter(|&i| i < s.volume.len()) {
+                        s.volume[i] = v.parse::<u8>().unwrap_or(DEFAULT_VOLUME[i]).min(100);
+                    } else if let Some(i) = idx("perk").filter(|&i| i < s.perks.len()) {
                         s.perks[i] = v.parse::<u8>().unwrap_or(0).min(PERKS[i].max);
                     } else if let Some(i) = idx("best").filter(|&i| i < s.best.len()) {
                         s.best[i] = v.parse().unwrap_or(0);
@@ -174,6 +191,10 @@ mod tests {
         let mut s = Save { chips: 1234, perks: [1, 2, 3, 4, 5, 6, 7, 8], runs: 9, ..Save::default() };
         let old = Save::from_text("best0=10\nbest1=20\nbest2=30\n");
         assert_eq!(&old.best[..3], &[10, 20, 30]);
+        assert_eq!(old.volume, DEFAULT_VOLUME, "older saves get the default volumes");
+        s.volume = [5, 60, 100];
+        assert!(!old.tutorial_done, "older saves haven't seen the tutorial");
+        s.tutorial_done = true;
         assert!(old.best[3..].iter().all(|&b| b == 0));
         s.best = std::array::from_fn(|i| i as u32 + 1);
         assert_eq!(Save::from_text(&s.to_text()), s);

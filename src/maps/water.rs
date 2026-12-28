@@ -86,11 +86,17 @@ impl Water {
     }
 
     pub(super) fn draw(&self, biome: Biome, time: f32) {
-        if self.pools.is_empty() {
-            return;
+        self.draw_surface(biome);
+        self.draw_ripples(biome, time);
+    }
+
+    pub(super) fn draw_surface(&self, biome: Biome) {
+        if !self.pools.is_empty() {
+            draw_texture(self.surface.get_or_init(|| self.bake(biome)), 0., 0., WHITE);
         }
-        let surface = self.surface.get_or_init(|| self.bake(biome));
-        draw_texture(surface, 0., 0., WHITE);
+    }
+
+    pub(super) fn draw_ripples(&self, biome: Biome, time: f32) {
         for (i, &(p, phase)) in self.ripples.iter().enumerate() {
             let t = phase + time * 1.6;
             let x = p.x + t.sin() * 2.5;

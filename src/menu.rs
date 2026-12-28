@@ -11,7 +11,7 @@ use std::f32::consts::TAU;
 pub const STUDIO: &str = "505 Games";
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Page { Title, Main, Maps, Perks, Replace(usize) }
+pub enum Page { Title, Main, Resume, Maps, Perks, Settings, Replace(usize) }
 
 /// Render targets come out vertically flipped relative to the screen in macroquad.
 const PREVIEW_FLIP_Y: bool = true;
@@ -77,6 +77,21 @@ impl Menu {
                     }
                 }
             }
+            Page::Resume => {
+                text_co("Continue your run?", W / 2., 230., 44., GOLD_C);
+                if let Some(game) = &self.resume {
+                    text_c(&game.description(), W / 2., 276., 24., CREAM);
+                }
+                if button(Rect::new(W / 2. - 260., 320., 244., 58.), "Continue", true, m, GREEN_C, CREAM, 24.) {
+                    return self.resume.take();
+                }
+                if button(Rect::new(W / 2. + 16., 320., 244., 58.), "New game", true, m, RED_C, CREAM, 24.) {
+                    self.go(Page::Maps);
+                }
+                if button(Rect::new(W / 2. - 70., 400., 140., 44.), "Back", true, m, rgb(120, 28, 48), CREAM, 22.) || is_key_pressed(KeyCode::Escape) {
+                    self.go(Page::Main);
+                }
+            }
             Page::Replace(map) => {
                 text_co("Replace saved run?", W / 2., 230., 44., GOLD_C);
                 if let Some(game) = &self.resume {
@@ -91,6 +106,22 @@ impl Menu {
                 }
             }
             Page::Perks => self.perks_page(save, m),
+            Page::Settings => {
+                self.header("Settings", save, m);
+                let (x, w) = (W / 2. - 220., 440.);
+                panel(x, 170., w, 170., 18., CREAM);
+                title_c("Volume", W / 2., 206., 24., DARK);
+                volume_sliders(save, x, 222., w, m);
+                let replay = Rect::new(W / 2. - 130., 370., 260., 52.);
+                if save.tutorial_done {
+                    if button(replay, "Replay tutorial", true, m, TEAL, CREAM, 22.) {
+                        save.tutorial_done = false;
+                        save.store();
+                    }
+                } else {
+                    text_c("The tutorial will play at the start of your next game.", W / 2., 402., 18., CREAM);
+                }
+            }
         }
         None
     }
@@ -98,7 +129,27 @@ impl Menu {
     fn go(&mut self, p: Page) {
         self.next = Some(p);
     }
+}
 
+/// Music / Sound effects / Battle volume sliders in a cream panel `w` wide (three rows from `y`), shared by
+/// the Settings page and the pause menu. Saves once a drag ends.
+pub fn volume_sliders(save: &mut Save, x: f32, y: f32, w: f32, m: Vec2) {
+    let before = save.volume;
+    for (i, label) in ["Music", "Sound effects", "Battle"].into_iter().enumerate() {
+        let ry = y + i as f32 * 36.;
+        draw_text(label, x + 30., ry + 19., 17., DARK);
+        save.volume[i] = slider(Rect::new(x + 160., ry, 200., 26.), save.volume[i], m);
+        text_r(&format!("{}%", save.volume[i]), x + w - 24., ry + 19., 16., rgb(120, 90, 95));
+    }
+    if save.volume != before {
+        crate::sfx::set_volumes(save.volume);
+    }
+    if is_mouse_button_released(MouseButton::Left) && Rect::new(x, y - 10., w, 120.).contains(m) {
+        save.store();
+    }
+}
+
+impl Menu {
     fn background(&self) {
         let t = self.time;
         let (top, bot) = (rgb(48, 12, 28), rgb(110, 30, 58));
@@ -172,31 +223,29 @@ impl Menu {
 
     fn main_page(&mut self, save: &Save, m: Vec2) -> Option<Box<Game>> {
         self.logo(148., 250.);
-        let (w, h, x) = (440., 72., W / 2. - 220.);
-        let offset = if let Some(game) = &self.resume {
-            if button(Rect::new(x, 286., w, 60.), "Continue", true, m, GREEN_C, CREAM, 32.) {
-                return self.resume.take();
-            }
-            text_c(&game.description(), W / 2., 376., 19., CREAM);
-            96.
-        } else {
-            if save.run.is_some() {
-                text_c("Saved run unavailable. Chips and perks are still here.", W / 2., 286., 16., CREAM);
-            }
-            0.
-        };
-        if button(Rect::new(x, 300. + offset, w, h), "Start Game", true, m, rgb(215, 50, 60), CREAM, 34.) {
-            self.go(Page::Maps);
+        let (w, x, h, step) = (440., W / 2. - 220., 72., 92.);
+        if self.resume.is_none() && save.run.is_some() {
+            text_c("Saved run unavailable. Chips and perks are still here.", W / 2., 286., 16., CREAM);
         }
-        if button(Rect::new(x, 392. + offset, w, h), "Cash In Chips", true, m, GOLD_C, DARK, 34.) {
+        let mut y = 300.;
+        // with a saved run, Start Game first asks whether to continue it (`Page::Resume`)
+        if button(Rect::new(x, y, w, h), "Start Game", true, m, GREEN_C, CREAM, 34.) {
+            self.go(if self.resume.is_some() { Page::Resume } else { Page::Maps });
+        }
+        y += step;
+        if button(Rect::new(x, y, w, h), "Cash In Chips", true, m, GOLD_C, DARK, 34.) {
             self.go(Page::Perks);
         }
-        chip(x + w - 46., 392. + offset + h / 2. + 2., 15., RED_C);
-        if self.resume.is_none() {
-            button(Rect::new(x, 484., w, h), "Shop", false, m, rgb(120, 110, 120), CREAM, 34.);
-            text_c("coming soon", W / 2., 484. + h + 26., 15., alpha(CREAM, 0.7));
+        chip(x + w - 46., y + h / 2. + 2., 15., RED_C);
+        y += step;
+        button(Rect::new(x, y, w, h), "", false, m, rgb(120, 110, 120), CREAM, 34.);
+        title_c("Shop", W / 2., y + h / 2. + 4., 36., shade(CREAM, 0.85));
+        text_c("coming soon", W / 2., y + h / 2. + 24., 15., shade(CREAM, 0.85));
+        y += step;
+        if button(Rect::new(x, y, w, h), "Settings", true, m, rgb(120, 28, 48), CREAM, 34.) {
+            self.go(Page::Settings);
         }
-        text_c(&format!("{} chips  ·  {} runs played", save.chips, save.runs), W / 2., 650., 16., alpha(CREAM, 0.6));
+        text_c(&format!("{} chips  ·  {} runs played", save.chips, save.runs), W / 2., y + h + 24., 16., alpha(CREAM, 0.6));
         text_c("Beta", W / 2., H - 14., 13., alpha(CREAM, 0.35));
         None
     }
@@ -236,6 +285,7 @@ impl Menu {
             let r = Rect::new(left + slot as f32 * 410., 204., 380., 290.);
             let (clicked, lift) = card(r, true, m, CREAM);
             if clicked {
+                crate::sfx::play(crate::sfx::Sfx::Click);
                 chosen = Some(i);
             }
             let (x, y) = (r.x, r.y + lift);

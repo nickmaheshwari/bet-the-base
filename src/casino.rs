@@ -1,5 +1,6 @@
 //! The casino floor: slots, blackjack and roulette, with all the juice.
 use crate::gfx::*;
+use crate::sfx::{self, Sfx};
 use crate::sprites::{self, Key};
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -417,6 +418,7 @@ impl Casino {
         self.spin_bet = self.bet;
         self.won = false;
         self.msg = "Spinning...".into();
+        sfx::play(if self.tab == Tab::Roulette { Sfx::Roulette } else { Sfx::Spin });
     }
 
     /// True while a hot streak gives every tower, troop and legend double damage.
@@ -430,6 +432,9 @@ impl Casino {
     }
 
     fn pay(&mut self, gold: &mut i32, win: i32, bet: i32, prefix: &str) {
+        // coins for a win, bells for a big one or a legend, a soft "aww" for a loss (a push stays quiet)
+        let legend = matches!(self.pending, Some(Prize::Hero(_)));
+        sfx::play(if legend || win >= bet * 5 { Sfx::BigWin } else if win > bet { Sfx::Win } else if win < bet { Sfx::Lose } else { Sfx::Chip });
         let bank = *gold + bet; // bank as it was before the stake
         let candidate = self.pending.take();
         // three stars always bring a legend; other prizes need a win and some luck
@@ -469,6 +474,11 @@ impl Casino {
 
     fn tick_round(&mut self, gold: &mut i32, dt: f32, open: bool) {
         self.clock += dt;
+        // every card makes its sound as it leaves the shoe (deals, hits, doubles, splits and the dealer's draws)
+        let prev = self.clock - dt;
+        if self.hands.iter().flat_map(|h| &h.cards).chain(&self.dealer).any(|c| c.born >= prev && c.born < self.clock) {
+            sfx::play(Sfx::Card);
+        }
         self.flash = (self.flash - dt).max(0.);
         if open {
             self.fire_t = (self.fire_t - dt).max(0.);
@@ -500,6 +510,11 @@ impl Casino {
     pub fn ui(&mut self, gold: &mut i32, m: Vec2, dt: f32, open: bool) {
         self.tick_round(gold, dt, open);
         for i in 0..3 {
+            let since = self.clock - self.spin_start;
+            // spin_bet stays 0 until the first spin, so a fresh casino (clock and spin_start both 0) stays quiet
+            if self.tab == Tab::Slots && self.spin_bet > 0 && self.spin_t > 0. - dt && since >= REEL_STOP[i] && since - dt < REEL_STOP[i] {
+                sfx::play(Sfx::ReelStop);
+            }
             let p = ((self.clock - self.spin_start) / REEL_STOP[i]).clamp(0., 1.);
             if self.tab == Tab::Slots && self.spin_t > -0.1 {
                 self.reel_pos[i] = self.reel_from[i] + (self.reel_to[i] - self.reel_from[i]) * ease_out(p);
@@ -570,12 +585,14 @@ impl Casino {
         for (i, (v, c)) in chip_row(*gold).into_iter().enumerate() {
             let r = Rect::new(RX + i as f32 * (bw + gap), Y0 + 90., bw, 28.);
             if chip_button(r, v, c, idle && room > 0, m) {
+                sfx::play(Sfx::Chip);
                 let add = v.min(room);
                 self.bet += add;
             }
         }
         let all = Rect::new(RX + 4. * (bw + gap), Y0 + 90., bw, 28.);
         if button(all, "ALL", idle && room > 0, m, CREAM, DARK, 12.) || (idle && room > 0 && is_key_pressed(KeyCode::B)) {
+            sfx::play(Sfx::Chip);
             self.bet = *gold;
         }
         let min = Rect::new(RX + 5. * (bw + gap), Y0 + 90., bw, 28.);
@@ -618,7 +635,7 @@ impl Casino {
         if let Some((text, t)) = &mut self.banner {
             *t -= dt;
             let k = ease_out((2.2 - *t) / 0.3);
-            let size = 54. * (0.6 + 0.4 * k) + (self.clock * 8.).sin() * 2.;
+            let size = (54. * (0.6 + 0.4 * k) / 6.).round() * 6.; // whole steps: each new text size costs a glyph re-upload
             text_co(text, CX + CW / 2., Y0 + 120., size, mix(GOLD_C, WHITE, 0.5 + 0.5 * (self.clock * 10.).sin()));
             if *t <= 0. {
                 self.banner = None;
@@ -922,6 +939,9 @@ impl Casino {
     fn draw_one(&mut self, gold: &mut i32, card: Card, double: bool) {
         if self.turn >= self.hands.len() || (double && !self.can_double(*gold)) {
             return;
+        }
+        if double {
+            sfx::play(Sfx::Chip);
         }
         let hand = &mut self.hands[self.turn];
         if double {

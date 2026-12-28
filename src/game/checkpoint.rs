@@ -26,8 +26,9 @@ pub(super) mod legends {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[u8; HEROES.len()], D::Error> {
-        let counts = std::collections::HashMap::<HeroKind, u8>::deserialize(d)?;
-        Ok(HEROES.map(|hero| counts.get(&hero).copied().unwrap_or(0)))
+        // by name, so a saved run holding a legend that has since been retired still loads (without it)
+        let counts = std::collections::HashMap::<String, u8>::deserialize(d)?;
+        Ok(HEROES.map(|hero| counts.get(&format!("{hero:?}")).copied().unwrap_or(0)))
     }
 }
 
@@ -72,6 +73,10 @@ impl Game {
 
     pub fn start(map: usize, save: &mut Save) -> Box<Self> {
         let mut game = Box::new(Game::new(map, save));
+        crate::sfx::play(crate::sfx::Sfx::WaveStart); // a new game opens with the wave-start sound
+        if !save.tutorial_done {
+            game.tutorial = Some(0); // the first game opens with the tour
+        }
         game.checkpoint(save);
         game
     }

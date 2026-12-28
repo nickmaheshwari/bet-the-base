@@ -26,8 +26,12 @@ pub enum Key {
 
 struct Sheet { key: Key, tex: Texture2D, frames: f32, scale: f32 }
 
+/// A strip's compressed PNG, decoded into a texture only while the game needs it (see `plan`).
+struct Slot { key: Key, png: &'static [u8], frames: f32, scale: f32, sheet: Option<Sheet> }
+
 thread_local! {
-    static SHEETS: RefCell<Vec<Sheet>> = const { RefCell::new(Vec::new()) };
+    static SHEETS: RefCell<Vec<Slot>> = const { RefCell::new(Vec::new()) };
+    static QUEUE: RefCell<Vec<Key>> = const { RefCell::new(Vec::new()) };
     static LOGO: RefCell<Option<Texture2D>> = const { RefCell::new(None) };
 }
 
@@ -67,14 +71,30 @@ pub fn load() {
         (Key::Base(true, 5), strip!("future_age_goblin_base_sheet"), 1.3),
         (Key::Legend(HeroKind::Otzi), strip!("otzi"), 1.15),
         (Key::Legend(HeroKind::Gilgamesh), strip!("gilgamesh"), 1.15),
-        (Key::Legend(HeroKind::Ramesses), strip!("ramses"), 1.15),
+        (Key::Legend(HeroKind::Kubaba), strip!("kubaba"), 1.15),
+        (Key::Legend(HeroKind::Yu), strip!("yu_the_great"), 1.15),
+        (Key::Legend(HeroKind::Cleopatra), strip!("cleopatra"), 1.15),
         (Key::Legend(HeroKind::Leonidas), strip!("leonidas"), 1.15),
+        (Key::Legend(HeroKind::Ramesses), strip!("ramses"), 1.15),
+        (Key::Legend(HeroKind::Hammurabi), strip!("hammurabi"), 1.15),
+        (Key::Legend(HeroKind::SunTzu), strip!("sun_tzu"), 1.15),
+        (Key::Legend(HeroKind::Amanirenas), strip!("amanirenas"), 1.15),
         (Key::Legend(HeroKind::Joan), strip!("joan"), 1.15),
         (Key::Legend(HeroKind::Leonardo), strip!("leonardo"), 1.15),
-        (Key::Legend(HeroKind::Lincoln), strip!("lincoln"), 1.15),
+        (Key::Legend(HeroKind::MansaMusa), strip!("mansa_musa"), 1.15),
+        (Key::Legend(HeroKind::Genghis), strip!("genghis_khan"), 1.15),
+        (Key::Legend(HeroKind::RobinHood), strip!("robin_hood"), 1.15),
         (Key::Legend(HeroKind::Napoleon), strip!("napoleon"), 1.15),
+        (Key::Legend(HeroKind::Lincoln), strip!("abe_lincoln"), 1.15),
+        (Key::Legend(HeroKind::DocHolliday), strip!("doc_holiday"), 1.15),
+        (Key::Legend(HeroKind::Musashi), strip!("miyamoto_musashi"), 1.15),
+        (Key::Legend(HeroKind::ChingShih), strip!("ching_shih"), 1.15),
         (Key::Legend(HeroKind::Roosevelt), strip!("teddy"), 1.15),
-        (Key::Legend(HeroKind::Armstrong), strip!("armstrong"), 1.15),
+        (Key::Legend(HeroKind::Capone), strip!("al_capone"), 1.15),
+        (Key::Legend(HeroKind::Curie), strip!("marie_curie"), 1.15),
+        (Key::Legend(HeroKind::Earhart), strip!("amelia_airheart"), 1.35),
+        (Key::Legend(HeroKind::Bonnie), strip!("bonnie_parker"), 1.15),
+        (Key::Legend(HeroKind::Nova), strip!("nova"), 1.15),
         (Key::Unit(Look::Spear, false), strip!("spearman"), 1.),
         (Key::Unit(Look::Spear, true), strip!("goblin_spearman"), 1.),
         (Key::Unit(Look::Hoplite, false), strip!("gladiator"), 1.),
@@ -211,14 +231,64 @@ pub fn load() {
         (Key::Tower(15), strip!("robo_dealer_tower"), 1.05),
         (Key::Tower(16), strip!("whale_tower"), 1.1),
     ];
+    // only registered here: each decodes when first drawn or when `plan` asks for it
     SHEETS.with(|s| {
         let mut s = s.borrow_mut();
-        for (key, (name, bytes), scale) in list {
-            let tex = Texture2D::from_file_with_format(bytes, None);
-            tex.set_filter(FilterMode::Linear);
-            s.push(Sheet { key, tex, frames: frames_of(name), scale });
+        for (key, (name, png), scale) in list {
+            s.push(Slot { key, png, frames: frames_of(name), scale, sheet: None });
         }
     });
+}
+
+fn decode(slot: &mut Slot) {
+    if slot.sheet.is_none() {
+        let tex = Texture2D::from_file_with_format(slot.png, None);
+        tex.set_filter(FilterMode::Linear);
+        slot.sheet = Some(Sheet { key: slot.key, tex, frames: slot.frames, scale: slot.scale });
+    }
+}
+
+/// Art the game manages by era: troops, goblins, bases and legends (the rest stays loaded once used).
+fn managed(key: Key) -> bool {
+    matches!(key, Key::Base(..) | Key::Legend(_)) || matches!(key, Key::Unit(look, _) if crate::units::KINDS.iter().flatten().any(|k| k.look == look))
+}
+
+/// Gets `want` ready ahead of time (decoded a strip a frame by `pump`) and frees the managed art that
+/// isn't in it, so a run holds about two eras of art instead of all of it. Anything drawn that isn't
+/// ready yet decodes on the spot.
+pub fn plan(want: &[Key]) {
+    SHEETS.with(|s| {
+        let mut queue = vec![];
+        for slot in s.borrow_mut().iter_mut() {
+            if want.contains(&slot.key) {
+                if slot.sheet.is_none() {
+                    queue.push(slot.key);
+                }
+            } else if managed(slot.key) {
+                slot.sheet = None; // macroquad deletes the texture once the frame no longer uses it
+            }
+        }
+        QUEUE.with(|q| *q.borrow_mut() = queue);
+    });
+}
+
+/// Decodes one planned strip. Call once a frame.
+pub fn pump() {
+    let Some(key) = QUEUE.with(|q| q.borrow_mut().pop()) else { return };
+    SHEETS.with(|s| {
+        if let Some(slot) = s.borrow_mut().iter_mut().find(|sl| sl.key == key) {
+            decode(slot);
+        }
+    });
+}
+
+/// Decoded strips and their memory in MB (for the profiler).
+pub fn loaded() -> (usize, f32) {
+    SHEETS.with(|s| {
+        let s = s.borrow();
+        let live = s.iter().filter_map(|sl| sl.sheet.as_ref());
+        live.fold((0, 0.), |(n, mb), sh| (n + 1, mb + sh.tex.width() * sh.tex.height() * 4. / 1048576.))
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -229,14 +299,18 @@ const GOBLIN_TINT: Color = Color::new(0.68, 0.95, 0.55, 1.);
 /// Finds the sheet for `key`; goblins without their own art borrow the human sheet (tinted).
 fn with_sheet<R>(key: Key, f: impl FnOnce(&Sheet, bool) -> R) -> Option<R> {
     SHEETS.with(|s| {
+        let i = {
+            let mut s = s.borrow_mut();
+            let i = s.iter().position(|sl| sl.key == key).or_else(|| match key {
+                Key::Unit(look, true) => s.iter().position(|sl| sl.key == Key::Unit(look, false)),
+                _ => None,
+            })?;
+            decode(&mut s[i]);
+            i
+        };
         let s = s.borrow();
-        if let Some(sh) = s.iter().find(|sh| sh.key == key) {
-            return Some(f(sh, false));
-        }
-        match key {
-            Key::Unit(look, true) => s.iter().find(|sh| sh.key == Key::Unit(look, false)).map(|sh| f(sh, true)),
-            _ => None,
-        }
+        let sh = s[i].sheet.as_ref()?;
+        Some(f(sh, sh.key != key))
     })
 }
 
@@ -310,14 +384,14 @@ pub fn draw_card(suit: u8, rank: u8, r: Rect) -> bool {
 /// converter's pose splitter, one frame per pose in sheet order.
 fn legend_frames(kind: HeroKind, frames: usize) -> (usize, &'static [usize], usize, usize, usize) {
     match (kind, frames) {
-        // Ramesses: idle 0-3, step, windup, attack, follow-through, power, other step
-        (HeroKind::Ramesses, 10) => (0, &[4, 0, 9, 0], 5, 6, 7),
         // Joan: idle, step, two run poses (the banner comes and goes), windup, attack, leap, cheer
         (HeroKind::Joan, 8) => (0, &[1, 0], 4, 5, 4),
         // Gilgamesh's separate pose images, in file-name order: attack, windup, right-foot step, power, left-foot step
         (HeroKind::Gilgamesh, 5) => (2, &[2, 4], 1, 0, 1),
-        // the standard sheet: idle 0-3, steps 4-5, windup, attack, follow-through, power
-        (_, 10) => (0, &[4, 0, 5, 0], 6, 7, 8),
+        // the first sheets: idle 0-3 (only the first is used), steps 4-5, windup, attack, follow-through, power
+        (HeroKind::Otzi | HeroKind::Leonidas | HeroKind::Leonardo, 10) => (0, &[4, 0, 5, 0], 6, 7, 8),
+        // the layout gemini_prompts.txt asks for: idle, a 4-pose walk, windup, attack, follow-through, hurt, power
+        (_, 10) => (0, &[1, 2, 3, 4], 5, 6, 8),
         _ => (0, &[0], 0, 0, 0),
     }
 }
@@ -444,8 +518,8 @@ mod tests {
     fn legend_frame_tables_fit_their_strips() {
         let manifest = include_str!("../assets/sprites/manifest.txt");
         let frames = |name: &str| manifest.lines().find_map(|l| l.strip_prefix(&format!("{name} "))).and_then(|f| f.trim().parse::<usize>().ok()).unwrap();
-        for (kind, strip) in [(HeroKind::Otzi, "otzi"), (HeroKind::Gilgamesh, "gilgamesh"), (HeroKind::Ramesses, "ramses"), (HeroKind::Leonidas, "leonidas"), (HeroKind::Joan, "joan"),
-            (HeroKind::Leonardo, "leonardo"), (HeroKind::Lincoln, "lincoln"), (HeroKind::Napoleon, "napoleon"), (HeroKind::Roosevelt, "teddy"), (HeroKind::Armstrong, "armstrong")] {
+        for (kind, strip) in [(HeroKind::Otzi, "otzi"), (HeroKind::Gilgamesh, "gilgamesh"), (HeroKind::Joan, "joan"), (HeroKind::Ramesses, "ramses"), (HeroKind::Kubaba, "kubaba"),
+            (HeroKind::Leonidas, "leonidas"), (HeroKind::Leonardo, "leonardo"), (HeroKind::Lincoln, "abe_lincoln"), (HeroKind::Earhart, "amelia_airheart"), (HeroKind::Nova, "nova")] {
             let n = frames(strip);
             let (idle, walk, windup, attack, hurt) = legend_frames(kind, n);
             assert!(walk.len() > 1, "{strip} ({n} frames) has a real walk loop");
