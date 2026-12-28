@@ -85,6 +85,26 @@ const DICE_CANNON_UPGRADES: [([usize; 2], (&str, &[u8])); 14] = [
     ([3, 2], strip!("upgrades/dice_cannon/dice_cannon_tower_3_2")),
 ];
 
+const CARD_SHARK_SCALE: f32 = 0.95;
+
+#[rustfmt::skip]
+const CARD_SHARK_UPGRADES: [([usize; 2], (&str, &[u8])); 14] = [
+    ([0, 1], strip!("upgrades/card_shark/card_shark_tower_0_1")),
+    ([0, 2], strip!("upgrades/card_shark/card_shark_tower_0_2")),
+    ([0, 3], strip!("upgrades/card_shark/card_shark_tower_0_3")),
+    ([1, 0], strip!("upgrades/card_shark/card_shark_tower_1_0")),
+    ([1, 1], strip!("upgrades/card_shark/card_shark_tower_1_1")),
+    ([1, 2], strip!("upgrades/card_shark/card_shark_tower_1_2")),
+    ([1, 3], strip!("upgrades/card_shark/card_shark_tower_1_3")),
+    ([2, 0], strip!("upgrades/card_shark/card_shark_tower_2_0")),
+    ([2, 1], strip!("upgrades/card_shark/card_shark_tower_2_1")),
+    ([2, 2], strip!("upgrades/card_shark/card_shark_tower_2_2")),
+    ([2, 3], strip!("upgrades/card_shark/card_shark_tower_2_3")),
+    ([3, 0], strip!("upgrades/card_shark/card_shark_tower_3_0")),
+    ([3, 1], strip!("upgrades/card_shark/card_shark_tower_3_1")),
+    ([3, 2], strip!("upgrades/card_shark/card_shark_tower_3_2")),
+];
+
 pub fn load() {
     let logo = Texture2D::from_file_with_format(include_bytes!("../assets/sprites/logo_final.png"), None);
     logo.set_filter(FilterMode::Linear);
@@ -299,7 +319,7 @@ pub fn load() {
         (Key::Tower(5), strip!("roulette_wheel_tower"), 1.05),
         (Key::Tower(6), strip!("lady_luck_tower"), 1.),
         (Key::Tower(7), strip!("pitboss_tower"), 1.),
-        (Key::Tower(8), strip!("card_shark_tower"), 0.95),
+        (Key::Tower(8), strip!("card_shark_tower"), CARD_SHARK_SCALE),
         (Key::Tower(9), strip!("croupier_tower"), 1.),
         (Key::Tower(10), strip!("oracle_tower"), 1.),
         (Key::Tower(13), strip!("mobster_tower"), 1.),
@@ -313,7 +333,11 @@ pub fn load() {
         for (key, (name, png), scale) in list {
             s.push(Slot { key, png, frames: frames_of(name), scale, sheet: None });
         }
-        for (def, scale, upgrades) in [(0, 1., DEALER_UPGRADES), (1, DICE_CANNON_SCALE, DICE_CANNON_UPGRADES)] {
+        for (def, scale, upgrades) in [
+            (0, 1., DEALER_UPGRADES),
+            (1, DICE_CANNON_SCALE, DICE_CANNON_UPGRADES),
+            (8, CARD_SHARK_SCALE, CARD_SHARK_UPGRADES),
+        ] {
             for (tiers, (_, png)) in upgrades {
                 s.push(Slot { key: Key::TowerUpgrade(def, tiers), png, frames: 8., scale, sheet: None });
             }
