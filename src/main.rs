@@ -90,7 +90,7 @@ async fn main() {
         let m = gfx::to_game(mouse_position().into());
         let next = match &mut screen {
             Screen::Menu(menu) => {
-                sfx::music(dt);
+                sfx::music(false, dt);
                 menu.frame(&mut save, m, dt).map(Screen::Play)
             }
             Screen::Play(g) => match g.frame(&mut save, m, dt) {

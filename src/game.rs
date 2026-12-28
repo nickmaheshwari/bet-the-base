@@ -1927,7 +1927,7 @@ impl Game {
     pub fn frame(&mut self, save: &mut Save, m: Vec2, dt: f32) -> Exit {
         // while the tutorial is up, the game behind it sees the pointer nowhere and gets no keys
         let (tour_m, m) = (m, if self.tutorial.is_some() { vec2(-1e4, -1e4) } else { m });
-        sfx::music(dt);
+        sfx::music(self.over.is_none(), dt); // the lounge loop comes back on the results screen
         self.plan_art();
         let before = (self.wave, self.wave_live, self.casino.busy());
         let was_paused = self.paused;

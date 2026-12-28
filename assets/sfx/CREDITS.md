@@ -23,5 +23,6 @@ Most sounds are synthesized in `src/sfx.rs`. These are trimmed, resampled (22050
 | `lasso_whoosh.wav` | Rock Slinger when he finishes training (first 1.8 s) | Supplied by the user | **source and licence to fill in** |
 | `wave_start.wav` | Starting a new game and every wave | `wave_start.mp3`, supplied by the user (first 1 s, converted) | **source and licence to fill in** |
 | `wave_clear.wav` | Clearing a wave | `wave_clear.mp3`, supplied by the user (first 1 s, converted) | **source and licence to fill in** |
+| `music_battle.wav` | Music during a run | Generated with code for this game | Ours |
 
 `candidates/` holds unused CC0 caveman voices for the user to audition: `caveman_hurt_*` are from "Hurt Sound Effects" (above); the rest are from "80 CC0 creature SFX", OpenGameArt: https://opengameart.org/content/80-cc0-creature-sfx.

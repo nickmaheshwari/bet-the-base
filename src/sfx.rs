@@ -1,7 +1,7 @@
 //! Sound: classic casino effects and a soft lounge loop, all synthesized at startup (no audio files, so
 //! nothing to license and nothing added to the web download). The player's own actions (gambling, buying,
 //! upgrading) are loud and clear; battle sounds are quiet and rate-limited; the music plays between rounds.
-use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, PlaySoundParams, Sound};
+use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 use macroquad::prelude::*;
 use std::cell::RefCell;
 use crate::units::{Look, Shot};
@@ -53,7 +53,13 @@ impl Sfx {
 const MUSIC_FADE: f32 = 0.2; // volume change per second (it fades in at startup and follows the slider)
 const MUSIC_MAX: f32 = 0.35; // the music at 100%: it's meant to sit quietly under everything
 
-struct Audio { sounds: Vec<Sound>, last: Vec<f64>, music: Sound, music_vol: f32, music_on: bool }
+/// The battle track: a seamless 29-second loop (made with code, so nothing to license).
+const BATTLE_MUSIC: &[u8] = include_bytes!("../assets/sfx/music_battle.wav");
+
+struct Tune { sound: Sound, volume: f32, on: bool }
+
+/// `music` is the lounge loop, then the battle track.
+struct Audio { sounds: Vec<Sound>, last: Vec<f64>, music: [Tune; 2] }
 
 thread_local! {
     static AUDIO: RefCell<Option<Audio>> = const { RefCell::new(None) };
@@ -114,9 +120,32 @@ pub async fn load() {
         let Ok(snd) = load_sound_from_bytes(file).await else { return };
         sounds.push(snd);
     }
-    let Ok(music) = load_sound_from_bytes(files[ALL.len()]).await else { return };
+    let Ok(lounge) = load_sound_from_bytes(files[ALL.len()]).await else { return };
+    let Ok(battle) = load_sound_from_bytes(&full_rate(BATTLE_MUSIC)).await else { return };
+    let music = [lounge, battle].map(|sound| Tune { sound, volume: 0., on: false });
     let last = vec![f64::MIN; ALL.len()];
-    AUDIO.with(|a| *a.borrow_mut() = Some(Audio { sounds, last, music, music_vol: 0., music_on: false }));
+    AUDIO.with(|a| *a.borrow_mut() = Some(Audio { sounds, last, music }));
+}
+
+/// Doubles one of our 22050 Hz mono WAVs to 44100 Hz with smooth in-between samples: the desktop audio library
+/// just repeats samples (unevenly), which crackles. Browsers convert properly, so the web build skips it.
+fn full_rate(wav: &[u8]) -> Vec<u8> {
+    if cfg!(target_arch = "wasm32") {
+        return wav.to_vec();
+    }
+    let s: Vec<i16> = wav[44..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    let size = s.len() as u32 * 4;
+    let mut out = wav[..44].to_vec();
+    out[4..8].copy_from_slice(&(36 + size).to_le_bytes());
+    out[24..28].copy_from_slice(&44_100u32.to_le_bytes());
+    out[28..32].copy_from_slice(&88_200u32.to_le_bytes());
+    out[40..44].copy_from_slice(&size.to_le_bytes());
+    for (i, &a) in s.iter().enumerate() {
+        let b = s[(i + 1) % s.len()]; // the last sample leads back into the first, because it loops
+        out.extend(a.to_le_bytes());
+        out.extend((((a as i32 + b as i32) / 2) as i16).to_le_bytes());
+    }
+    out
 }
 
 pub fn play(s: Sfx) {
@@ -138,20 +167,29 @@ pub fn play(s: Sfx) {
     });
 }
 
-/// Keeps the lounge loop playing at the player's music volume (easing in at the start). Call once a frame.
-pub fn music(dt: f32) {
+/// Keeps the battle track (`battle`) or the lounge loop playing at the player's music volume, easing from one to
+/// the other. A track that has faded out stops, so it starts from the top next time. Call once a frame.
+pub fn music(battle: bool, dt: f32) {
     let target = MUSIC_MAX * VOLUME.with(|c| c.get())[0];
     AUDIO.with(|a| {
         let mut a = a.borrow_mut();
         let Some(a) = a.as_mut() else { return };
-        if !a.music_on {
-            play_sound(&a.music, PlaySoundParams { looped: true, volume: 0. });
-            a.music_on = true;
-        }
-        let next = a.music_vol + (target - a.music_vol).clamp(-MUSIC_FADE * dt, MUSIC_FADE * dt);
-        if next != a.music_vol {
-            a.music_vol = next;
-            set_sound_volume(&a.music, next);
+        for (i, t) in a.music.iter_mut().enumerate() {
+            let wanted = (i == 1) == battle;
+            if wanted && !t.on {
+                play_sound(&t.sound, PlaySoundParams { looped: true, volume: 0. });
+                t.on = true;
+            }
+            let goal = if wanted { target } else { 0. };
+            let next = t.volume + (goal - t.volume).clamp(-MUSIC_FADE * dt, MUSIC_FADE * dt);
+            if next != t.volume {
+                t.volume = next;
+                set_sound_volume(&t.sound, next);
+            }
+            if !wanted && t.on && t.volume <= 0. {
+                stop_sound(&t.sound);
+                t.on = false;
+            }
         }
     });
 }
@@ -837,6 +875,19 @@ mod tests {
         assert_eq!(s.len(), SR as usize, "one second at {SR} Hz");
         assert!(s.iter().all(|&x| (x - LOUDNESS).abs() < 1e-3), "both channels mixed and brought to the standard loudness");
         assert_eq!(pcm(&wav(&[0.5; 1000])).len(), 1000, "the game's own 22 kHz mono keeps its length");
+    }
+
+    #[test]
+    fn battle_music_loops_smoothly_and_doubles_cleanly() {
+        assert_eq!((&BATTLE_MUSIC[..4], &BATTLE_MUSIC[36..40]), (&b"RIFF"[..], &b"data"[..]));
+        assert_eq!((&BATTLE_MUSIC[22..24], &BATTLE_MUSIC[24..28]), (&1u16.to_le_bytes()[..], &22_050u32.to_le_bytes()[..]));
+        let samples = |w: &[u8]| w[44..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as i32).collect::<Vec<_>>();
+        let s = samples(BATTLE_MUSIC);
+        let biggest = s.windows(2).map(|w| (w[1] - w[0]).abs()).max().unwrap();
+        assert!((s[0] - s[s.len() - 1]).abs() <= biggest, "the loop point jumps");
+        let doubled = samples(&full_rate(BATTLE_MUSIC));
+        assert_eq!(doubled.len(), s.len() * 2);
+        assert!(doubled.iter().step_by(2).eq(s.iter()));
     }
 
     #[test]
