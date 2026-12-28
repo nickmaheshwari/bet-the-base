@@ -56,6 +56,7 @@ impl Game {
         }
         g.track = Track::new(map, g.map as u64 + 1);
         g.best_before = save.best[g.map];
+        g.sort_legends();
         Some(g)
     }
 

@@ -501,6 +501,10 @@ pub struct Game {
     auto_start: bool,           // player option: waves start themselves after a short break
     pick_legend: u32,           // legend prizes waiting for the player to choose which legend
     #[serde(skip)]
+    ask_deploy: Option<usize>,  // a legend just won: deploy it now, or keep it in the Legends tab?
+    #[serde(skip)]
+    legend_order: Vec<usize>,   // the Legends tab's cards, owned first (`sort_legends`)
+    #[serde(skip)]
     tutorial: Option<usize>, // the first-run tutorial's current step (`tutorial.rs`)
     art_for: Option<(usize, usize, u32)>, // (our age, goblin age, legends owned) the loaded art was planned for
     #[serde(skip)]
@@ -539,7 +543,7 @@ impl Game {
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
             towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(),
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, fast_forward: false, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
-            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, tutorial: None, art_for: None, drag: None, auto_start: false, new_hero: false, scroll: 0., scroll_to: 0., swipe: None, tap: None,
+            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, art_for: None, drag: None, auto_start: false, new_hero: false, scroll: 0., scroll_to: 0., swipe: None, tap: None,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
             save_timer: 0.,
         }
@@ -1537,8 +1541,54 @@ impl Game {
     fn take_legend(&mut self, i: usize) {
         self.legends[i] += 1;
         self.pick_legend = self.pick_legend.saturating_sub(1);
-        self.new_hero = true;
-        self.say(vec2(W / 2., 150.), format!("{} joins you! Send them from the Legends tab", HEROES[i].about().name), GOLD_C, 26.);
+        self.ask_deploy = Some(i); // now or later? (`deploy_choice`)
+        self.sort_legends();
+    }
+
+    /// Puts the legends you have first on the Legends tab, each group in roster order. Only runs when the tab
+    /// is opened or a legend is won, so sending one never slides another card under your finger.
+    fn sort_legends(&mut self) {
+        let mut order: Vec<usize> = (0..HEROES.len()).collect();
+        order.sort_by_key(|&i| self.legends[i] == 0); // stable
+        self.legend_order = order;
+        if self.tab == ShopTab::Heroes {
+            (self.scroll, self.scroll_to) = (0., 0.);
+        }
+    }
+
+    /// The player's answer to `deploy_choice`: send the new legend now, or keep it in the Legends tab.
+    fn answer_deploy(&mut self, now: bool) {
+        let Some(i) = self.ask_deploy.take() else { return };
+        if now {
+            self.send_legend(i);
+        } else {
+            self.new_hero = self.tab != ShopTab::Heroes;
+            self.say(vec2(W / 2., 150.), format!("{} is waiting in the Legends tab", HEROES[i].about().name), GOLD_C, 26.);
+        }
+    }
+
+    /// Asks whether a legend you just won marches out now or waits (the battle waits while it's open).
+    fn deploy_choice(&mut self, i: usize, m: Vec2) {
+        draw_rectangle(0., 0., W, H, Color::new(0.05, 0.02, 0.04, 0.7));
+        let r = Rect::new(W / 2. - 240., 150., 480., 330.);
+        panel(r.x, r.y, r.w, r.h, 16., CREAM);
+        let cx = W / 2.;
+        title_c(&format!("{} joins you!", HEROES[i].about().name), cx, r.y + 42., 30., DARK);
+        draw_ellipse(cx, r.y + 176., 34., 9., 0., alpha(INK, 0.25));
+        if !sprites::draw_legend(HEROES[i], cx, r.y + 180., 110., false, sprites::Pose::Idle, WHITE) {
+            heroes::draw(HEROES[i], vec2(cx, r.y + 174.), 1., 0., 1.5, false);
+        }
+        let now = if self.retreat { "Deploy now: they line up at the casino door for the next wave" } else { "Deploy now: they march down the road right away" };
+        text_c(now, cx, r.y + 212., 15., DARK);
+        text_c("Wait: they stay in the Legends tab until you send them", cx, r.y + 232., 15., DARK);
+        if self.prizes.len() >= SHELF {
+            text_c("Your ability shelf is full, so deploying now uses their ability at once", cx, r.y + 252., 14., RED_C);
+        }
+        if button(Rect::new(cx - 215., r.y + 266., 205., 46.), "Deploy now", true, m, rgb(70, 150, 90), CREAM, 20.) {
+            self.answer_deploy(true);
+        } else if button(Rect::new(cx + 10., r.y + 266., 205., 46.), "Wait", true, m, rgb(120, 28, 48), CREAM, 20.) {
+            self.answer_deploy(false);
+        }
     }
 
     /// The legend picker (the battle waits while it's open).
@@ -1578,7 +1628,7 @@ impl Game {
                 text_c(line, cx, top + n as f32 * 15., 13., rgb(130, 90, 100));
             }
         }
-        text_c("Send your legend from the Legends tab, then tap its ability (bottom-right) when you need it", W / 2., 556., 16., CREAM);
+        text_c("Deploy them now or later, then tap their ability (bottom-right) when you need it", W / 2., 556., 16., CREAM);
         if let Some(i) = picked {
             self.take_legend(i);
         }
@@ -1774,7 +1824,12 @@ impl Game {
                     match t.mode {
                         0 => targets.sort_by(|a, b| en[a.0].x.total_cmp(&en[b.0].x)),
                         1 => targets.sort_by(|a, b| en[b.0].x.total_cmp(&en[a.0].x)),
-                        _ => targets.sort_by(|a, b| en[b.0].hp.total_cmp(&en[a.0].hp)),
+                        2 => targets.sort_by(|a, b| en[b.0].hp.total_cmp(&en[a.0].hp)),
+                        // flyers before everyone else, then whoever is closest to the casino
+                        _ => targets.sort_by(|a, b| {
+                            let ground = |i: usize| !en[i].kind.look.flies();
+                            ground(a.0).cmp(&ground(b.0)).then(en[a.0].x.total_cmp(&en[b.0].x))
+                        }),
                     }
                     let aim = targets[0].1 - t.pos;
                     t.aim = aim.y.atan2(aim.x);
@@ -1884,8 +1939,8 @@ impl Game {
                         }
                     }
                     ShopTab::Heroes => {
-                        if self.first_card() + i < HEROES.len() {
-                            self.send_legend(self.first_card() + i);
+                        if let Some(&h) = self.legend_order.get(self.first_card() + i) {
+                            self.send_legend(h); // the card in that slot of the cards showing
                         }
                     }
                 }
@@ -1946,10 +2001,10 @@ impl Game {
         let was_paused = self.paused;
         let dropped = (self.placing.is_some() || self.drag.is_some()) && is_mouse_button_released(MouseButton::Left);
         let alive = self.over.is_none();
-        if alive && self.tutorial.is_none() {
+        if alive && self.tutorial.is_none() && self.ask_deploy.is_none() {
             self.keys();
         }
-        let live = alive && !self.paused && self.pick_legend == 0;
+        let live = alive && !self.paused && self.pick_legend == 0 && self.ask_deploy.is_none();
         if live {
             let total = dt * self.battle_speed();
             let steps = (total / 0.02).ceil().max(1.) as i32;
@@ -1991,8 +2046,12 @@ impl Game {
             self.award(p);
         }
         self.draw_fly_coins();
-        if self.over.is_none() && !self.paused && self.pick_legend > 0 {
-            self.legend_choice(m);
+        if self.over.is_none() && !self.paused {
+            if let Some(i) = self.ask_deploy {
+                self.deploy_choice(i, m);
+            } else if self.pick_legend > 0 {
+                self.legend_choice(m);
+            }
         }
         if live {
             self.save_timer -= dt;
@@ -2624,13 +2683,13 @@ impl Game {
             ShopTab::Heroes => {
                 let m = self.scroll_row(m, HEROES.len());
                 clip(Some(CARD_ROW));
-                for i in 0..HEROES.len() {
+                for (slot, i) in self.legend_order.clone().into_iter().enumerate() {
                     let kind = HEROES[i];
                     let a = kind.about();
                     let have = self.legends[i];
                     let open = have > 0;
                     let here = self.led_by(kind);
-                    let r = Rect::new(CARD_ROW.x + 4. + i as f32 * CARD_STEP - self.scroll, 528., 92., 176.);
+                    let r = Rect::new(CARD_ROW.x + 4. + slot as f32 * CARD_STEP - self.scroll, 528., 92., 176.);
                     if r.right() < CARD_ROW.x || r.x > CARD_ROW.right() {
                         continue;
                     }
@@ -2688,6 +2747,9 @@ impl Game {
             self.new_hero = false;
         }
         self.tab = tab;
+        if tab == ShopTab::Heroes {
+            self.sort_legends();
+        }
     }
 
     /// The first card showing in the Towers / Legends row (number keys 1-6 act on the six from there).
@@ -3155,6 +3217,30 @@ mod tests {
     }
 
     #[test]
+    fn flying_first_towers_shoot_flyers_before_the_front_goblin() {
+        let mut g = Game::new(0, &Save::default());
+        let x = g.track.len() * 0.5;
+        // (code, how far behind the front goblin): two on the ground, two bats further back
+        for (code, behind) in [(0, 0.), (0, 10.), (BAT_K, 40.), (BAT_K, 30.)] {
+            g.spawn_enemy(code, false);
+            g.enemies.last_mut().unwrap().x = x + behind;
+        }
+        g.towers.push(Tower::new(g.track.pos(x) + vec2(0., 40.), 0, 0));
+        let shot = |g: &mut Game, mode: &str| {
+            g.towers[0].mode = MODES.iter().position(|&m| m == mode).unwrap();
+            g.towers[0].cd = 0.;
+            g.projs.clear();
+            g.fire_towers(0.02);
+            let Target::Id(id) = g.projs[0].target;
+            g.enemies.iter().position(|e| e.id == id).unwrap()
+        };
+        assert_eq!(shot(&mut g, "First"), 0, "First ignores who can fly");
+        assert_eq!(shot(&mut g, "Flying first"), 3, "the front flyer, though the ground goblins are ahead");
+        g.enemies.truncate(2);
+        assert_eq!(shot(&mut g, "Flying first"), 0, "with no flyers it works like First");
+    }
+
+    #[test]
     fn flyers_pass_over_the_line_and_melee_cant_reach_them() {
         let mut ours = vec![Fighter::new(1, &KINDS[0][4], 100.)];
         let theirs = vec![Fighter::new(2, &KINDS[0][1], 115.)]; // a club goblin right in its way
@@ -3378,6 +3464,40 @@ mod tests {
         assert!(g.tower_price(1000) < g.price(1000), "Da Vinci discounts towers while he's alive");
         g.units.clear();
         assert_eq!(g.tower_price(1000), g.price(1000), "and not after he falls");
+    }
+
+    #[test]
+    fn owned_legends_come_first_when_the_tab_opens() {
+        let mut g = Game::new(0, &Save::default());
+        let roster: Vec<usize> = (0..HEROES.len()).collect();
+        g.set_tab(ShopTab::Heroes);
+        assert_eq!(g.legend_order, roster, "roster order when you have none");
+        g.set_tab(ShopTab::Towers);
+        g.legends[20] = 1;
+        g.legends[7] = 2;
+        g.set_tab(ShopTab::Heroes);
+        assert_eq!(g.legend_order[..4], [7, 20, 0, 1], "owned first, then the usual order");
+        assert_eq!(g.legend_order.len(), HEROES.len());
+        g.send_legend(20);
+        assert_eq!(g.legend_order[..2], [7, 20], "cards stay put while the tab is open");
+        g.scroll_to = 2. * 6. * CARD_STEP;
+        g.set_tab(ShopTab::Heroes);
+        assert_eq!((g.scroll_to, &g.legend_order[..3]), (0., &[7, 0, 1][..]), "clicking the tab again sorts and goes to the front");
+    }
+
+    #[test]
+    fn a_new_legend_asks_to_deploy_now_or_wait() {
+        for now in [true, false] {
+            let mut g = Game::new(0, &Save::default());
+            g.unlock_hero();
+            g.take_legend(3);
+            assert_eq!(g.ask_deploy, Some(3));
+            g.answer_deploy(now);
+            assert_eq!(g.ask_deploy, None);
+            assert_eq!(g.legends[3], !now as u8, "waiting keeps the legend, deploying uses it");
+            assert_eq!(g.units.iter().filter(|u| u.legend == Some(HEROES[3])).count(), now as usize);
+            assert_eq!(g.new_hero, !now, "the tab's red dot only shows for a legend kept there");
+        }
     }
 
     #[test]
