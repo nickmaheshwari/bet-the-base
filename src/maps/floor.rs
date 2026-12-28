@@ -61,7 +61,7 @@ pub(super) fn furniture() -> Vec<Prop> {
         (Palm, 1119., 415.), (Palm, 161., 415.),
     ];
     let mut props: Vec<_> = layout.into_iter().map(|(item, x, y)| Prop {
-        pos: vec2(x, y), r: item.size().x / 2., kind: PropKind::Fixture(item), landmark: None, charred: false,
+        pos: vec2(x, y), r: item.size().x / 2., kind: PropKind::Fixture(item), landmark: None, blighted: false,
     }).collect();
     props.sort_by(|a, b| a.pos.y.total_cmp(&b.pos.y));
     props

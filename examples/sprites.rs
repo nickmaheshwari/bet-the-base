@@ -36,7 +36,7 @@ const FRAME_SCALES: &[(&str, usize, f32)] = &[("dino", 9, 1.6)];
 
 /// Images kept in their original colors (gradients/glows that a small palette would band).
 fn keeps_colors(name: &str) -> bool {
-    name.contains("logo") || name.starts_with("chips") || name.starts_with("slot_icons") || name.ends_with("_cards")
+    name.contains("logo") || name == "goblin_map_assets" || name.starts_with("chips") || name.starts_with("slot_icons") || name.ends_with("_cards")
 }
 
 fn main() {
@@ -84,8 +84,13 @@ fn main() {
             match image::open(&path) {
                 Ok(i) => {
                     let mut img = i.to_rgba8();
-                    img.pixels_mut().for_each(key);
                     let name = path.file_stem().unwrap().to_string_lossy().to_string();
+                    let (cw, ch) = (img.width() / 4, img.height() / 2);
+                    for (x, y, p) in img.enumerate_pixels_mut() {
+                        // the goblin props have see-through steam and thin twigs; two of the cells are truly purple
+                        let purple = matches!((x / cw, y / ch), (2, _));
+                        if name == "goblin_map_assets" && !purple { unmix(p) } else { key(p) }
+                    }
                     inputs.push((path, name, single, img));
                 }
                 Err(e) => eprintln!("skipping {}: {e}", path.display()),
@@ -129,7 +134,9 @@ fn main() {
             let cols = if name == "slot_icons" { 3 } else if single == ICON_MAX { 5 } else { 4 };
             for (i, prop) in split_grid(&img, cols).into_iter().enumerate() {
                 let name = format!("{name}_{i}");
-                let result = process_single(prop, &name, single);
+                // the goblins' flowers and mushrooms are drawn tiny; shrinking them here keeps their colors
+                let max = if matches!(name.as_str(), "goblin_map_assets_5" | "goblin_map_assets_6") { 90 } else { single };
+                let result = process_single(prop, &name, max);
                 result.save(out_dir.join(format!("{name}.png"))).expect("write sprite");
                 manifest += &format!("{name} 1
 ");
@@ -175,6 +182,17 @@ fn key(p: &mut Rgba<u8>) {
     let a = ((190. - magenta) / 110.).clamp(0., 1.);
     if a < 1. {
         p.0 = [OUTLINE[0], OUTLINE[1], OUTLINE[2], (a * 255.) as u8];
+    }
+}
+
+/// Takes the magenta back out of see-through and edge pixels. Only for art with no purple or pink of its own.
+fn unmix(p: &mut Rgba<u8>) {
+    let [r, g, b, _] = p.0.map(f32::from);
+    let a = 1. - (r.min(b) - g - 8.).max(0.) / 247.;
+    let un = |c: f32, bg: f32| ((c - (1. - a) * bg) / a).clamp(0., 255.) as u8;
+    p.0 = if a < 0.12 { [OUTLINE[0], OUTLINE[1], OUTLINE[2], 0] } else { [un(r, 255.), un(g, 0.), un(b, 255.), (a * 255.) as u8] };
+    if (0.12..0.8).contains(&a) && g > 40. {
+        p.0 = [168, 214, 104, p.0[3]]; // steam: green, like the pool it rises from
     }
 }
 

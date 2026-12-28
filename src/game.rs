@@ -874,7 +874,7 @@ impl Game {
         p.x > 24. && p.x < W - 24. && p.y > 82. && p.y < FIELD_H - 14.
             && !(p.x < 130. && (p.y - s.y).abs() < 150.)
             && !(p.x > W - 130. && (p.y - e.y).abs() < 150.)
-            && !self.track.touches_water(p, 12.)
+            && !self.track.touches_water(p, 12.) && !self.track.in_lava(p, 12.)
             && self.track.dist_to(p) > ROAD_W / 2. + 16.
             && self.towers.iter().all(|t| t.pos.distance(p) > TOWER_GAP)
             && self.track.props.iter().all(|q| !q.overlaps(p, 12.))

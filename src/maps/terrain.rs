@@ -92,7 +92,7 @@ impl Style {
 }
 
 impl Landmark {
-    pub(super) fn draw(self, p: Vec2, radius: f32, sway: f32, tint: Color) {
+    pub(super) fn draw(self, p: Vec2, radius: f32, sway: f32) {
         use Landmark::*;
         let moving = matches!(self, Maple | Cherry | Palm);
         let size = (radius * 2.75).min(66.);
@@ -104,6 +104,6 @@ impl Landmark {
         };
         shadow(feet.x + 2., feet.y - 1., radius, radius * 0.28);
         let bottom = feet + vec2(0., padding * size);
-        sprites::draw_landmark(self as u8, bottom, size, if moving { sway * 0.018 } else { 0. }, tint);
+        sprites::draw_landmark(self as u8, bottom, size, if moving { sway * 0.018 } else { 0. });
     }
 }

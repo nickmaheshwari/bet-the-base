@@ -142,6 +142,14 @@ forest_map_assets_4 1
 forest_map_assets_5 1
 forest_map_assets_6 1
 forest_map_assets_7 1
+goblin_map_assets_0 1
+goblin_map_assets_1 1
+goblin_map_assets_2 1
+goblin_map_assets_3 1
+goblin_map_assets_4 1
+goblin_map_assets_5 1
+goblin_map_assets_6 1
+goblin_map_assets_7 1
 chips_0 1
 chips_1 1
 chips_2 1

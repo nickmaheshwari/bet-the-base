@@ -18,6 +18,7 @@ mod floor;
 mod terrain;
 mod territory;
 pub use territory::tables;
+use territory::LAVA_R;
 mod water;
 use floor::Fixture;
 use terrain::{Landmark, Style, Terrain};
@@ -136,7 +137,7 @@ pub enum PropKind {
     Fountain, // Velvet Royale's water: sharks and whales swim in it
 }
 
-pub struct Prop { pub pos: Vec2, pub r: f32, pub kind: PropKind, landmark: Option<Landmark>, charred: bool }
+pub struct Prop { pub pos: Vec2, pub r: f32, pub kind: PropKind, landmark: Option<Landmark>, blighted: bool }
 
 impl Prop {
     /// Big props block tower placement, like obstacles in BTD.
@@ -211,13 +212,13 @@ impl Track {
             pts, cum, props: vec![], biome, front: 0., middle: 0., bits: vec![], tint: Default::default(), style, water, ticks: vec![], patches: vec![], dashes: vec![], marks: vec![], tracks: vec![],
             baked: Default::default(),
         };
-        t.find_bridges();
         t.find_split(map);
+        t.find_bridges();
         if biome == Biome::Casino {
             t.props = floor::furniture();
             // two fountains for sharks and whales, beside (not on) the build gaps between the tables
             for (x, y) in [(450., 205.), (830., 335.)] {
-                t.props.push(Prop { pos: vec2(x, y), r: 36., kind: PropKind::Fountain, landmark: None, charred: false });
+                t.props.push(Prop { pos: vec2(x, y), r: 36., kind: PropKind::Fountain, landmark: None, blighted: false });
             }
             t.settle(seed);
             return t;
@@ -270,7 +271,7 @@ impl Track {
         t.add_lakes();
         // hand-placed extra lakes where a map needs more water for sharks and whales
         for &(_, x, y, r) in EXTRA_LAKES.iter().filter(|l| l.0 == map.name) {
-            t.props.push(Prop { pos: vec2(x, y), r, kind: PropKind::Pond, landmark: None, charred: false });
+            t.props.push(Prop { pos: vec2(x, y), r, kind: PropKind::Pond, landmark: None, blighted: false });
         }
         let total: f32 = big.iter().map(|b| b.1).sum();
         let (mut nbig, mut nsmall) = (0, 0);
@@ -290,7 +291,7 @@ impl Track {
             if p.y < 80. + r || near_base || t.water.touches(p, r + 8.) || t.dist_to(p) < ROAD_W / 2. + r + 10. || t.props.iter().any(|q| q.pos.distance(p) < q.r + r + 14.) {
                 continue;
             }
-            t.props.push(Prop { pos: p, r, kind, landmark: None, charred: false });
+            t.props.push(Prop { pos: p, r, kind, landmark: None, blighted: false });
             if is_big { nbig += 1 } else { nsmall += 1 }
         }
         t.props.sort_by(|a, b| a.pos.y.total_cmp(&b.pos.y));
@@ -307,6 +308,7 @@ impl Track {
         let fit = |t: &Track, p: Vec2| {
             // the pond art is ~2.4r wide and ~1.3r tall around its centre
             let r = ((t.dist_to(p) - ROAD_W / 2. - 10.) / 1.2).min(60.);
+            let r = r.min(((p.x - territory::rift(t.middle, p.y)).abs() - LAVA_R - 6.) / 1.25);
             let r = r.min((p.y - 95.) / 0.7).min((FIELD_H - 12. - p.y) / 0.7);
             let clear = p.x > 150. && p.x < W - 150. && !t.water.touches(p, r * 1.3 + 10.) && t.props.iter().all(|q| q.pos.distance(p) > q.r * 1.2 + r * 1.2 + 10.);
             if clear { r } else { 0. }
@@ -316,7 +318,7 @@ impl Track {
                 .map(|p| (p, fit(self, p)))
                 .max_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((pos, r)) = best.filter(|b| b.1 >= 24.) {
-                self.props.push(Prop { pos, r, kind: PropKind::Pond, landmark: None, charred: false });
+                self.props.push(Prop { pos, r, kind: PropKind::Pond, landmark: None, blighted: false });
             }
         }
     }
@@ -576,13 +578,12 @@ pub fn draw_prop(pr: &Prop, time: f32) {
         return;
     }
     let (x0, y, r) = (pr.pos.x, pr.pos.y, pr.r);
-    if pr.charred && matches!(pr.kind, PropKind::Pond | PropKind::IcePond) {
-        territory::lava_lake(pr.pos, r, time);
+    let sway = (time * 1.3 + x0 * 0.07).sin() * 1.6; // canopies drift in the breeze
+    if pr.blighted && territory::draw_blighted(pr, sway, time) {
         return;
     }
-    let sway = (time * 1.3 + x0 * 0.07).sin() * 1.6; // canopies drift in the breeze
     if let Some(landmark) = pr.landmark {
-        landmark.draw(pr.pos, r, sway, territory::prop_tint(pr));
+        landmark.draw(pr.pos, r, sway);
         return;
     }
     let (biome, cell, wk, base, sways, shadowed) = painted(pr.kind, r);
@@ -590,7 +591,7 @@ pub fn draw_prop(pr: &Prop, time: f32) {
     if shadowed {
         shadow(x0 + 2., gy - 1., r * 0.9, r * 0.28);
     }
-    if sprites::draw_prop(biome, cell, x0, gy, wk * r, if sways { sway * 0.018 } else { 0. }, territory::prop_tint(pr)) {
+    if sprites::draw_prop(biome, cell, x0, gy, wk * r, if sways { sway * 0.018 } else { 0. }) {
         return;
     }
     let x = x0;
@@ -745,8 +746,8 @@ mod tests {
     }
 
     #[test]
-    fn every_map_has_water_for_sharks_and_whales() {
-        for (i, m) in MAPS.iter().enumerate() {
+    fn every_table_has_water_for_sharks_and_whales() {
+        for (i, m) in tables().iter().map(|&i| (i, &MAPS[i])) {
             let t = Track::new(m, i as u64 + 1);
             let river = m.water.iter().any(|p| p.iter().any(|&(x, y, _)| x < 0. || x > W || y < 0. || y > FIELD_H));
             // visible (not dressed as a landmark) and at least medium-sized
