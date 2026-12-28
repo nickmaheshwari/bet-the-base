@@ -55,6 +55,11 @@ An endless casino-themed tower defense game in Rust (macroquad). Your base is a 
   - Both scale with the goblin era (`era_mul`).
   - Only the first wave a type ever appears gets a "NEW ENEMY" warning (`special_warning`); later waves aren't announced (user request).
   - Both use painted 10-frame unit strips (`goblin_thief`, `goblin_saboteur`); the procedural hooded thief / bomb saboteur remain as fallbacks.
+- **Enlarged casino (user request):** a button at the end of the message bar (or **C**, only between rounds) makes the casino fill the whole bottom strip and hides the shop and its number keys (`Casino::big`, layout from `Casino::lay`; the header then holds the tabs, your gold and the message bar). Enlarged games (`casino/big.rs`):
+  - **Slots:** three rows per reel and five paylines (top, middle, bottom, both diagonals; `big::LINES`) you switch on and off; the bet is per line and each line pays like the compact machine (`lines_payout`); a big lever to pull (or Space). The star pity lines three stars up on a line being played.
+  - **Roulette:** a bigger wheel and a full board (0-36, 2-to-1 columns, dozens, 1-18/Even/Red/Black/Odd/19-36; `big::Spot`, `spot_payout`). Left-click a spot to add a chip of the current bet, right-click to take them back, "Clear the table"; the chips stay for the next spin.
+  - **Blackjack:** a taller table with 1.45x cards.
+  - Tests check every payline and every board spot keeps the compact games' house edge.
 - **Blackjack auto-stands on 21:** hitting to exactly 21 plays the hand out (no more Hit option), like a bust or a natural.
 - **Gambling slows the battle:** while a spin or hand is in progress, the battle runs at **0.75x** (`GAMBLE_SLOW` in `game.rs`), because it's hard to manage units and gamble at once. The casino is closed while paused, so pausing can't be used to gamble for free.
 - **Built for endless play and long-term hooks; progression is deliberately slow and deep:**

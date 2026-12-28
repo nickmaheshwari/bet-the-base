@@ -1863,7 +1863,7 @@ impl Game {
             self.cancel_order(self.training.len() - 1);
         }
         for i in 0..6 {
-            if is_key_pressed(NUM_KEYS[i]) {
+            if is_key_pressed(NUM_KEYS[i]) && !self.casino.big { // the shop's hidden while the casino is enlarged
                 match self.tab {
                     ShopTab::Troops => self.buy_troop(troop_order(self.age)[i]),
                     ShopTab::Towers => {
@@ -1969,7 +1969,9 @@ impl Game {
             self.field_input(m, over_popup || over_shelf || over_queue || over_controls);
         }
         prof::zone("hud", || self.draw_hud(m, live));
-        prof::zone("shop", || self.draw_shop(m, live));
+        if !self.casino.big {
+            prof::zone("shop", || self.draw_shop(m, live)); // enlarged, the casino covers the shop
+        }
         let open = live && self.tutorial.is_none(); // no stray Space-bar spins during the tour
         prof::zone("casino", || self.casino.ui(&mut self.gold, m, if live { dt } else { 0. }, open));
         if let Some(p) = self.casino.take_prize() {

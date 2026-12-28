@@ -6,6 +6,9 @@ use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::{PI, TAU};
 
+mod big;
+use big::Spot;
+
 const X0: f32 = 646.;
 const Y0: f32 = 482.;
 const PW: f32 = 622.;
@@ -241,8 +244,9 @@ fn pips(rank: u8) -> &'static [(f32, f32)] {
 }
 
 /// Draws a playing card centered at (cx, cy). `sx` squashes it horizontally for the flip animation.
-fn draw_card(cx: f32, cy: f32, c: Card, face_up: bool, sx: f32) {
-    let (w, h) = (CARD_W * sx.max(0.02), CARD_H);
+/// A card centred on (cx, cy), `k` times the usual size; `sx` squashes it sideways while it flips.
+fn draw_card(cx: f32, cy: f32, c: Card, face_up: bool, sx: f32, k: f32) {
+    let (w, h) = (CARD_W * k * sx.max(0.02), CARD_H * k);
     let (x, y) = (cx - w / 2., cy - h / 2.);
     rrect(x + 2., y + 4., w, h, 6., Color::new(0., 0., 0., 0.3));
     if !face_up {
@@ -285,8 +289,13 @@ fn draw_card(cx: f32, cy: f32, c: Card, face_up: bool, sx: f32) {
 }
 
 fn draw_symbol(i: usize, cx: f32, cy: f32) {
+    draw_symbol_at(i, cx, cy, 54.);
+}
+
+/// A reel symbol `size` px tall (the code-drawn fallbacks stay at their own size).
+fn draw_symbol_at(i: usize, cx: f32, cy: f32, size: f32) {
     // painted icons: reel symbols 7, coin, cherry, bell, star are cells 0, 5, 4, 2, 1 of slot_icons
-    if sprites::draw_icon(Key::SlotIcon([0, 5, 4, 2, 1][i.min(4)]), vec2(cx, cy), 54., WHITE) {
+    if sprites::draw_icon(Key::SlotIcon([0, 5, 4, 2, 1][i.min(4)]), vec2(cx, cy), size, WHITE) {
         return;
     }
     match i {
@@ -384,15 +393,36 @@ pub struct Casino {
     star_spins: u32,        // slot spins since the last three stars (see `star_pity`)
     prizes: Vec<Prize>,     // dropped, waiting for the game to take them
     cold_t: f32,   // seconds since the last bet settled
+    #[serde(skip)]
+    pub big: bool, // enlarged: the casino fills the bottom strip and the shop is hidden
+    lines: [bool; 5], // the big slot machine's paylines being played (`big::LINES`)
+    #[serde(skip)]
+    lever_t: f32, // the big slot machine's lever animation
+    #[serde(skip)]
+    board: Vec<(Spot, i32)>, // chips on the big roulette board
 }
 
+/// Where the casino panel's parts go: the compact panel beside the shop, or (enlarged) the whole bottom strip.
+#[derive(Clone, Copy)]
+struct Lay { x0: f32, pw: f32, cx: f32, cw: f32, rx: f32, rw: f32 }
+
 impl Casino {
+    fn lay(&self) -> Lay {
+        if self.big {
+            let (x0, pw) = (8., W - 16.);
+            let rx = x0 + pw - 16. - RW;
+            Lay { x0, pw, cx: x0 + 16., cw: rx - 12. - (x0 + 16.), rx, rw: RW }
+        } else {
+            Lay { x0: X0, pw: PW, cx: CX, cw: CW, rx: RX, rw: RW }
+        }
+    }
+
     pub fn new() -> Self {
         Casino {
             tab: Tab::Slots, bet: 0, star_spins: 0, pick: Pick::Red, clock: 0., spin_t: 0., spin_start: 0., spin_win: 0, spin_bet: 0,
             reel_pos: [0.; 3], reel_from: [0.; 3], reel_to: [0.; 3], reels: [0, 2, 3], rot: 0., ball_rel: 0.5 * TAU / 37.,
             ball_from: 0., ball_target: 0.5 * TAU / 37., wheel: 0, history: vec![], hands: vec![], dealer: vec![], turn: 0,
-            reveal_at: 0., settle: None, msg: "Big wins drop free prizes!".into(), flash: 0., banner: None, coins: vec![], won: false, heat: 0., fire_t: 0., cold_t: 0., pending: None, prizes: vec![],
+            reveal_at: 0., settle: None, msg: "Big wins drop free prizes!".into(), flash: 0., banner: None, coins: vec![], won: false, heat: 0., fire_t: 0., cold_t: 0., pending: None, prizes: vec![], big: false, lines: [false, true, false, false, false], lever_t: 0., board: vec![],
         }
     }
 
@@ -410,12 +440,13 @@ impl Casino {
                 .all(|c| (1..=13).contains(&c.rank) && c.suit < 4)
     }
 
-    fn start_spin(&mut self, gold: &mut i32, win: i32, t: f32) {
-        *gold -= self.bet;
+    /// Takes `stake` (the bet, times the lines played or the chips on the roulette table) and starts the animation.
+    fn start_spin(&mut self, gold: &mut i32, stake: i32, win: i32, t: f32) {
+        *gold -= stake;
         self.spin_t = t;
         self.spin_start = self.clock;
         self.spin_win = win;
-        self.spin_bet = self.bet;
+        self.spin_bet = stake;
         self.won = false;
         self.msg = "Spinning...".into();
         sfx::play(if self.tab == Tab::Roulette { Sfx::Roulette } else { Sfx::Spin });
@@ -432,6 +463,7 @@ impl Casino {
     }
 
     fn pay(&mut self, gold: &mut i32, win: i32, bet: i32, prefix: &str) {
+        let l = self.lay();
         // coins for a win, bells for a big one or a legend, a soft "aww" for a loss (a push stays quiet)
         let legend = matches!(self.pending, Some(Prize::Hero(_)));
         sfx::play(if legend || win >= bet * 5 { Sfx::BigWin } else if win > bet { Sfx::Win } else if win < bet { Sfx::Lose } else { Sfx::Chip });
@@ -448,7 +480,7 @@ impl Casino {
             self.flash = 1.;
             let mult = win as f32 / bet.max(1) as f32;
             let n = (mult * 8.).clamp(10., 90.) as usize;
-            let o = vec2(CX + CW / 2., Y0 + 110.);
+            let o = vec2(l.cx + l.cw / 2., Y0 + 110.);
             for _ in 0..n {
                 let a = rand::gen_range(-PI * 0.95, -PI * 0.05);
                 let v = rand::gen_range(180., 420.);
@@ -508,6 +540,7 @@ impl Casino {
     }
 
     pub fn ui(&mut self, gold: &mut i32, m: Vec2, dt: f32, open: bool) {
+        let l = self.lay();
         self.tick_round(gold, dt, open);
         for i in 0..3 {
             let since = self.clock - self.spin_start;
@@ -528,8 +561,8 @@ impl Casino {
         }
 
         // panel + marquee bulbs
-        rrect(X0 + 4., Y0 + 6., PW, PH, 18., Color::new(0., 0., 0., 0.3));
-        panel(X0, Y0, PW, PH, 18., if self.flash > 0. { mix(RED_PANEL, rgb(235, 90, 80), self.flash * 0.6) } else { RED_PANEL });
+        rrect(l.x0 + 4., Y0 + 6., l.pw, PH, 18., Color::new(0., 0., 0., 0.3));
+        panel(l.x0, Y0, l.pw, PH, 18., if self.flash > 0. { mix(RED_PANEL, rgb(235, 90, 80), self.flash * 0.6) } else { RED_PANEL });
         let speed = if self.busy() { 12. } else { 4. };
         let bulb = |x: f32, y: f32, i: usize| {
             let on = self.flash > 0. && (self.clock * 10.) as usize % 2 == 0 || ((self.clock * speed) as usize + i) % 3 != 0;
@@ -539,31 +572,31 @@ impl Casino {
             draw_circle(x, y, 3.2, if on { rgb(255, 240, 190) } else { rgb(140, 50, 55) });
         };
         for i in 0..28 {
-            let x = X0 + 18. + i as f32 * (PW - 36.) / 27.;
+            let x = l.x0 + 18. + i as f32 * (l.pw - 36.) / 27.;
             bulb(x, Y0 + 7., i);
             bulb(x, Y0 + PH - 7., 27 - i);
         }
         for j in 0..10 {
             let y = Y0 + 18. + j as f32 * (PH - 36.) / 9.;
-            bulb(X0 + 7., y, j);
-            bulb(X0 + PW - 7., y, j + 1);
+            bulb(l.x0 + 7., y, j);
+            bulb(l.x0 + l.pw - 7., y, j + 1);
         }
 
         let idle = open && !self.busy();
-        let tw = (CW - 12.) / 3.;
+        let tw = (CW - 12.) / 3.; // the same tabs in both sizes
         for (i, (tab, name)) in [(Tab::Slots, "Slots"), (Tab::Blackjack, "Blackjack"), (Tab::Roulette, "Roulette")].into_iter().enumerate() {
             let sel = self.tab == tab;
-            let r = Rect::new(CX + i as f32 * (tw + 6.), Y0 + 16., tw, 28.);
+            let r = Rect::new(l.cx + i as f32 * (tw + 6.), Y0 + 16., tw, 28.);
             if button(r, name, idle || sel, m, if sel { GOLD_C } else { MAROON }, if sel { DARK } else { CREAM }, 18.) && idle {
                 self.tab = tab;
             }
         }
 
-        self.heat_bar(Rect::new(RX, Y0 + 16., RW, 28.));
+        self.heat_bar(Rect::new(l.rx, Y0 + 16., l.rw, 28.));
 
         // the bet as poker chips, one stack per denomination
         for (i, (n, c)) in chips_for_bet(self.bet).into_iter().enumerate() {
-            let x = RX + 13. + i as f32 * 25.;
+            let x = l.rx + 13. + i as f32 * 25.;
             let art = CHIPS.iter().find(|ch| ch.1 == c).and_then(|ch| chip_art(ch.0));
             for k in 0..n.min(6) {
                 let y = Y0 + 80. - k as f32 * 5.;
@@ -578,24 +611,24 @@ impl Casino {
                 }
             }
         }
-        text_r(&format!("Bet {}", self.bet), RX + RW - 2., Y0 + 82., 24., GOLD_C);
+        text_r(&format!("Bet {}", self.bet), l.rx + l.rw - 2., Y0 + 82., 24., GOLD_C);
         // betting chips: tap a chip to add it to the bet, ALL goes all in, MIN drops back to the minimum bet
-        let (bw, gap) = (27., (RW - 27. * 6.) / 5.);
+        let (bw, gap) = (27., (l.rw - 27. * 6.) / 5.);
         let room = (*gold - self.bet).max(0);
         for (i, (v, c)) in chip_row(*gold).into_iter().enumerate() {
-            let r = Rect::new(RX + i as f32 * (bw + gap), Y0 + 90., bw, 28.);
+            let r = Rect::new(l.rx + i as f32 * (bw + gap), Y0 + 90., bw, 28.);
             if chip_button(r, v, c, idle && room > 0, m) {
                 sfx::play(Sfx::Chip);
                 let add = v.min(room);
                 self.bet += add;
             }
         }
-        let all = Rect::new(RX + 4. * (bw + gap), Y0 + 90., bw, 28.);
+        let all = Rect::new(l.rx + 4. * (bw + gap), Y0 + 90., bw, 28.);
         if button(all, "ALL", idle && room > 0, m, CREAM, DARK, 12.) || (idle && room > 0 && is_key_pressed(KeyCode::B)) {
             sfx::play(Sfx::Chip);
             self.bet = *gold;
         }
-        let min = Rect::new(RX + 5. * (bw + gap), Y0 + 90., bw, 28.);
+        let min = Rect::new(l.rx + 5. * (bw + gap), Y0 + 90., bw, 28.);
         if button(min, "MIN", idle && self.bet > min_bet(*gold), m, MAROON, CREAM, 12.) {
             self.bet = min_bet(*gold);
         }
@@ -607,16 +640,40 @@ impl Casino {
                 self.bet = self.bet.clamp(lo, hi.max(lo));
             }
         }
-        text_r(&format!("min {}", min_bet(*gold)), RX + RW - 2., Y0 + 57., 12., alpha(CREAM, 0.6));
+        text_r(&format!("min {}", min_bet(*gold)), l.rx + l.rw - 2., Y0 + 57., 12., alpha(CREAM, 0.6));
         let can_bet = idle && *gold >= self.bet;
-        let action = Rect::new(RX, Y0 + 128., RW, 84.);
+        let action = Rect::new(l.rx, Y0 + 128., l.rw, 84.);
         match self.tab {
+            Tab::Slots if self.big => self.slots_big(gold, m, idle),
             Tab::Slots => self.slots(gold, m, can_bet, action),
+            Tab::Roulette if self.big => self.roulette_big(gold, m, idle, action),
             Tab::Roulette => self.roulette(gold, m, idle, can_bet, action),
             Tab::Blackjack => self.blackjack(gold, m, open, can_bet, action),
         }
-        panel(CX, Y0 + 188., CW, 24., 12., rgb(70, 15, 32));
-        text_c(&self.msg, CX + CW / 2., Y0 + 206., 17., if self.won { GOLD_C } else { CREAM });
+        // the message bar (and, enlarged, the gold you have) sit in the header when big, at the bottom when compact
+        let toggle = if self.big { Rect::new(l.rx - 12. - 32., Y0 + 16., 32., 28.) } else { Rect::new(l.cx + l.cw - 30., Y0 + 188., 30., 24.) };
+        let bar = if self.big {
+            let gx = l.cx + 3. * (tw + 6.) + 6.;
+            coin(gx + 12., Y0 + 30., 11.);
+            title_at(&gold.to_string(), gx + 28., Y0 + 39., 26., CREAM);
+            Rect::new(gx + 150., Y0 + 16., toggle.x - 8. - (gx + 150.), 28.)
+        } else {
+            Rect::new(l.cx, Y0 + 188., l.cw - 36., 24.)
+        };
+        panel(bar.x, bar.y, bar.w, bar.h, 12., rgb(70, 15, 32));
+        text_c(&self.msg, bar.center().x, bar.y + bar.h / 2. + 6., 17., if self.won { GOLD_C } else { CREAM });
+        // enlarge / shrink (C): only between rounds, so a spin never changes shape halfway
+        if button(toggle, "", idle, m, MAROON, CREAM, 0.) || (idle && is_key_pressed(KeyCode::C)) {
+            self.big = !self.big;
+        }
+        let (c, k) = (toggle.center() - vec2(0., 1.), if self.big { -1. } else { 1. }); // arrows point out to enlarge, in to shrink
+        for (dx, dy) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
+            let tip = c + vec2(dx, dy) * if k > 0. { 8. } else { 3. };
+            let back = c + vec2(dx, dy) * if k > 0. { 3. } else { 8. };
+            draw_line(back.x, back.y, tip.x, tip.y, 2., CREAM);
+            draw_line(tip.x, tip.y, tip.x - dx * 4. * k, tip.y, 2., CREAM);
+            draw_line(tip.x, tip.y, tip.x, tip.y - dy * 4. * k, 2., CREAM);
+        }
 
         // coin shower + banner float above everything
         self.coins.retain_mut(|c| {
@@ -636,7 +693,7 @@ impl Casino {
             *t -= dt;
             let k = ease_out((2.2 - *t) / 0.3);
             let size = (54. * (0.6 + 0.4 * k) / 6.).round() * 6.; // whole steps: each new text size costs a glyph re-upload
-            text_co(text, CX + CW / 2., Y0 + 120., size, mix(GOLD_C, WHITE, 0.5 + 0.5 * (self.clock * 10.).sin()));
+            text_co(text, l.cx + l.cw / 2., Y0 + 120., size, mix(GOLD_C, WHITE, 0.5 + 0.5 * (self.clock * 10.).sin()));
             if *t <= 0. {
                 self.banner = None;
             }
@@ -704,10 +761,11 @@ impl Casino {
     }
 
     fn slots(&mut self, gold: &mut i32, m: Vec2, can_bet: bool, action: Rect) {
-        let rw = (CW - 16.) / 3.;
+        let l = self.lay();
+        let rw = (l.cw - 16.) / 3.;
         let glow = self.won && self.spin_t <= 0. && self.flash > 0.;
         for i in 0..3 {
-            let x = CX + i as f32 * (rw + 8.);
+            let x = l.cx + i as f32 * (rw + 8.);
             let r = Rect::new(x, Y0 + 54., rw, 100.);
             if glow {
                 rrect(r.x - 5., r.y - 5., r.w + 10., r.h + 10., 14., alpha(GOLD_C, 0.5 + 0.5 * (self.clock * 12.).sin()));
@@ -734,12 +792,12 @@ impl Casino {
             clip(None);
         }
         let ly = Y0 + 104.;
-        draw_line(CX - 2., ly, CX + CW + 2., ly, 2., alpha(RED_C, 0.45));
-        for (x, d) in [(CX - 4., 1.), (CX + CW + 4., -1.)] {
+        draw_line(l.cx - 2., ly, l.cx + l.cw + 2., ly, 2., alpha(RED_C, 0.45));
+        for (x, d) in [(l.cx - 4., 1.), (l.cx + l.cw + 4., -1.)] {
             tri(vec2(x - d * 6., ly - 7.), vec2(x - d * 6., ly + 7.), vec2(x + d * 4., ly), GOLD_C);
         }
-        panel(CX, Y0 + 160., CW, 20., 10., GOLD_C);
-        text_c("Pair 1x  ·  Triple 8x  ·  777 pays 25x  ·  3 stars: LEGEND", CX + CW / 2., Y0 + 175.5, 14., DARK);
+        panel(l.cx, Y0 + 160., l.cw, 20., 10., GOLD_C);
+        text_c("Pair 1x  ·  Triple 8x  ·  777 pays 25x  ·  3 stars: LEGEND", l.cx + l.cw / 2., Y0 + 175.5, 14., DARK);
         if big_button(action, "SPIN", "Space bar", can_bet, m, self.clock) || (can_bet && is_key_pressed(KeyCode::Space)) {
             self.reels = [rand::gen_range(0, 5), rand::gen_range(0, 5), rand::gen_range(0, 5)];
             if rand::gen_range(0., 1.) < star_pity(self.star_spins) {
@@ -757,17 +815,51 @@ impl Casino {
                 self.reel_to[i] = to;
             }
             let win = self.bet * slot_payout(self.reels);
-            self.start_spin(gold, win, REEL_STOP[2]);
+            self.start_spin(gold, self.bet, win, REEL_STOP[2]);
         }
     }
 
     fn roulette(&mut self, gold: &mut i32, m: Vec2, idle: bool, can_bet: bool, action: Rect) {
-        let (cx, cy, r) = (CX + 62., Y0 + 116., 50.);
-        draw_circle(cx + 3., cy + 5., r + 13., Color::new(0., 0., 0., 0.3));
-        draw_circle(cx, cy, r + 13., INK);
-        draw_circle(cx, cy, r + 10.5, rgb(140, 90, 55));
-        draw_circle(cx, cy, r + 6., rgb(110, 70, 42));
-        draw_circle_lines(cx, cy, r + 8.5, 1.5, rgb(240, 200, 110));
+        let l = self.lay();
+        self.draw_wheel(l.cx + 62., Y0 + 116., 50.);
+        let step = TAU / 37.;
+
+        let picks = [(Pick::Red, "Red pays 2x", rgb(200, 50, 60)), (Pick::Black, "Black pays 2x", rgb(70, 58, 72)), (Pick::Zero, "Green pays 36x", rgb(60, 150, 90))];
+        for (i, (pick, name, c)) in picks.into_iter().enumerate() {
+            let rr = Rect::new(l.cx + 136., Y0 + 56. + i as f32 * 36., l.cw - 136., 28.);
+            if self.pick == pick {
+                rrect(rr.x - 5., rr.y - 4., rr.w + 10., rr.h + 12., 13., GOLD_C);
+            }
+            if button(rr, name, idle, m, c, CREAM, 16.) {
+                self.pick = pick;
+            }
+        }
+        for (i, &n) in self.history.iter().enumerate() {
+            let hx = l.cx + 146. + i as f32 * 19.;
+            blob(hx, Y0 + 170., 7.5, pocket_color(n));
+            text_c(&n.to_string(), hx, Y0 + 174., 11., CREAM);
+        }
+        if self.history.is_empty() {
+            draw_text("Recent numbers show here", l.cx + 140., Y0 + 175., 14., alpha(CREAM, 0.6));
+        }
+        if big_button(action, "SPIN", "Space bar", can_bet, m, self.clock) || (can_bet && is_key_pressed(KeyCode::Space)) {
+            self.wheel = rand::gen_range(0, 37);
+            let slot = WHEEL.iter().position(|&n| n == self.wheel).unwrap_or(0);
+            self.ball_target = (slot as f32 + 0.5) * step;
+            self.ball_from = self.ball_target + 5. * TAU;
+            let win = self.bet * roulette_payout(self.pick, self.wheel);
+            self.start_spin(gold, self.bet, win, WHEEL_SPIN);
+        }
+    }
+
+    /// The roulette wheel and ball at (cx, cy) with pocket radius `r` (50 compact, bigger enlarged).
+    fn draw_wheel(&self, cx: f32, cy: f32, r: f32) {
+        let z = r / 50.;
+        draw_circle(cx + 3., cy + 5., r + 13. * z, Color::new(0., 0., 0., 0.3));
+        draw_circle(cx, cy, r + 13. * z, INK);
+        draw_circle(cx, cy, r + 10.5 * z, rgb(140, 90, 55));
+        draw_circle(cx, cy, r + 6. * z, rgb(110, 70, 42));
+        draw_circle_lines(cx, cy, r + 8.5 * z, 1.5, rgb(240, 200, 110));
         let step = TAU / 37.;
         let slot = WHEEL.iter().position(|&n| n == self.wheel).unwrap_or(0);
         for (i, &n) in WHEEL.iter().enumerate() {
@@ -787,104 +879,82 @@ impl Casino {
             let a = self.rot + k as f32 * PI / 2.;
             stick(cx, cy, cx + a.cos() * r * 0.34, cy + a.sin() * r * 0.34, 2., GOLD_C);
         }
-        gloss(cx, cy, 6., GOLD_C);
+        gloss(cx, cy, 6. * z, GOLD_C);
         let wp = ((self.clock - self.spin_start) / WHEEL_SPIN).clamp(0., 1.);
         let spinning = self.spin_t > 0.;
-        let br = if !spinning || wp > 0.97 { r - 7. } else if wp < 0.6 { r + 7. } else {
+        let br = if !spinning || wp > 0.97 { r - 7. * z } else if wp < 0.6 { r + 7. * z } else {
             let k = (wp - 0.6) / 0.37;
-            r + 7. - 14. * ease_out(k) + (k * 40.).sin().abs() * 4. * (1. - k)
+            r + 7. * z - 14. * z * ease_out(k) + (k * 40.).sin().abs() * 4. * z * (1. - k)
         };
         let ba = self.rot + self.ball_rel;
-        gloss(cx + ba.cos() * br, cy + ba.sin() * br, 4., WHITE);
-
-        let picks = [(Pick::Red, "Red pays 2x", rgb(200, 50, 60)), (Pick::Black, "Black pays 2x", rgb(70, 58, 72)), (Pick::Zero, "Green pays 36x", rgb(60, 150, 90))];
-        for (i, (pick, name, c)) in picks.into_iter().enumerate() {
-            let rr = Rect::new(CX + 136., Y0 + 56. + i as f32 * 36., CW - 136., 28.);
-            if self.pick == pick {
-                rrect(rr.x - 5., rr.y - 4., rr.w + 10., rr.h + 12., 13., GOLD_C);
-            }
-            if button(rr, name, idle, m, c, CREAM, 16.) {
-                self.pick = pick;
-            }
-        }
-        for (i, &n) in self.history.iter().enumerate() {
-            let hx = CX + 146. + i as f32 * 19.;
-            blob(hx, Y0 + 170., 7.5, pocket_color(n));
-            text_c(&n.to_string(), hx, Y0 + 174., 11., CREAM);
-        }
-        if self.history.is_empty() {
-            draw_text("Recent numbers show here", CX + 140., Y0 + 175., 14., alpha(CREAM, 0.6));
-        }
-        if big_button(action, "SPIN", "Space bar", can_bet, m, self.clock) || (can_bet && is_key_pressed(KeyCode::Space)) {
-            self.wheel = rand::gen_range(0, 37);
-            let slot = WHEEL.iter().position(|&n| n == self.wheel).unwrap_or(0);
-            self.ball_target = (slot as f32 + 0.5) * step;
-            self.ball_from = self.ball_target + 5. * TAU;
-            let win = self.bet * roulette_payout(self.pick, self.wheel);
-            self.start_spin(gold, win, WHEEL_SPIN);
-        }
+        gloss(cx + ba.cos() * br, cy + ba.sin() * br, 4. * z, WHITE);
     }
 
     fn draw_hand(&self, hand: &[Card], x0: f32, label: &str, active: bool, dealer: bool, hide_hole: bool) {
+        let l = self.lay();
         let shown = if hide_hole && hand.len() > 1 { &hand[..1] } else { hand };
         let visible: Vec<u8> = shown.iter().filter(|c| self.clock >= c.born + 0.15).map(|c| c.rank).collect();
         draw_text(label, x0, Y0 + 66., 18., if active { GOLD_C } else { CREAM });
         if !visible.is_empty() {
             draw_text(&hand_value(&visible).to_string(), x0 + text_w(label, 18.) + 8., Y0 + 66., 20., GOLD_C);
         }
-        let span = if self.hands.len() == 2 { 80. } else { 140. };
-        let sp = if hand.len() > 1 { (span / (hand.len() - 1) as f32).min(50.) } else { 0. };
-        let shoe = vec2(RX - 10., Y0 + 40.);
+        let k = if self.big { 1.45 } else { 1. }; // enlarged, the cards are bigger
+        let span = if self.hands.len() == 2 { 80. } else { 140. } * if self.big { 1.9 } else { 1. };
+        let sp = if hand.len() > 1 { (span / (hand.len() - 1) as f32).min(50. * k) } else { 0. };
+        let shoe = vec2(l.rx - 10., Y0 + 40.);
         for (i, c) in hand.iter().enumerate() {
             if self.clock < c.born {
                 continue;
             }
-            let dest = vec2(x0 + CARD_W / 2. + i as f32 * sp, Y0 + 112.);
+            let dest = vec2(x0 + CARD_W * k / 2. + i as f32 * sp, Y0 + if self.big { 124. } else { 112. });
             let p = shoe.lerp(dest, ease_out((self.clock - c.born) / 0.3));
             if i == 1 && hide_hole {
-                draw_card(p.x, p.y, *c, false, 1.);
+                draw_card(p.x, p.y, *c, false, 1., k);
             } else if dealer && i == 1 && self.clock < self.reveal_at + 0.3 {
-                let k = ((self.clock - self.reveal_at) / 0.3).clamp(0., 1.);
-                draw_card(p.x, p.y, *c, k > 0.5, (k * PI).cos().abs());
+                let f = ((self.clock - self.reveal_at) / 0.3).clamp(0., 1.);
+                draw_card(p.x, p.y, *c, f > 0.5, (f * PI).cos().abs(), k);
             } else {
-                draw_card(p.x, p.y, *c, true, 1.);
+                draw_card(p.x, p.y, *c, true, 1., k);
             }
         }
     }
 
     fn blackjack(&mut self, gold: &mut i32, m: Vec2, open: bool, can_bet: bool, action: Rect) {
+        let l = self.lay();
         let playing = self.turn < self.hands.len();
-        rrect(CX - 2., Y0 + 48., CW + 4., 106., 12., rgb(110, 70, 40)); // wooden rail
-        rrect_grad(CX, Y0 + 50., CW, 102., 10., shade(FELT, 1.12), shade(FELT, 0.85));
-        rrect(CX + 6., Y0 + 56., CW - 12., 90., 8., alpha(GOLD_C, 0.35));
-        rrect_grad(CX + 7.5, Y0 + 57.5, CW - 15., 87., 7., shade(FELT, 1.1), shade(FELT, 0.88));
+        let th = if self.big { 136. } else { 106. }; // enlarged: a taller table for the bigger cards
+        rrect(l.cx - 2., Y0 + 48., l.cw + 4., th, 12., rgb(110, 70, 40)); // wooden rail
+        rrect_grad(l.cx, Y0 + 50., l.cw, th - 4., 10., shade(FELT, 1.12), shade(FELT, 0.85));
+        rrect(l.cx + 6., Y0 + 56., l.cw - 12., th - 16., 8., alpha(GOLD_C, 0.35));
+        rrect_grad(l.cx + 7.5, Y0 + 57.5, l.cw - 15., th - 19., 7., shade(FELT, 1.1), shade(FELT, 0.88));
         let split = self.hands.len() == 2;
         let hide = playing || (self.settle.is_some() && self.clock < self.reveal_at);
         if !split {
-            text_c("BLACKJACK PAYS 3 TO 2", CX + 138., Y0 + 66., 11., alpha(GOLD_C, 0.5));
+            text_c("BLACKJACK PAYS 3 TO 2", if self.big { l.cx + l.cw / 2. } else { l.cx + 138. }, Y0 + 66., if self.big { 14. } else { 11. }, alpha(GOLD_C, 0.5));
         }
         for (i, hand) in self.hands.iter().enumerate() {
-            let x = CX + 10. + i as f32 * 130.;
+            let x = l.cx + if self.big { 20. + i as f32 * 280. } else { 10. + i as f32 * 130. };
             let label = if !split { "You" } else if i == 0 { "Hand 1" } else { "Hand 2" };
             if split && i == self.turn {
-                rrect(x - 2., Y0 + 71., 122., 3., 1., GOLD_C);
+                rrect(x - 2., Y0 + 71., if self.big { 240. } else { 122. }, 3., 1., GOLD_C);
             }
             self.draw_hand(&hand.cards, x, label, i == self.turn, false, false);
         }
-        self.draw_hand(&self.dealer, CX + if split { 270. } else { 212. }, "Dealer", false, true, hide);
+        let dealer_x = if self.big { l.cx + l.cw * 0.6 } else { l.cx + if split { 270. } else { 212. } };
+        self.draw_hand(&self.dealer, dealer_x, "Dealer", false, true, hide);
         if self.hands.is_empty() {
-            text_c("Deal to start a hand", CX + CW / 2., Y0 + 110., 18., alpha(CREAM, 0.7));
+            text_c("Deal to start a hand", l.cx + l.cw / 2., Y0 + if self.big { 124. } else { 110. }, 18., alpha(CREAM, 0.7));
         }
 
         let can_double = open && self.can_double(*gold);
         let can_split = open && self.can_split(*gold);
-        let dr = Rect::new(CX, Y0 + 158., 198., 24.);
-        let sr = Rect::new(CX + 206., dr.y, dr.w, dr.h);
+        let dr = if self.big { Rect::new(l.cx, Y0 + 190., 260., 24.) } else { Rect::new(l.cx, Y0 + 158., 198., 24.) };
+        let sr = Rect::new(dr.right() + 8., dr.y, dr.w, dr.h);
         let double = button(dr, &format!("Double +{} (D)", self.bet), can_double, m, GOLD_C, DARK, 15.);
         let pair = button(sr, &format!("Split +{} (X)", self.bet), can_split, m, GOLD_C, DARK, 15.);
         if !playing {
             if self.settle.is_some() {
-                text_c("Dealer's turn", RX + RW / 2., action.y + 49., 22., CREAM);
+                text_c("Dealer's turn", l.rx + l.rw / 2., action.y + 49., 22., CREAM);
             } else if big_button(action, "DEAL", "Space bar  ·  3:2", can_bet, m, self.clock) || (can_bet && is_key_pressed(KeyCode::Space)) {
                 *gold -= self.bet;
                 self.pending = None;
