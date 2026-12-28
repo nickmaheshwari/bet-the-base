@@ -145,7 +145,9 @@ fn main() {
         } else {
             // legend poses are found as separate shapes and lined up on their feet and body, not cut from a grid
             let legend = path.components().any(|c| c.as_os_str() == "legends");
-            if legend { pose_strip(split_poses(&img), FRAME_H) } else { process(img, &name, ROWS, FRAME_H, None) }
+            // tower sheets are always 4x2; sparkles around a pose can make the pose count guess 5x2
+            let tower = path.components().any(|c| c.as_os_str() == "towers");
+            if legend { pose_strip(split_poses(&img), FRAME_H) } else { process(img, &name, ROWS, FRAME_H, tower.then_some(4)) }
         };
         let out = out_dir.join(format!("{name}.png"));
         result.save(&out).expect("write sprite");

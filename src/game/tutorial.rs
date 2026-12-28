@@ -4,7 +4,7 @@
 use super::*;
 
 /// (title, explanation) per step; `Game::tutorial_spot` says what each one highlights.
-const STEPS: [(&str, &str); 13] = [
+const STEPS: [(&str, &str); 14] = [
     ("Welcome to Bet the Base!", "Goblins hoards are marching to your casino, aiming to loot and destroy it. Hold them off for as many waves as you can, and play casino games to earn extra gold and unlock Legends that will aid in your defense."),
     ("Protect your casino", "This is the casino. Goblins that make it to the door damage it, and when its health runs out, the slots stop spinning, game over!"),
     ("The goblin camp", "Goblins march out of their camp on the right. When you defeat a wave your troops can storm the camp for bonus gold. Be careful though, because the goblins will fight back!"),
@@ -14,6 +14,7 @@ const STEPS: [(&str, &str); 13] = [
     ("Start the wave", "Press Start when you're ready for the next wave. You can take breaks between waves for building up your defenses and hitting the casino. Click the 'Auto' button to start each wave for you automatically after a short break."),
     ("Speed and pause", "Fast-forward the battle up to 10x, or pause at any time."),
     ("The casino", "Hit the casino to bet your gold on slots, blackjack or roulette. Every bet heats the casino up, and a full heat bar gives everything double damage for 10 seconds. Big wins drop free prizes."),
+    ("Expand the casino", "Tap the Expand Casino strip (or press C) between rounds for the big tables: slots with five paylines and a lever, a full roulette board, and blackjack with up to three hands. Tap Troops & Towers to slide back to the shop."),
     ("Legends", "Three stars on the slots win a legend from history: a powerful hero you send down the road from the Legends tab, with a one-time ability."),
     ("Evolve", "Defeating goblins earns XP. When this bar fills, evolve your casino into the next era for new troops, towers and legends."),
     ("Prizes and abilities", "Prizes from the casino and your legends' abilities will appear here in this corner when unlocked. Tap one to use it when you need it most!"),
@@ -35,9 +36,10 @@ impl Game {
             6 => Some(union(start, auto)),
             7 => Some(union(pause, speed)),
             8 => Some(Rect::new(646., 482., 622., 228.)),
-            9 => Some(Rect::new(388., 486., 83., 28.)),
-            10 => Some(Rect::new(476., 486., 154., 28.)),
-            11 => Some((1..SHELF).fold(Self::shelf_rect(0), |r, k| union(r, Self::shelf_rect(k)))),
+            9 => Some(Rect::new(660., 498., 26., 196.)), // the expand strip down the casino's left side
+            10 => Some(Rect::new(388., 486., 83., 28.)),
+            11 => Some(Rect::new(476., 486., 154., 28.)),
+            12 => Some((1..SHELF).fold(Self::shelf_rect(0), |r, k| union(r, Self::shelf_rect(k)))),
             _ => None,
         }
     }

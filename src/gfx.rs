@@ -263,6 +263,15 @@ pub fn title_at(t: &str, x: f32, y: f32, size: f32, c: Color) {
     });
 }
 
+/// Display-font text turned to read upwards (bottom to top), centred on (cx, cy).
+pub fn title_up(t: &str, cx: f32, cy: f32, size: f32, c: Color) {
+    let (x, y) = (cx + size * 0.36, cy + title_w(t, size) / 2.);
+    TITLE_FONT.with(|f| {
+        let f = f.borrow();
+        draw_text_ex(t, x, y, TextParams { font: f.as_ref(), font_size: size as u16, color: c, rotation: -PI / 2., ..Default::default() });
+    });
+}
+
 pub fn title_c(t: &str, cx: f32, y: f32, size: f32, c: Color) {
     title_at(t, cx - title_w(t, size) / 2., y, size, c);
 }
