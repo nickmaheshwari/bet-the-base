@@ -1811,7 +1811,12 @@ impl Game {
                     match t.mode {
                         0 => targets.sort_by(|a, b| en[a.0].x.total_cmp(&en[b.0].x)),
                         1 => targets.sort_by(|a, b| en[b.0].x.total_cmp(&en[a.0].x)),
-                        _ => targets.sort_by(|a, b| en[b.0].hp.total_cmp(&en[a.0].hp)),
+                        2 => targets.sort_by(|a, b| en[b.0].hp.total_cmp(&en[a.0].hp)),
+                        // flyers before everyone else, then whoever is closest to the casino
+                        _ => targets.sort_by(|a, b| {
+                            let ground = |i: usize| !en[i].kind.look.flies();
+                            ground(a.0).cmp(&ground(b.0)).then(en[a.0].x.total_cmp(&en[b.0].x))
+                        }),
                     }
                     let aim = targets[0].1 - t.pos;
                     t.aim = aim.y.atan2(aim.x);
@@ -3131,6 +3136,30 @@ mod tests {
         assert_eq!(g.projs.len(), 1);
         assert!(g.projs[0].look == PLook::Dice);
         assert!(g.towers[1].cd > 0.);
+    }
+
+    #[test]
+    fn flying_first_towers_shoot_flyers_before_the_front_goblin() {
+        let mut g = Game::new(0, &Save::default());
+        let x = g.track.len() * 0.5;
+        // (code, how far behind the front goblin): two on the ground, two bats further back
+        for (code, behind) in [(0, 0.), (0, 10.), (BAT_K, 40.), (BAT_K, 30.)] {
+            g.spawn_enemy(code, false);
+            g.enemies.last_mut().unwrap().x = x + behind;
+        }
+        g.towers.push(Tower::new(g.track.pos(x) + vec2(0., 40.), 0, 0));
+        let shot = |g: &mut Game, mode: &str| {
+            g.towers[0].mode = MODES.iter().position(|&m| m == mode).unwrap();
+            g.towers[0].cd = 0.;
+            g.projs.clear();
+            g.fire_towers(0.02);
+            let Target::Id(id) = g.projs[0].target;
+            g.enemies.iter().position(|e| e.id == id).unwrap()
+        };
+        assert_eq!(shot(&mut g, "First"), 0, "First ignores who can fly");
+        assert_eq!(shot(&mut g, "Flying first"), 3, "the front flyer, though the ground goblins are ahead");
+        g.enemies.truncate(2);
+        assert_eq!(shot(&mut g, "Flying first"), 0, "with no flyers it works like First");
     }
 
     #[test]

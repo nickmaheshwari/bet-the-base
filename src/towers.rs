@@ -219,7 +219,8 @@ pub static TOWERS: [TowerDef; 17] = [
     },
 ];
 
-pub const MODES: [&str; 3] = ["First", "Last", "Strong"];
+/// Saved runs store the index, so new modes go at the end.
+pub const MODES: [&str; 4] = ["First", "Last", "Strong", "Flying first"];
 
 pub struct Stats { pub range: f32, pub cooldown: f32, pub dmg: f32, pub splash: f32, pub slow: f32, pub multi: u32, pub income: i32, pub xp: i32, pub jackpot: f32 }
 
