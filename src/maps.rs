@@ -17,6 +17,7 @@ pub enum Biome { Forest, Desert, Arctic, Casino }
 mod floor;
 mod terrain;
 mod territory;
+pub use territory::tables;
 mod water;
 use floor::Fixture;
 use terrain::{Landmark, Style, Terrain};
@@ -135,7 +136,7 @@ pub enum PropKind {
     Fountain, // Velvet Royale's water: sharks and whales swim in it
 }
 
-pub struct Prop { pub pos: Vec2, pub r: f32, pub kind: PropKind, landmark: Option<Landmark>, poisoned: bool }
+pub struct Prop { pub pos: Vec2, pub r: f32, pub kind: PropKind, landmark: Option<Landmark>, charred: bool }
 
 impl Prop {
     /// Big props block tower placement, like obstacles in BTD.
@@ -164,8 +165,9 @@ pub struct Track {
     pub biome: Biome,
     /// Road distance where your side ends and the goblins' begins: troops hold the line here (`territory`).
     pub front: f32,
+    middle: f32, // screen x of the rift between the two halves
     bits: Vec<territory::Bit>,
-    tint: std::cell::OnceCell<Texture2D>, // both sides' colours (see `draw_territory`)
+    tint: std::cell::OnceCell<Texture2D>, // both halves' colours (see `draw_territory`)
     style: Option<Style>,
     water: Water,
     ticks: Vec<Vec2>,
@@ -206,16 +208,16 @@ impl Track {
         let (biome, style) = map.terrain.style(seed);
         let water = Water::new(map.water, seed);
         let mut t = Track {
-            pts, cum, props: vec![], biome, front: 0., bits: vec![], tint: Default::default(), style, water, ticks: vec![], patches: vec![], dashes: vec![], marks: vec![], tracks: vec![],
+            pts, cum, props: vec![], biome, front: 0., middle: 0., bits: vec![], tint: Default::default(), style, water, ticks: vec![], patches: vec![], dashes: vec![], marks: vec![], tracks: vec![],
             baked: Default::default(),
         };
         t.find_bridges();
-        t.front = t.find_front(map.difficulty);
+        t.find_split(map);
         if biome == Biome::Casino {
             t.props = floor::furniture();
             // two fountains for sharks and whales, beside (not on) the build gaps between the tables
             for (x, y) in [(450., 205.), (830., 335.)] {
-                t.props.push(Prop { pos: vec2(x, y), r: 36., kind: PropKind::Fountain, landmark: None, poisoned: false });
+                t.props.push(Prop { pos: vec2(x, y), r: 36., kind: PropKind::Fountain, landmark: None, charred: false });
             }
             t.settle(seed);
             return t;
@@ -268,7 +270,7 @@ impl Track {
         t.add_lakes();
         // hand-placed extra lakes where a map needs more water for sharks and whales
         for &(_, x, y, r) in EXTRA_LAKES.iter().filter(|l| l.0 == map.name) {
-            t.props.push(Prop { pos: vec2(x, y), r, kind: PropKind::Pond, landmark: None, poisoned: false });
+            t.props.push(Prop { pos: vec2(x, y), r, kind: PropKind::Pond, landmark: None, charred: false });
         }
         let total: f32 = big.iter().map(|b| b.1).sum();
         let (mut nbig, mut nsmall) = (0, 0);
@@ -288,7 +290,7 @@ impl Track {
             if p.y < 80. + r || near_base || t.water.touches(p, r + 8.) || t.dist_to(p) < ROAD_W / 2. + r + 10. || t.props.iter().any(|q| q.pos.distance(p) < q.r + r + 14.) {
                 continue;
             }
-            t.props.push(Prop { pos: p, r, kind, landmark: None, poisoned: false });
+            t.props.push(Prop { pos: p, r, kind, landmark: None, charred: false });
             if is_big { nbig += 1 } else { nsmall += 1 }
         }
         t.props.sort_by(|a, b| a.pos.y.total_cmp(&b.pos.y));
@@ -314,7 +316,7 @@ impl Track {
                 .map(|p| (p, fit(self, p)))
                 .max_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((pos, r)) = best.filter(|b| b.1 >= 24.) {
-                self.props.push(Prop { pos, r, kind: PropKind::Pond, landmark: None, poisoned: false });
+                self.props.push(Prop { pos, r, kind: PropKind::Pond, landmark: None, charred: false });
             }
         }
     }
@@ -393,20 +395,20 @@ impl Track {
         let Some(rt) = self.baked.get() else {
             self.draw_ground(time);
             self.draw_road();
-            self.draw_bubbles(time);
+            self.draw_embers(time);
             return;
         };
         draw_texture_ex(&rt.texture, 0., 0., WHITE, DrawTextureParams { dest_size: Some(vec2(W, FIELD_H)), flip_y: true, ..Default::default() });
         if self.biome == Biome::Arctic {
             for (i, p) in self.ticks.iter().enumerate() {
-                if (time * 0.7 + i as f32 * 0.618) % 4. < 0.25 {
+                if (time * 0.7 + i as f32 * 0.618) % 4. < 0.25 && !self.wasteland(*p) {
                     draw_circle(p.x, p.y, 2., palette(self.biome).ground);
                     draw_line(p.x - 4., p.y, p.x + 4., p.y, 1.5, WHITE);
                     draw_line(p.x, p.y - 4., p.x, p.y + 4., 1.5, WHITE);
                 }
             }
         }
-        self.draw_bubbles(time);
+        self.draw_embers(time);
         self.water.draw_ripples(self.biome, time);
         self.draw_bridges();
     }
@@ -470,26 +472,26 @@ impl Track {
             draw_circle(q.x, q.y + 4., r + 5., Color::new(0., 0., 0., 0.08));
         }
         for (q, &d) in self.pts.iter().zip(&self.cum) {
-            draw_circle(q.x, q.y, r + 5., self.grime(pal.edge, d));
+            draw_circle(q.x, q.y, r + 5., self.scorch(pal.edge, d));
         }
         for (q, &d) in self.pts.iter().zip(&self.cum) {
-            draw_circle(q.x, q.y, r + 1., self.grime(shade(pal.road, 0.88), d));
+            draw_circle(q.x, q.y, r + 1., self.scorch(shade(pal.road, 0.88), d));
         }
         for (q, &d) in self.pts.iter().zip(&self.cum) {
-            draw_circle(q.x, q.y - 1.5, r - 2., self.grime(pal.road, d));
+            draw_circle(q.x, q.y - 1.5, r - 2., self.scorch(pal.road, d));
         }
         match self.biome {
             Biome::Casino => floor::runner(self),
             Biome::Forest => {
                 for (i, &(p, a)) in self.marks.iter().enumerate() {
-                    let road = self.grime(pal.road, 6. + (i / 3) as f32 * 18.); // three marks every 18px of road
+                    let road = self.scorch(pal.road, 6. + (i / 3) as f32 * 18.); // three marks every 18px of road
                     draw_ellipse(p.x, p.y, 5., 3.4, a.to_degrees(), shade(road, 0.86));
                     draw_ellipse(p.x - 0.5, p.y - 0.8, 3.8, 2.4, a.to_degrees(), shade(road, 1.06));
                 }
             }
             Biome::Desert => {
                 for (i, &(a, b)) in self.tracks.iter().enumerate() {
-                    draw_line(a.x, a.y, b.x, b.y, 3., shade(self.grime(pal.road, 6. + (i / 2) as f32 * 18.), 0.9));
+                    draw_line(a.x, a.y, b.x, b.y, 3., shade(self.scorch(pal.road, 6. + (i / 2) as f32 * 18.), 0.9));
                 }
                 for &(p, _) in self.marks.iter().step_by(2) {
                     draw_circle(p.x, p.y, 1.6, shade(pal.road, 0.78));
@@ -574,6 +576,10 @@ pub fn draw_prop(pr: &Prop, time: f32) {
         return;
     }
     let (x0, y, r) = (pr.pos.x, pr.pos.y, pr.r);
+    if pr.charred && matches!(pr.kind, PropKind::Pond | PropKind::IcePond) {
+        territory::lava_lake(pr.pos, r, time);
+        return;
+    }
     let sway = (time * 1.3 + x0 * 0.07).sin() * 1.6; // canopies drift in the breeze
     if let Some(landmark) = pr.landmark {
         landmark.draw(pr.pos, r, sway, territory::prop_tint(pr));

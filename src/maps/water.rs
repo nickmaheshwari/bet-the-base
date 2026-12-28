@@ -1,5 +1,5 @@
 //! Waterways, shoreline detail and timber crossings
-use super::{spline, Biome, Track, ROAD_W, SPLINE_STEPS};
+use super::{spline, territory::rift, Biome, Track, ROAD_W, SPLINE_STEPS};
 use crate::gfx::*;
 use macroquad::prelude::*;
 use std::cell::OnceCell;
@@ -10,6 +10,7 @@ pub(super) struct Water {
     ripples: Vec<(Vec2, f32)>,
     bridges: Vec<(f32, f32)>,
     surface: OnceCell<Texture2D>,
+    pub(super) lava_from: f32, // past the rift here, it's lava
 }
 
 impl Water {
@@ -68,6 +69,8 @@ impl Water {
             let (x, y) = ((i % w) as f32, (i / w) as f32);
             let wave = (x * 0.11 + (y * 0.23).sin()).sin() + (y * 0.16 - x * 0.07).cos();
             let edge = d + wave * 0.9;
+            let lava = x > rift(self.lava_from, y);
+            let (bank, shallows, deep) = if lava { (rgb(62, 44, 46), rgb(255, 176, 58), rgb(206, 52, 16)) } else { (bank, shallows, deep) };
             let color = if edge < -6. {
                 alpha(shade(bank, 0.48), ((edge + 9.) * 0.28).clamp(0., 0.75))
             } else if edge < -1. {
@@ -100,7 +103,8 @@ impl Water {
         for (i, &(p, phase)) in self.ripples.iter().enumerate() {
             let t = phase + time * 1.6;
             let x = p.x + t.sin() * 2.5;
-            if i % 8 == 2 && biome != Biome::Desert {
+            let lava = p.x > rift(self.lava_from, p.y);
+            if !lava && i % 8 == 2 && biome != Biome::Desert {
                 let y = p.y + 0.8 * t.cos();
                 if biome == Biome::Arctic {
                     let r = 6. + phase * 0.75;
@@ -117,7 +121,7 @@ impl Water {
                 }
                 continue;
             }
-            let light = mix(rgb(96, 198, 221), WHITE, 0.44 + t.cos() * 0.35);
+            let light = if lava { mix(rgb(255, 128, 32), rgb(255, 226, 120), 0.5 + t.cos() * 0.4) } else { mix(rgb(96, 198, 221), WHITE, 0.44 + t.cos() * 0.35) };
             draw_ellipse(x, p.y, 5. + phase * 0.6, 1.1, 0., light);
             if phase > 3.5 {
                 draw_ellipse(x + 4., p.y + 3., 3., 0.9, 0., light);

@@ -1652,8 +1652,8 @@ impl Game {
         }
     }
 
-    /// How far along the road troops march during a wave: to the border between the green side and the
-    /// goblins' poisoned one, on a level stretch of road that differs per map (`maps/territory.rs`, user request).
+    /// How far along the road troops march during a wave: to the rift between the green half and the
+    /// goblins' wasteland, where the road crosses the middle of the map (`maps/territory.rs`, user request).
     fn hold_line(&self) -> f32 {
         self.track.front
     }
