@@ -332,7 +332,7 @@ pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, s
     let face = if aim.cos() >= 0. { 1. } else { -1. };
     if in_water(def) {
         let tint = if gray { Color::new(0.6, 0.6, 0.65, 0.85) } else { WHITE };
-        if !sprites::draw_tower(def, frame, x, y + 4. * s, 60. * s, aim.cos() < 0., tint) {
+        if !sprites::draw_tower(def, tiers, frame, x, y + 4. * s, 60. * s, aim.cos() < 0., tint) {
             shark(x, y, s, face, anim, time, gray);
         }
         pips(tiers, x, y, s);
@@ -347,7 +347,7 @@ pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, s
     let tint = if gray { Color::new(0.6, 0.6, 0.65, 0.85) } else { WHITE };
     // the High Roller's idle loop keeps his hand up at the monocle (frames 0 and 2 drop it, which looked odd)
     let frame = if def == 4 && (frame == 0 || frame == 2) { 1 } else { frame };
-    if sprites::draw_tower(def, frame, x, y + 3. * s, 60. * s, flip, tint) {
+    if sprites::draw_tower(def, tiers, frame, x, y + 3. * s, 60. * s, flip, tint) {
         pips(tiers, x, y, s);
         return;
     }
