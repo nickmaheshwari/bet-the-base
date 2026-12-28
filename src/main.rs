@@ -112,7 +112,6 @@ async fn main() {
             }
             break;
         }
-        if let (Ok(p), 60) = (std::env::var("BTB_SHOT"), bench_frame) { let mut i = get_screen_data(); i.bytes.chunks_mut(4).for_each(|px| px[3] = 255); i.export_png(&p); break; } // TEMP
         if let Some(report) = prof::end_frame() {
             if bench.is_some() {
                 println!("{report}");

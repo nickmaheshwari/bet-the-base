@@ -8,7 +8,7 @@ use crate::maps::{draw_prop, Biome, Prop, PropKind, Track, MAPS, ROAD_W};
 use crate::save::{chips_for, Boosts, Save};
 use crate::sprites;
 use crate::towers::{self, draw_tower, farm_roll, sprite_frame, Fire, Tower, CARD_SHARK, CROUPIER, GUNSLINGER, JESTER, LADY_LUCK, MOBSTER, MODES, ORACLE, PIT_BOSS, POP, ROBO_DEALER, SHOWGIRL, TOWERS};
-use crate::units::{draw_fallen, draw_figure, Kind, Look, Shot, BAT_RIDER, KINDS, LEGEND, SABOTEUR, THIEF, TROLL, TROLL_BOSS, WARCHIEF};
+use crate::units::{draw_fallen, draw_figure, Kind, Look, Shot, BATTERING_RAM, BAT_RIDER, KINDS, LEGEND, SABOTEUR, THIEF, TROLL, TROLL_BOSS, WARCHIEF};
 use macroquad::camera::Camera;
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -113,6 +113,8 @@ const LEGEND_BOOST: (f32, f32) = (1.5, 1.75); // a legend's (health, damage) nex
 const QUEUE_MAX: usize = 6; // troops waiting to train
 const TRAIN_TIME: [f32; 6] = [1.0, 1.6, 3.0, 1.8, 2.2, 4.0]; // seconds to train each role (ranged, melee, cavalry, fire, flyer, tank)
 const DRAG_HINT_WAVES: u32 = 3; // the drag-to-reorder tip shows for the first few breaks, then players know
+const CARD_ROW: Rect = Rect { x: 10., y: 520., w: 578., h: 190. }; // the shop's scrolling card row (Towers, Legends)
+const CARD_STEP: f32 = 96.; // one card plus its gap
 const BURN_TIME: f32 = 3.; // seconds a fire troop's hit keeps burning (its damage per second, again)
 /// Wave codes for the goblin-only creatures (0-2 are the goblin age's mirrored troops).
 pub const THIEF_K: usize = 6;
@@ -120,17 +122,20 @@ pub const SABOTEUR_K: usize = 7;
 pub const BAT_K: usize = 8;
 pub const TROLL_K: usize = 9;
 pub const WARCHIEF_K: usize = 10;
+pub const RAM_K: usize = 11;
+const RAM_HIT: f32 = 5.; // a Battering Ram hits the casino door this many times as hard
 const RALLY_R: f32 = 110.; // a Warchief rallies goblins this close along the road
 const RALLY: f32 = 1.3; // ... making them this much faster and harder-hitting
 
 /// Goblin-only creatures (goblins don't mirror the player's fire troops, flyers or tanks):
 /// (wave code, kind, first wave, one more every N waves, most per wave, first-appearance warning).
-pub static UNIQUES: [(usize, &Kind, u32, u32, usize, &str); 5] = [
+pub static UNIQUES: [(usize, &Kind, u32, u32, usize, &str); 6] = [
     (THIEF_K, &THIEF, THIEF_WAVE, 3, 6, "Immune to towers! Only troops can stop them."),
     (BAT_K, &BAT_RIDER, 15, 4, 4, "Fly over your troops! Only towers and ranged troops can hit them."),
     (SABOTEUR_K, &SABOTEUR, SABOTEUR_WAVE, 5, 4, "Knock nearby towers out for 5s. Kill them fast!"),
     (TROLL_K, &TROLL, 20, 5, 3, "Huge and slow. Soaks up an enormous beating."),
     (WARCHIEF_K, &WARCHIEF, 26, 8, 2, "Rallies nearby goblins: faster and harder-hitting. Kill it first!"),
+    (RAM_K, &BATTERING_RAM, 30, 6, 2, "Smashes the casino door for 5x damage. Stop it before it gets there!"),
 ];
 const CANCEL_BACK: f32 = 0.8; // part of the price refunded when an order is cancelled
 const CAMP_FRONT: f32 = 30.; // troops stop this far before the camp door
@@ -346,7 +351,7 @@ fn troop_desc(look: Look) -> &'static str {
         Look::Jetpack => "Jets over the front line to bomb the goblins behind it.",
         Look::Mammoth => "A walking wall. Huge health, little damage, and it batters the camp.",
         Look::Elephant => "An armoured war elephant that soaks hits for the troops behind it.",
-        Look::Ram => "A battering ram: shrugs off hits and smashes the camp.",
+        Look::Ram => "A knight on a horse in full plate: shrugs off hits and tramples the camp.",
         Look::WarWagon => "An armoured war wagon that holds the road like a fortress.",
         Look::Titan => "A towering walker with colossal armour. Guards the line and breaks the camp.",
         Look::Trooper => "Laser trooper firing a stream of bolts.",
@@ -358,6 +363,7 @@ fn troop_desc(look: Look) -> &'static str {
         Look::TrollBoss => "An armoured troll that leads the boss waves.",
         Look::BatRider => "Flies over your troops straight at the casino. Towers and ranged troops can hit it.",
         Look::Warchief => "Rallies the goblins around it: they move and hit 30% harder.",
+        Look::BatteringRam => "A slow, armoured ram that hits the casino door 5 times as hard.",
     }
 }
 
@@ -421,7 +427,8 @@ fn info_badge(c: Vec2, active: bool) {
 
 /// Tooltip above a shop card: name, wrapped description, gold stats line.
 fn info_tooltip(card: Rect, title: &str, desc: &str, stats: &str) {
-    let w = 280.;
+    // wide enough for the title and the stats line (legends' are long), within the screen
+    let w = (title_w(title, 20.) + 30.).max(title_w(stats, 16.) + 30.).clamp(280., W - 16.);
     let lines = wrap(desc, w - 28., 15.);
     let h = 66. + lines.len() as f32 * 18.;
     let x = (card.x + card.w / 2. - w / 2.).clamp(8., W - w - 8.);
@@ -517,7 +524,13 @@ pub struct Game {
     drag: Option<u32>,          // id of a troop being dragged to a new spot in the line (between rounds)
     new_hero: bool,             // a legend was unlocked since the Legends tab was last opened
     #[serde(skip)]
-    page: usize,                // shop page (Towers and Legends hold more than six cards)
+    scroll: f32, // how far the Towers / Legends card row is scrolled, in pixels (it eases towards `scroll_to`)
+    #[serde(skip)]
+    scroll_to: f32,
+    #[serde(skip)]
+    swipe: Option<(Vec2, f32, bool)>, // a press on the card row: (where, scroll then, has it become a sideways swipe)
+    #[serde(skip)]
+    tap: Option<usize>, // a legend card pressed: it's sent on release, unless the press turned into a swipe
     clock: f32, // real time, keeps ambience moving while paused
     #[serde(skip)]
     coins: Vec<FlyCoin>,
@@ -543,7 +556,7 @@ impl Game {
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
             towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(),
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, fast_forward: false, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
-            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, hold: None, hold_drag: None, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, art_for: None, drag: None, auto_start: false, new_hero: false, page: 0,
+            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, hold: None, hold_drag: None, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, art_for: None, drag: None, auto_start: false, new_hero: false, scroll: 0., scroll_to: 0., swipe: None, tap: None,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
             save_timer: 0.,
         }
@@ -1105,7 +1118,7 @@ impl Game {
 
         // goblins that reach the casino door hit it once and are gone
         let mut leaked = 0.;
-        self.enemies.retain(|e| if e.x <= 0. { leaked += e.dmg * LEAK_MUL; false } else { true });
+        self.enemies.retain(|e| if e.x <= 0. { leaked += e.dmg * LEAK_MUL * if e.kind.look == Look::BatteringRam { RAM_HIT } else { 1. }; false } else { true });
         if self.spell_on(HeroKind::Gilgamesh) {
             leaked = 0.; // Walls of Uruk
         }
@@ -1561,7 +1574,7 @@ impl Game {
         order.sort_by_key(|&i| self.legends[i] == 0); // stable
         self.legend_order = order;
         if self.tab == ShopTab::Heroes {
-            self.page = 0;
+            (self.scroll, self.scroll_to) = (0., 0.);
         }
     }
 
@@ -2093,17 +2106,17 @@ impl Game {
             self.cancel_order(self.training.len() - 1);
         }
         for i in 0..6 {
-            if is_key_pressed(NUM_KEYS[i]) {
+            if is_key_pressed(NUM_KEYS[i]) && !self.casino.big { // the shop's hidden while the casino is enlarged
                 match self.tab {
                     ShopTab::Troops => self.buy_troop(troop_order(self.age)[i]),
                     ShopTab::Towers => {
-                        if let Some(&t) = tower_order().get(self.page * 6 + i) {
+                        if let Some(&t) = tower_order().get(self.first_card() + i) {
                             self.choose_tower(t); // the card in that slot of the page you're on
                         }
                     }
                     ShopTab::Heroes => {
-                        if let Some(&h) = self.legend_order.get(self.page * 6 + i) {
-                            self.send_legend(h); // the card in that slot of the page you're on
+                        if let Some(&h) = self.legend_order.get(self.first_card() + i) {
+                            self.send_legend(h); // the card in that slot of the cards showing
                         }
                     }
                 }
@@ -2204,7 +2217,10 @@ impl Game {
             self.field_input(m, over_popup || over_shelf || over_queue || over_controls);
         }
         prof::zone("hud", || self.draw_hud(m, live));
-        prof::zone("shop", || self.draw_shop(m, live));
+        if !self.casino.covers_shop() {
+            let sm = if self.casino.big { vec2(-10000., -10000.) } else { m }; // no clicks on the shop the casino is sliding over
+            prof::zone("shop", || self.draw_shop(sm, live));
+        }
         let open = live && self.tutorial.is_none(); // no stray Space-bar spins during the tour
         prof::zone("casino", || self.casino.ui(&mut self.gold, m, if live { dt } else { 0. }, open));
         if let Some(p) = self.casino.take_prize() {
@@ -2260,7 +2276,6 @@ impl Game {
 
     /// Desktop benchmark (`BTB_BENCH`): a busy Medieval-era game, kept busy by buying troops and starting waves.
     pub fn bench_tick(&mut self, frame: u32) {
-        if let Ok(v) = std::env::var("BTB_LTAB") { let i: usize = v.parse().unwrap(); self.tab = ShopTab::Heroes; self.page = i / 6; self.info = Some((ShopTab::Heroes, i)); self.age = HEROES[i].about().age; if std::env::var("BTB_PICK").is_ok() { self.pick_legend = 1; } return; } // TEMP
         if frame == 0 {
             self.age = 2;
             self.wave = std::env::var("BTB_WAVE").ok().and_then(|v| v.parse().ok()).unwrap_or(14);
@@ -2809,10 +2824,15 @@ impl Game {
                 }
             }
             ShopTab::Towers => {
-                for (slot, &i) in tower_order().iter().skip(self.page * 6).take(6).enumerate() {
+                let m = self.scroll_row(m, TOWERS.len());
+                clip(Some(CARD_ROW));
+                for (slot, &i) in tower_order().iter().enumerate() {
                     let d = &TOWERS[i];
                     let cost = self.tower_price(d.cost);
-                    let r = Rect::new(14. + slot as f32 * 96., 528., 92., 176.);
+                    let r = Rect::new(CARD_ROW.x + 4. + slot as f32 * CARD_STEP - self.scroll, 528., 92., 176.);
+                    if r.right() < CARD_ROW.x || r.x > CARD_ROW.right() {
+                        continue;
+                    }
                     let unlocked = d.unlock <= self.age;
                     let on = live && unlocked && self.gold >= cost;
                     let fill = if self.placing == Some(i) { rgb(250, 215, 110) } else if on { CREAM } else { rgb(165, 150, 142) };
@@ -2841,26 +2861,32 @@ impl Game {
                         info_rect = Some(r);
                     }
                 }
+                clip(None);
                 self.page_button(m, TOWERS.len());
             }
             ShopTab::Heroes => {
-                let shown: Vec<usize> = self.legend_order.iter().copied().skip(self.page * 6).take(6).collect();
-                for (slot, i) in shown.into_iter().enumerate() {
+                let m = self.scroll_row(m, HEROES.len());
+                clip(Some(CARD_ROW));
+                for (slot, i) in self.legend_order.clone().into_iter().enumerate() {
                     let kind = HEROES[i];
                     let a = kind.about();
                     let have = self.legends[i];
                     let open = have > 0;
                     let here = self.led_by(kind);
-                    let r = Rect::new(14. + slot as f32 * 96., 528., 92., 176.);
+                    let r = Rect::new(CARD_ROW.x + 4. + slot as f32 * CARD_STEP - self.scroll, 528., 92., 176.);
+                    if r.right() < CARD_ROW.x || r.x > CARD_ROW.right() {
+                        continue;
+                    }
                     let badge = vec2(r.x + 14., r.y + 38.);
                     let over_badge = badge.distance(m) < 14.;
                     let fill = if open { CREAM } else { rgb(120, 105, 110) };
                     let (clicked, lift) = card(r, live && open, m, fill);
                     if clicked && !over_badge {
-                        self.send_legend(i);
+                        self.tap = Some(i); // sent on release, so swiping the row never sends one by accident
                     }
                     let (cx, y) = (r.x + r.w / 2., r.y + lift);
-                    text_c(a.name, cx, y + 20., 14., if open { DARK } else { CREAM });
+                    let size = (14. * ((r.w - 10.) / text_w(a.name, 14.)).min(1.)).floor(); // long names shrink to fit the card
+                    text_c(a.name, cx, y + 20., size, if open { DARK } else { CREAM });
                     // the legend's own sprite (black silhouette until you have one), or its figure if it has no strip
                     draw_ellipse(cx, y + 121., 24., 7., 0., alpha(INK, 0.25));
                     if !sprites::draw_legend(kind, cx, y + 124., 66., false, sprites::Pose::Idle, if open { WHITE } else { Color::new(0.1, 0.05, 0.08, 1.) }) {
@@ -2879,6 +2905,7 @@ impl Game {
                         info_rect = Some(r);
                     }
                 }
+                clip(None);
                 self.page_button(m, HEROES.len());
             }
         }
@@ -2898,7 +2925,7 @@ impl Game {
 
     fn set_tab(&mut self, tab: ShopTab) {
         if self.tab != tab {
-            self.page = 0;
+            (self.scroll, self.scroll_to, self.swipe, self.tap) = (0., 0., None, None);
         }
         if tab == ShopTab::Heroes {
             self.new_hero = false;
@@ -2909,14 +2936,65 @@ impl Game {
         }
     }
 
-    /// The arrow at the end of a paged card row (Towers and Legends hold more than six); it cycles the pages.
+    /// The first card showing in the Towers / Legends row (number keys 1-6 act on the six from there).
+    fn first_card(&self) -> usize {
+        (self.scroll_to / CARD_STEP).round() as usize
+    }
+
+    /// Scrolls the Towers / Legends row (they hold more than six cards): the mouse wheel over it, a finger (or the
+    /// mouse) swiped sideways, or the arrow. It settles on whole cards. Returns the pointer the cards should see:
+    /// far away outside the row or during a swipe, so a swipe never buys, places or sends anything.
+    fn scroll_row(&mut self, m: Vec2, cards: usize) -> Vec2 {
+        let max = cards.saturating_sub(6) as f32 * CARD_STEP;
+        let over = CARD_ROW.contains(m);
+        let (wx, wy) = mouse_wheel();
+        let notch = if wy != 0. { -wy } else { wx };
+        if over && notch != 0. {
+            self.scroll_to += notch.signum() * CARD_STEP;
+        }
+        if over && is_mouse_button_pressed(MouseButton::Left) {
+            self.swipe = Some((m, self.scroll, false));
+        }
+        let mut swiping = false;
+        if let Some((from, start, moved)) = self.swipe {
+            let d = m - from;
+            // sideways and still on the row: a swipe (dragging a tower up onto the map is not)
+            let moved = moved || (d.x.abs() > 10. && d.x.abs() > 2. * d.y.abs());
+            if is_mouse_button_down(MouseButton::Left) {
+                if moved {
+                    self.scroll = (start - d.x).clamp(0., max);
+                    self.scroll_to = self.scroll;
+                    self.placing = None;
+                    self.tap = None;
+                    swiping = true;
+                }
+                self.swipe = Some((from, start, moved));
+            } else {
+                if moved {
+                    self.scroll_to = (self.scroll / CARD_STEP).round() * CARD_STEP;
+                } else if let Some(i) = self.tap.take() {
+                    self.send_legend(i);
+                }
+                self.swipe = None;
+            }
+        }
+        self.scroll_to = self.scroll_to.clamp(0., max);
+        if !swiping {
+            self.scroll += (self.scroll_to - self.scroll) * (1. - (-14. * get_frame_time()).exp());
+        }
+        if over && !swiping { m } else { vec2(-10000., -10000.) }
+    }
+
+    /// The arrow at the end of the scrolling card row: a page of six further on, back to the start at the end.
     fn page_button(&mut self, m: Vec2, cards: usize) {
         let pages = cards.div_ceil(6);
+        let max = cards.saturating_sub(6) as f32 * CARD_STEP;
         let r = Rect::new(592., 528., 38., 176.);
         if button(r, ">", true, m, rgb(120, 28, 48), CREAM, 26.) {
-            self.page = (self.page + 1) % pages;
+            self.scroll_to = if self.scroll_to >= max - 1. { 0. } else { (self.scroll_to + 6. * CARD_STEP).min(max) };
         }
-        text_c(&format!("{}/{pages}", self.page + 1), r.center().x, r.bottom() - 10., 13., CREAM);
+        let page = if self.scroll_to >= max - 1. && max > 0. { pages } else { self.first_card() / 6 + 1 };
+        text_c(&format!("{page}/{pages}"), r.center().x, r.bottom() - 10., 13., CREAM);
     }
 
     /// Blue XP bar in the shop's top-right corner; it lights up and becomes the Evolve button once full.
@@ -3773,9 +3851,9 @@ mod tests {
         assert_eq!(g.legend_order.len(), HEROES.len());
         g.send_legend(20);
         assert_eq!(g.legend_order[..2], [7, 20], "cards stay put while the tab is open");
-        g.page = 2;
+        g.scroll_to = 2. * 6. * CARD_STEP;
         g.set_tab(ShopTab::Heroes);
-        assert_eq!((g.page, &g.legend_order[..3]), (0, &[7, 0, 1][..]), "clicking the tab again sorts and goes to the front");
+        assert_eq!((g.scroll_to, &g.legend_order[..3]), (0., &[7, 0, 1][..]), "clicking the tab again sorts and goes to the front");
     }
 
     #[test]

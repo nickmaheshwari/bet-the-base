@@ -1,6 +1,6 @@
-//! Sound: classic casino effects and a soft lounge loop, all synthesized at startup (no audio files, so
-//! nothing to license and nothing added to the web download). The player's own actions (gambling, buying,
-//! upgrading) are loud and clear; battle sounds are quiet and rate-limited; the music plays between rounds.
+//! Sound: casino and battle effects (synthesized, or recordings from assets/sfx) pre-rendered into
+//! sounds.bin, plus the user's music track. The player's own actions (gambling, buying, upgrading) are loud
+//! and clear; battle sounds are quiet and rate-limited; the music plays quietly all the time.
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, PlaySoundParams, Sound};
 use macroquad::prelude::*;
 use std::cell::RefCell;
@@ -71,9 +71,12 @@ fn is_battle(s: Sfx) -> bool {
 }
 
 /// Synthesizes and loads every sound. Until this runs (and in tests) `play` and `music` do nothing.
-/// Every sound pre-rendered by `synth` / `lounge` (in `ALL` order, then the music): synthesizing them takes
+/// Every sound pre-rendered by `synth` (in `ALL` order): synthesizing them takes
 /// seconds on a phone. Rebuild after changing a sound: `cargo test --release write_sounds -- --ignored`
 /// (`blob_matches_the_synth` fails until you do).
+/// The music for the menus and the game (the user's music_battle.wav).
+const MUSIC: &[u8] = include_bytes!("../assets/sfx/music_battle.wav");
+
 const BLOB: &[u8] = include_bytes!("../assets/sfx/sounds.bin");
 
 /// Splits `BLOB` into its WAV files: a u32 count, then each file as a u32 length and its bytes.
@@ -103,18 +106,19 @@ fn pack(files: &[Vec<u8>]) -> Vec<u8> {
 pub async fn load() {
     let files = unpack(BLOB);
     let fresh; // a stale blob (sounds added or removed) falls back to synthesizing
-    let files: Vec<&[u8]> = if files.len() == ALL.len() + 1 {
+    let files: Vec<&[u8]> = if files.len() == ALL.len() {
         files
     } else {
-        fresh = ALL.iter().map(|&s| wav(&synth(s))).chain([wav(&lounge())]).collect::<Vec<_>>();
+        fresh = ALL.iter().map(|&s| wav(&synth(s))).collect::<Vec<_>>();
         fresh.iter().map(|f| f.as_slice()).collect()
     };
     let mut sounds = vec![];
-    for file in &files[..ALL.len()] {
+    for file in &files {
         let Ok(snd) = load_sound_from_bytes(file).await else { return };
         sounds.push(snd);
     }
-    let Ok(music) = load_sound_from_bytes(files[ALL.len()]).await else { return };
+    // the user's track for the menus and the game, levelled like the other recordings
+    let Ok(music) = load_sound_from_bytes(&wav(&pcm(MUSIC))).await else { return };
     let last = vec![f64::MIN; ALL.len()];
     AUDIO.with(|a| *a.borrow_mut() = Some(Audio { sounds, last, music, music_vol: 0., music_on: false }));
 }
@@ -138,7 +142,7 @@ pub fn play(s: Sfx) {
     });
 }
 
-/// Keeps the lounge loop playing at the player's music volume (easing in at the start). Call once a frame.
+/// Keeps the music playing at the player's music volume (easing in at the start). Call once a frame.
 pub fn music(dt: f32) {
     let target = MUSIC_MAX * VOLUME.with(|c| c.get())[0];
     AUDIO.with(|a| {
@@ -188,11 +192,6 @@ fn add(buf: &mut [f32], start: f32, len: f32, mut voice: impl FnMut(f32) -> f32)
     for i in a..b {
         buf[i] += voice(i as f32 / SR - start);
     }
-}
-
-/// A metallic bell / coin ping: inharmonic partials with a quick decay.
-fn bell(f: f32, t: f32, decay: f32) -> f32 {
-    (sine(f, t) + 0.45 * sine(2.76 * f, t) + 0.2 * sine(5.4 * f, t)) * env(t, 0.002, decay)
 }
 
 /// A soft electric-piano note: a sine with a bright, fast-fading overtone.
@@ -608,9 +607,9 @@ pub fn troop_voice(look: Look) -> Sfx {
         Mammoth => Sfx::MammothCall,
         Elephant => Sfx::Trumpet,
         Pterodactyl | Griffin => Sfx::Wings,
-        Chariot => Sfx::Hooves,
+        Chariot | Ram => Sfx::Hooves, // Ram is the Armoured War Horse
         Firestarter | Naphtha | Wizard | FireLancer | Flamethrower | Balloon => Sfx::Ignite,
-        Catapult | Ram | WarWagon => Sfx::Creak,
+        Catapult | WarWagon => Sfx::Creak,
         Cannon | Artillery => Sfx::Clank,
         Biplane | Tank | Mech | Titan | Jetpack => Sfx::Engine,
         Trooper | CyberKnight | PlasmaTrooper => Sfx::PowerUp,
@@ -710,49 +709,6 @@ fn soften(b: &mut [f32]) {
     }
 }
 
-/// A soft lounge loop: electric piano comping a ii-V-I-VI progression over a walking bass, with
-/// brushes and a light ride cymbal. About 11 seconds, seamless.
-fn lounge() -> Vec<f32> {
-    let beat = 60. / 84.;
-    let swing = beat * 0.66; // the "and" of each beat, swung
-    // (bass notes for the bar, piano voicing)
-    let bars: [([f32; 4], [f32; 4]); 4] = [
-        ([146.8, 174.6, 220.0, 196.0], [349.2, 440.0, 523.3, 659.3]), // Dm9
-        ([98.0, 123.5, 146.8, 138.6], [349.2, 493.9, 659.3, 440.0]),  // G13
-        ([130.8, 164.8, 196.0, 220.0], [329.6, 392.0, 493.9, 587.3]), // Cmaj9
-        ([110.0, 138.6, 164.8, 155.6], [392.0, 554.4, 698.5, 466.2]), // A7b9
-    ];
-    let mut b = buffer(16. * beat + 0.01);
-    let mut n = Noise(1234);
-    for (bar, (bass, chord)) in bars.iter().enumerate() {
-        let t0 = bar as f32 * 4. * beat;
-        for (k, &f) in bass.iter().enumerate() {
-            add(&mut b, t0 + k as f32 * beat, beat, |t| (sine(f, t) + 0.3 * sine(2. * f, t)) * env(t, 0.01, 0.3) * 0.35);
-        }
-        // piano: a long chord on beat 1, a short push on the swung "and" of 2
-        for &f in chord {
-            add(&mut b, t0, 4. * beat, |t| keys(f, t, 1.1) * 0.12);
-            add(&mut b, t0 + beat + swing, 1.5 * beat, |t| keys(f, t, 0.25) * 0.08);
-        }
-        for k in 0..4 {
-            let at = t0 + k as f32 * beat;
-            // ride: on the beat and the swung "and"
-            add(&mut b, at, 0.25, |t| bell(5200., t, 0.05) * 0.03);
-            add(&mut b, at + swing, 0.25, |t| bell(5200., t, 0.04) * 0.02);
-            // brushes on 2 and 4
-            if k % 2 == 1 {
-                let mut lp = 0.;
-                add(&mut b, at, 0.2, |t| {
-                    lp += (n.next() - lp) * 0.3;
-                    lp * env(t, 0.01, 0.06) * 0.12
-                });
-            }
-        }
-    }
-    normalize(&mut b, 0.8);
-    b
-}
-
 /// How loud every recording is made: the RMS of its loudest 50 ms. Levelling by loudness, not by peak,
 /// makes a short click and a long roar sound equally loud (`Sfx::mix` then sets each sound's real volume).
 const LOUDNESS: f32 = 0.25;
@@ -813,10 +769,8 @@ mod tests {
             assert!(!b.is_empty() && b.iter().all(|x| x.is_finite() && x.abs() <= 1.), "{s:?}");
             assert!(b.iter().any(|x| x.abs() > 0.2), "{s:?} is audible");
         }
-        let m = lounge();
-        assert!(m.len() > SR as usize * 10 && m.iter().all(|x| x.is_finite() && x.abs() <= 1.));
-        // the loop must end quietly so it doesn't click when it repeats
-        assert!(m[m.len() - 200..].iter().all(|x| x.abs() < 0.2));
+        let m = pcm(MUSIC);
+        assert!(m.len() > SR as usize * 10 && m.iter().all(|x| x.is_finite() && x.abs() <= 1.), "the music track loads");
         assert_eq!(&wav(&[0.; 4])[..4], b"RIFF");
     }
 
@@ -842,7 +796,7 @@ mod tests {
     #[test]
     fn blob_matches_the_synth() {
         let files = unpack(BLOB);
-        assert_eq!(files.len(), ALL.len() + 1, "sounds.bin is stale: cargo test --release write_sounds -- --ignored");
+        assert_eq!(files.len(), ALL.len(), "sounds.bin is stale: cargo test --release write_sounds -- --ignored");
         for (i, &s) in ALL.iter().enumerate() {
             assert!(files[i] == wav(&synth(s)), "{s:?} changed: cargo test --release write_sounds -- --ignored");
         }
@@ -851,7 +805,7 @@ mod tests {
     #[test]
     #[ignore]
     fn write_sounds() {
-        let files: Vec<Vec<u8>> = ALL.iter().map(|&s| wav(&synth(s))).chain([wav(&lounge())]).collect();
+        let files: Vec<Vec<u8>> = ALL.iter().map(|&s| wav(&synth(s))).collect();
         std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/sfx/sounds.bin"), pack(&files)).unwrap();
     }
 }

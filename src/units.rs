@@ -19,7 +19,7 @@ pub enum Look {
     Pterodactyl, Griffin, Wyvern, Balloon, Biplane, Jetpack,
     // tanks: huge health and little damage; they hold the line and batter the camp
     Mammoth, Elephant, Ram, WarWagon, Titan,
-    Thief, Saboteur, Troll, TrollBoss, BatRider, Warchief, // goblin-only creatures (never troops)
+    Thief, Saboteur, Troll, TrollBoss, BatRider, Warchief, BatteringRam, // goblin-only creatures (never troops)
 }
 
 impl Look {
@@ -80,7 +80,7 @@ pub static KINDS: [[Kind; 6]; 6] = [
         Kind { name: "Catapult", look: Look::Catapult, shot: Shot::Boulder, cost: 600, hp: 600., dmg: 80., range: LONG, cooldown: 2.8, speed: 26., size: 28., color: rgb(150, 110, 75) },
         Kind { name: "Fire Wizard", look: Look::Wizard, shot: Shot::Fire, cost: 176, hp: 187., dmg: 21., range: LONG, cooldown: 1.4, speed: 44., size: 12., color: rgb(150, 70, 170) },
         Kind { name: "Kite Rider", look: Look::Wyvern, shot: Shot::Bomb, cost: 308, hp: 240., dmg: 37., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(90, 130, 100) },
-        Kind { name: "Battering Ram", look: Look::Ram, shot: Shot::Melee, cost: 704, hp: 2403., dmg: 37., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(140, 100, 65) },
+        Kind { name: "Armoured War Horse", look: Look::Ram, shot: Shot::Melee, cost: 704, hp: 2403., dmg: 37., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(140, 100, 65) },
     ],
     [
         Kind { name: "Musketeer", look: Look::Musketeer, shot: Shot::Bullet, cost: 120, hp: 220., dmg: 40., range: LONG, cooldown: 2.0, speed: 42., size: 12., color: rgb(60, 80, 140) },
@@ -95,7 +95,7 @@ pub static KINDS: [[Kind; 6]; 6] = [
         Kind { name: "Riot Guard", look: Look::Riot, shot: Shot::Melee, cost: 520, hp: 900., dmg: 60., range: 6., cooldown: 1.0, speed: 40., size: 16., color: rgb(85, 95, 115) },
         Kind { name: "Field Artillery", look: Look::Artillery, shot: Shot::Shell, cost: 2800, hp: 2200., dmg: 160., range: LONG, cooldown: 2.0, speed: 30., size: 34., color: rgb(115, 145, 95) },
         Kind { name: "Flamethrower", look: Look::Flamethrower, shot: Shot::Fire, cost: 832, hp: 525., dmg: 60., range: LONG, cooldown: 1.4, speed: 44., size: 12., color: rgb(120, 110, 80) },
-        Kind { name: "Biplane", look: Look::Biplane, shot: Shot::Bomb, cost: 1456, hp: 675., dmg: 105., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(120, 140, 90) },
+        Kind { name: "Jet Fighter", look: Look::Biplane, shot: Shot::Bomb, cost: 1456, hp: 675., dmg: 105., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(120, 140, 90) },
         Kind { name: "Tank", look: Look::Tank, shot: Shot::Melee, cost: 3328, hp: 6750., dmg: 105., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(115, 145, 95) },
     ],
     [
@@ -119,6 +119,8 @@ pub static TROLL_BOSS: Kind = Kind { name: "Troll Boss", look: Look::TrollBoss, 
 pub static BAT_RIDER: Kind = Kind { name: "Bat Rider", look: Look::BatRider, shot: Shot::Bomb, cost: 0, hp: 70., dmg: 10., range: 20., cooldown: 1.2, speed: 62., size: 14., color: rgb(80, 60, 90) };
 pub static WARCHIEF: Kind = Kind { name: "Warchief", look: Look::Warchief, shot: Shot::Melee, cost: 0, hp: 420., dmg: 26., range: 8., cooldown: 1.0, speed: 40., size: 18., color: rgb(170, 50, 45) };
 pub static SABOTEUR: Kind = Kind { name: "Saboteur", look: Look::Saboteur, shot: Shot::Melee, cost: 0, hp: 90., dmg: 10., range: 6., cooldown: 1.0, speed: 40., size: 13., color: rgb(150, 95, 50) };
+/// Slow and tough; it hits the casino door `RAM_HIT` times as hard as other goblins.
+pub static BATTERING_RAM: Kind = Kind { name: "Battering Ram", look: Look::BatteringRam, shot: Shot::Melee, cost: 0, hp: 900., dmg: 30., range: 8., cooldown: 1.6, speed: 22., size: 28., color: rgb(120, 85, 55) };
 
 const WOOD: Color = rgb(140, 100, 65);
 const STEEL: Color = rgb(205, 210, 222);
@@ -326,6 +328,7 @@ fn stand_in(look: Look) -> Option<(Look, Extra)> {
         Troll => (Caveman, Extra::None),
         BatRider => (Slinger, Extra::BatWings),
         Warchief => (Knight, Extra::Banner),
+        BatteringRam => (Catapult, Extra::None),
         _ => return None,
     })
 }

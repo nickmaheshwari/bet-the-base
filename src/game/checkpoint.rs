@@ -12,7 +12,8 @@ pub(super) mod unit_kind {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<&'static Kind, D::Error> {
         let name = String::deserialize(d)?;
-        KINDS.iter().flatten().chain([&THIEF, &SABOTEUR, &LEGEND, &TROLL, &TROLL_BOSS, &BAT_RIDER, &WARCHIEF])
+        let name = if name == "Biplane" { "Jet Fighter".to_owned() } else { name }; // renamed after saves held it
+        KINDS.iter().flatten().chain([&THIEF, &SABOTEUR, &LEGEND, &TROLL, &TROLL_BOSS, &BAT_RIDER, &WARCHIEF, &BATTERING_RAM])
             .find(|k| k.name == name).ok_or_else(|| serde::de::Error::custom("unknown unit"))
     }
 }
@@ -46,7 +47,7 @@ impl Game {
         let mut g: Box<Game> = serde_json::from_str(save.run.as_deref()?).ok()?;
         let map = MAPS.get(g.map)?;
         if g.age > LAST_AGE || g.hp <= 0. || !(1..=3).contains(&g.speed)
-            || g.queue.iter().any(|&(i, _)| (3..THIEF_K).contains(&i) || i > WARCHIEF_K)
+            || g.queue.iter().any(|&(i, _)| (3..THIEF_K).contains(&i) || i > RAM_K)
             || g.training.iter().any(|&(era, i, _)| era > LAST_AGE || i >= KINDS[era].len())
             || g.towers.iter().any(|t| t.def >= TOWERS.len() || t.mode >= MODES.len() || t.tiers.iter().any(|&v| v > 3))
             || !g.casino.valid_checkpoint()

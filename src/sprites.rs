@@ -85,6 +85,26 @@ const DICE_CANNON_UPGRADES: [([usize; 2], (&str, &[u8])); 14] = [
     ([3, 2], strip!("upgrades/dice_cannon/dice_cannon_tower_3_2")),
 ];
 
+const CARD_SHARK_SCALE: f32 = 0.95;
+
+#[rustfmt::skip]
+const CARD_SHARK_UPGRADES: [([usize; 2], (&str, &[u8])); 14] = [
+    ([0, 1], strip!("upgrades/card_shark/card_shark_tower_0_1")),
+    ([0, 2], strip!("upgrades/card_shark/card_shark_tower_0_2")),
+    ([0, 3], strip!("upgrades/card_shark/card_shark_tower_0_3")),
+    ([1, 0], strip!("upgrades/card_shark/card_shark_tower_1_0")),
+    ([1, 1], strip!("upgrades/card_shark/card_shark_tower_1_1")),
+    ([1, 2], strip!("upgrades/card_shark/card_shark_tower_1_2")),
+    ([1, 3], strip!("upgrades/card_shark/card_shark_tower_1_3")),
+    ([2, 0], strip!("upgrades/card_shark/card_shark_tower_2_0")),
+    ([2, 1], strip!("upgrades/card_shark/card_shark_tower_2_1")),
+    ([2, 2], strip!("upgrades/card_shark/card_shark_tower_2_2")),
+    ([2, 3], strip!("upgrades/card_shark/card_shark_tower_2_3")),
+    ([3, 0], strip!("upgrades/card_shark/card_shark_tower_3_0")),
+    ([3, 1], strip!("upgrades/card_shark/card_shark_tower_3_1")),
+    ([3, 2], strip!("upgrades/card_shark/card_shark_tower_3_2")),
+];
+
 pub fn load() {
     let logo = Texture2D::from_file_with_format(include_bytes!("../assets/sprites/logo_final.png"), None);
     logo.set_filter(FilterMode::Linear);
@@ -134,6 +154,10 @@ pub fn load() {
         (Key::Legend(HeroKind::Earhart), strip!("amelia_airheart"), 1.35),
         (Key::Legend(HeroKind::Bonnie), strip!("bonnie_parker"), 1.15),
         (Key::Legend(HeroKind::Nova), strip!("nova"), 1.15),
+        (Key::Legend(HeroKind::Lucky), strip!("lucky_sato"), 1.15),
+        (Key::Legend(HeroKind::Raman), strip!("dr_raman"), 1.15),
+        (Key::Legend(HeroKind::Dealer9), strip!("dealer9"), 1.15),
+        (Key::Legend(HeroKind::Luna), strip!("luna_reyes"), 1.15),
         (Key::Unit(Look::Spear, false), strip!("spearman"), 1.),
         (Key::Unit(Look::Spear, true), strip!("goblin_spearman"), 1.),
         (Key::Unit(Look::Hoplite, false), strip!("gladiator"), 1.),
@@ -254,6 +278,39 @@ pub fn load() {
         (Key::Unit(Look::Naphtha, false), strip!("naphtha_slinger"), 1.),
         (Key::Unit(Look::Elephant, false), strip!("war_elephant"), 1.75),
         (Key::Unit(Look::Griffin, false), strip!("griffen_rider"), 1.25),
+        (Key::Unit(Look::Wizard, false), strip!("fire_wizard"), 1.),
+        (Key::Unit(Look::Wyvern, false), strip!("kite_flyer"), 1.25),
+        (Key::Unit(Look::Ram, false), strip!("armoured_horse"), 1.75),
+        (Key::Unit(Look::Musketeer, false), strip!("musketeer"), 1.),
+        (Key::Unit(Look::Swashbuckler, false), strip!("swashbuckler"), 1.),
+        (Key::Unit(Look::Cannon, false), strip!("cannon"), 1.35),
+        (Key::Unit(Look::FireLancer, false), strip!("fire_lancer"), 1.),
+        (Key::Unit(Look::Balloon, false), strip!("balloon_bomber"), 1.25),
+        (Key::Unit(Look::WarWagon, false), strip!("war_wagon"), 1.75),
+        (Key::Unit(Look::Gunner, false), strip!("gunner"), 1.),
+        (Key::Unit(Look::Riot, false), strip!("riot_guard"), 1.),
+        (Key::Unit(Look::Musketeer, true), strip!("goblin_musketeer"), 1.),
+        (Key::Unit(Look::Swashbuckler, true), strip!("goblin_pirate"), 1.),
+        (Key::Unit(Look::Cannon, true), strip!("goblin_siege_tower"), 1.35),
+        (Key::Unit(Look::Gunner, true), strip!("goblin_trooper"), 1.),
+        (Key::Unit(Look::Riot, true), strip!("goblin_brute"), 1.1),
+        (Key::Unit(Look::Artillery, false), strip!("field_artillery"), 1.35),
+        (Key::Unit(Look::Artillery, true), strip!("goblin_junker"), 1.35),
+        (Key::Unit(Look::Flamethrower, false), strip!("flamethrower"), 1.),
+        (Key::Unit(Look::Biplane, false), strip!("jet_fighter"), 1.25),
+        (Key::Unit(Look::Tank, false), strip!("tank"), 1.75),
+        (Key::Unit(Look::Trooper, false), strip!("laser_trooper"), 1.),
+        (Key::Unit(Look::Trooper, true), strip!("goblin_ray_gun_raider"), 1.),
+        (Key::Unit(Look::CyberKnight, false), strip!("cyber_knight"), 1.),
+        (Key::Unit(Look::CyberKnight, true), strip!("goblin_cyborg"), 1.),
+        (Key::Unit(Look::Mech, false), strip!("mech_walker"), 1.35),
+        (Key::Unit(Look::Mech, true), strip!("goblin_scrap_mech"), 1.35),
+        (Key::Unit(Look::PlasmaTrooper, false), strip!("plasma_trooper"), 1.),
+        (Key::Unit(Look::Jetpack, false), strip!("jetpack_trooper"), 1.25),
+        (Key::Unit(Look::Titan, false), strip!("titan_walker"), 1.75),
+        (Key::Unit(Look::BatteringRam, true), strip!("goblin_battering_ram"), 1.6),
+        (Key::Tower(crate::towers::JESTER), strip!("jester"), 1.),
+        (Key::Tower(crate::towers::GUNSLINGER), strip!("gunslinger"), 1.),
         (Key::Tower(0), strip!("dealer_tower"), 1.),
         (Key::Tower(1), strip!("dice_cannon_tower"), DICE_CANNON_SCALE),
         (Key::Tower(2), strip!("slot_machine_tower"), 1.),
@@ -262,7 +319,7 @@ pub fn load() {
         (Key::Tower(5), strip!("roulette_wheel_tower"), 1.05),
         (Key::Tower(6), strip!("lady_luck_tower"), 1.),
         (Key::Tower(7), strip!("pitboss_tower"), 1.),
-        (Key::Tower(8), strip!("card_shark_tower"), 0.95),
+        (Key::Tower(8), strip!("card_shark_tower"), CARD_SHARK_SCALE),
         (Key::Tower(9), strip!("croupier_tower"), 1.),
         (Key::Tower(10), strip!("oracle_tower"), 1.),
         (Key::Tower(13), strip!("mobster_tower"), 1.),
@@ -276,7 +333,11 @@ pub fn load() {
         for (key, (name, png), scale) in list {
             s.push(Slot { key, png, frames: frames_of(name), scale, sheet: None });
         }
-        for (def, scale, upgrades) in [(0, 1., DEALER_UPGRADES), (1, DICE_CANNON_SCALE, DICE_CANNON_UPGRADES)] {
+        for (def, scale, upgrades) in [
+            (0, 1., DEALER_UPGRADES),
+            (1, DICE_CANNON_SCALE, DICE_CANNON_UPGRADES),
+            (8, CARD_SHARK_SCALE, CARD_SHARK_UPGRADES),
+        ] {
             for (tiers, (_, png)) in upgrades {
                 s.push(Slot { key: Key::TowerUpgrade(def, tiers), png, frames: 8., scale, sheet: None });
             }
