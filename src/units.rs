@@ -50,54 +50,59 @@ pub struct Kind {
     pub color: Color,
 }
 
+/// How far every ranged fighter shoots, edge to edge (user request): it stands 3 times as far from its target
+/// as two clubs do from each other. They fight with their middles 14 + 6 + 14 = 34 apart, so 102 for a
+/// slinger (12) and a club (14).
+pub const LONG: f32 = 3. * 34. - 12. - 14.;
+
 /// Each era's six troops, one per role: ranged, melee, cavalry/siege, fire, flyer, tank.
 #[rustfmt::skip]
 pub static KINDS: [[Kind; 6]; 6] = [
     [
-        Kind { name: "Rock Slinger", look: Look::Slinger, shot: Shot::Rock, cost: 15, hp: 55., dmg: 9., range: 150., cooldown: 1.3, speed: 42., size: 12., color: rgb(160, 120, 80) },
+        Kind { name: "Rock Slinger", look: Look::Slinger, shot: Shot::Rock, cost: 15, hp: 55., dmg: 9., range: LONG, cooldown: 1.3, speed: 42., size: 12., color: rgb(160, 120, 80) },
         Kind { name: "Club Caveman", look: Look::Caveman, shot: Shot::Melee, cost: 25, hp: 120., dmg: 18., range: 6., cooldown: 1.0, speed: 46., size: 14., color: rgb(175, 115, 75) },
         Kind { name: "Dino Rider", look: Look::DinoRider, shot: Shot::Melee, cost: 100, hp: 300., dmg: 44., range: 8., cooldown: 1.1, speed: 58., size: 26., color: rgb(125, 165, 95) },
-        Kind { name: "Firestarter", look: Look::Firestarter, shot: Shot::Fire, cost: 40, hp: 70., dmg: 8., range: 110., cooldown: 1.4, speed: 44., size: 12., color: rgb(215, 110, 50) },
+        Kind { name: "Firestarter", look: Look::Firestarter, shot: Shot::Fire, cost: 40, hp: 70., dmg: 8., range: LONG, cooldown: 1.4, speed: 44., size: 12., color: rgb(215, 110, 50) },
         Kind { name: "Pterodactyl Rider", look: Look::Pterodactyl, shot: Shot::Bomb, cost: 70, hp: 90., dmg: 14., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(150, 120, 160) },
         Kind { name: "Woolly Mammoth", look: Look::Mammoth, shot: Shot::Melee, cost: 160, hp: 900., dmg: 14., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(130, 95, 70) },
     ],
     [
-        Kind { name: "Spear Thrower", look: Look::Spear, shot: Shot::Javelin, cost: 30, hp: 90., dmg: 15., range: 170., cooldown: 1.25, speed: 43., size: 12., color: rgb(190, 140, 90) },
+        Kind { name: "Spear Thrower", look: Look::Spear, shot: Shot::Javelin, cost: 30, hp: 90., dmg: 15., range: LONG, cooldown: 1.25, speed: 43., size: 12., color: rgb(190, 140, 90) },
         Kind { name: "Hoplite", look: Look::Hoplite, shot: Shot::Melee, cost: 55, hp: 220., dmg: 26., range: 8., cooldown: 1.0, speed: 42., size: 15., color: rgb(170, 60, 55) },
         Kind { name: "Chariot", look: Look::Chariot, shot: Shot::Melee, cost: 260, hp: 480., dmg: 55., range: 10., cooldown: 1.2, speed: 50., size: 30., color: rgb(190, 145, 70) },
-        Kind { name: "Naphtha Slinger", look: Look::Naphtha, shot: Shot::Fire, cost: 88, hp: 128., dmg: 15., range: 120., cooldown: 1.4, speed: 44., size: 12., color: rgb(200, 120, 60) },
+        Kind { name: "Naphtha Slinger", look: Look::Naphtha, shot: Shot::Fire, cost: 88, hp: 128., dmg: 15., range: LONG, cooldown: 1.4, speed: 44., size: 12., color: rgb(200, 120, 60) },
         Kind { name: "Griffin Rider", look: Look::Griffin, shot: Shot::Bomb, cost: 154, hp: 165., dmg: 26., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(200, 160, 90) },
         Kind { name: "War Elephant", look: Look::Elephant, shot: Shot::Melee, cost: 352, hp: 1647., dmg: 26., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(150, 150, 160) },
     ],
     [
-        Kind { name: "Archer", look: Look::Archer, shot: Shot::Arrow, cost: 60, hp: 140., dmg: 22., range: 190., cooldown: 1.2, speed: 44., size: 12., color: rgb(105, 140, 95) },
+        Kind { name: "Archer", look: Look::Archer, shot: Shot::Arrow, cost: 60, hp: 140., dmg: 22., range: LONG, cooldown: 1.2, speed: 44., size: 12., color: rgb(105, 140, 95) },
         Kind { name: "Knight", look: Look::Knight, shot: Shot::Melee, cost: 110, hp: 320., dmg: 38., range: 6., cooldown: 1.0, speed: 42., size: 15., color: rgb(115, 125, 165) },
-        Kind { name: "Catapult", look: Look::Catapult, shot: Shot::Boulder, cost: 600, hp: 600., dmg: 80., range: 240., cooldown: 2.8, speed: 26., size: 28., color: rgb(150, 110, 75) },
-        Kind { name: "Fire Wizard", look: Look::Wizard, shot: Shot::Fire, cost: 176, hp: 187., dmg: 21., range: 170., cooldown: 1.4, speed: 44., size: 12., color: rgb(150, 70, 170) },
+        Kind { name: "Catapult", look: Look::Catapult, shot: Shot::Boulder, cost: 600, hp: 600., dmg: 80., range: LONG, cooldown: 2.8, speed: 26., size: 28., color: rgb(150, 110, 75) },
+        Kind { name: "Fire Wizard", look: Look::Wizard, shot: Shot::Fire, cost: 176, hp: 187., dmg: 21., range: LONG, cooldown: 1.4, speed: 44., size: 12., color: rgb(150, 70, 170) },
         Kind { name: "Kite Rider", look: Look::Wyvern, shot: Shot::Bomb, cost: 308, hp: 240., dmg: 37., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(90, 130, 100) },
         Kind { name: "Battering Ram", look: Look::Ram, shot: Shot::Melee, cost: 704, hp: 2403., dmg: 37., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(140, 100, 65) },
     ],
     [
-        Kind { name: "Musketeer", look: Look::Musketeer, shot: Shot::Bullet, cost: 120, hp: 220., dmg: 40., range: 220., cooldown: 2.0, speed: 42., size: 12., color: rgb(60, 80, 140) },
+        Kind { name: "Musketeer", look: Look::Musketeer, shot: Shot::Bullet, cost: 120, hp: 220., dmg: 40., range: LONG, cooldown: 2.0, speed: 42., size: 12., color: rgb(60, 80, 140) },
         Kind { name: "Swashbuckler", look: Look::Swashbuckler, shot: Shot::Melee, cost: 240, hp: 520., dmg: 50., range: 7., cooldown: 0.9, speed: 46., size: 15., color: rgb(165, 50, 60) },
-        Kind { name: "Cannon", look: Look::Cannon, shot: Shot::Shell, cost: 1300, hp: 1100., dmg: 130., range: 250., cooldown: 2.6, speed: 24., size: 30., color: rgb(130, 95, 60) },
-        Kind { name: "Fire Lancer", look: Look::FireLancer, shot: Shot::Fire, cost: 384, hp: 303., dmg: 35., range: 130., cooldown: 1.4, speed: 44., size: 12., color: rgb(190, 80, 50) },
+        Kind { name: "Cannon", look: Look::Cannon, shot: Shot::Shell, cost: 1300, hp: 1100., dmg: 130., range: LONG, cooldown: 2.6, speed: 24., size: 30., color: rgb(130, 95, 60) },
+        Kind { name: "Fire Lancer", look: Look::FireLancer, shot: Shot::Fire, cost: 384, hp: 303., dmg: 35., range: LONG, cooldown: 1.4, speed: 44., size: 12., color: rgb(190, 80, 50) },
         Kind { name: "Balloon Bomber", look: Look::Balloon, shot: Shot::Bomb, cost: 672, hp: 390., dmg: 61., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(200, 80, 70) },
         Kind { name: "War Wagon", look: Look::WarWagon, shot: Shot::Melee, cost: 1536, hp: 3897., dmg: 61., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(120, 90, 60) },
     ],
     [
-        Kind { name: "Gunner", look: Look::Gunner, shot: Shot::Bullet, cost: 260, hp: 330., dmg: 14., range: 210., cooldown: 0.35, speed: 48., size: 13., color: rgb(110, 140, 90) },
+        Kind { name: "Gunner", look: Look::Gunner, shot: Shot::Bullet, cost: 260, hp: 330., dmg: 14., range: LONG, cooldown: 0.35, speed: 48., size: 13., color: rgb(110, 140, 90) },
         Kind { name: "Riot Guard", look: Look::Riot, shot: Shot::Melee, cost: 520, hp: 900., dmg: 60., range: 6., cooldown: 1.0, speed: 40., size: 16., color: rgb(85, 95, 115) },
-        Kind { name: "Field Artillery", look: Look::Artillery, shot: Shot::Shell, cost: 2800, hp: 2200., dmg: 160., range: 230., cooldown: 2.0, speed: 30., size: 34., color: rgb(115, 145, 95) },
-        Kind { name: "Flamethrower", look: Look::Flamethrower, shot: Shot::Fire, cost: 832, hp: 525., dmg: 60., range: 130., cooldown: 1.4, speed: 44., size: 12., color: rgb(120, 110, 80) },
+        Kind { name: "Field Artillery", look: Look::Artillery, shot: Shot::Shell, cost: 2800, hp: 2200., dmg: 160., range: LONG, cooldown: 2.0, speed: 30., size: 34., color: rgb(115, 145, 95) },
+        Kind { name: "Flamethrower", look: Look::Flamethrower, shot: Shot::Fire, cost: 832, hp: 525., dmg: 60., range: LONG, cooldown: 1.4, speed: 44., size: 12., color: rgb(120, 110, 80) },
         Kind { name: "Biplane", look: Look::Biplane, shot: Shot::Bomb, cost: 1456, hp: 675., dmg: 105., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(120, 140, 90) },
         Kind { name: "Tank", look: Look::Tank, shot: Shot::Melee, cost: 3328, hp: 6750., dmg: 105., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(115, 145, 95) },
     ],
     [
-        Kind { name: "Laser Trooper", look: Look::Trooper, shot: Shot::Laser, cost: 550, hp: 650., dmg: 30., range: 240., cooldown: 0.3, speed: 50., size: 13., color: rgb(225, 230, 240) },
+        Kind { name: "Laser Trooper", look: Look::Trooper, shot: Shot::Laser, cost: 550, hp: 650., dmg: 30., range: LONG, cooldown: 0.3, speed: 50., size: 13., color: rgb(225, 230, 240) },
         Kind { name: "Cyber Knight", look: Look::CyberKnight, shot: Shot::Melee, cost: 1100, hp: 1800., dmg: 120., range: 8., cooldown: 0.8, speed: 48., size: 16., color: rgb(70, 75, 95) },
-        Kind { name: "Mech Walker", look: Look::Mech, shot: Shot::Plasma, cost: 6000, hp: 4800., dmg: 320., range: 260., cooldown: 1.8, speed: 30., size: 34., color: rgb(150, 160, 180) },
-        Kind { name: "Plasma Trooper", look: Look::PlasmaTrooper, shot: Shot::Fire, cost: 1760, hp: 1050., dmg: 120., range: 190., cooldown: 1.4, speed: 44., size: 12., color: rgb(240, 120, 70) },
+        Kind { name: "Mech Walker", look: Look::Mech, shot: Shot::Plasma, cost: 6000, hp: 4800., dmg: 320., range: LONG, cooldown: 1.8, speed: 30., size: 34., color: rgb(150, 160, 180) },
+        Kind { name: "Plasma Trooper", look: Look::PlasmaTrooper, shot: Shot::Fire, cost: 1760, hp: 1050., dmg: 120., range: LONG, cooldown: 1.4, speed: 44., size: 12., color: rgb(240, 120, 70) },
         Kind { name: "Jetpack Trooper", look: Look::Jetpack, shot: Shot::Bomb, cost: 3080, hp: 1350., dmg: 210., range: 22., cooldown: 1.6, speed: 56., size: 16., color: rgb(200, 205, 220) },
         Kind { name: "Titan Walker", look: Look::Titan, shot: Shot::Melee, cost: 7040, hp: 13500., dmg: 210., range: 8., cooldown: 1.5, speed: 26., size: 32., color: rgb(150, 160, 180) },
     ],

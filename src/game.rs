@@ -42,7 +42,6 @@ const LAST_AGE: usize = AGES.len() - 1;
 const EVOLVE_XP: [i32; 5] = [1_200, 9_000, 40_000, 175_000, 1_100_000];
 const CASINO_HP: [f32; 6] = [600., 900., 1300., 1900., 2700., 4000.];
 const GAP: f32 = 4.;
-const CLOSE: f32 = 5.; // the two front lines fight this far apart, whatever their weapons (within every melee reach)
 const FIG: f32 = 1.05; // battlefield figure scale (troops read well next to towers)
 /// Troops (not goblins, which share `KINDS`) get this (hp, damage) boost so they compete with towers.
 const TROOP_BUFF: (f32, f32) = (2.25, 1.85);
@@ -136,7 +135,7 @@ pub static UNIQUES: [(usize, &Kind, u32, u32, usize, &str); 5] = [
 const CANCEL_BACK: f32 = 0.8; // part of the price refunded when an order is cancelled
 const CAMP_FRONT: f32 = 30.; // troops stop this far before the camp door
 const HOLD_MIN: f32 = 150.; // the hold line can't come closer to the casino door than this
-const RUSH_R: f32 = 160.; // short-range troops this close to the front push past ranged ones in a fight
+const RUSH_R: f32 = 160.; // a short-range troop second in line pushes past the ranged one ahead when it's this close to the front
 const CAMP_REACH: f32 = 220.; // camp archers hit troops this close
 const SIEGE_TIME: f32 = 30.; // seconds troops get to smash the camp after a wave
 const CHARGE: f32 = 3.; // troops run this much faster with nothing in their way during a siege
@@ -222,8 +221,6 @@ pub struct Attack { pub from: f32, pub to: f32, pub dmg: f32, pub kind: &'static
 /// Army order is spawn order, so army[i-1] is always directly ahead of army[i].
 /// Flyers break the queue: they pass over everything, bomb what's below them, block nobody, and only
 /// ranged attackers can hit them.
-/// Everyone on the ground closes in to hand-to-hand distance: ranged fighters shoot on the way there, and
-/// over the shoulders of whoever is in front of them.
 pub fn step_side(army: &mut [Fighter], foes: &[Fighter], dir: f32, dt: f32, out: &mut Vec<Attack>) {
     step_line(army, foes, dir, dt, None, out);
 }
@@ -256,9 +253,8 @@ fn step_line(army: &mut [Fighter], foes: &[Fighter], dir: f32, dt: f32, hold: Op
         f.flash = (f.flash - dt).max(0.);
         f.slow_t -= dt;
         let to_hold = hold.filter(|_| !flies).map_or(f32::INFINITY, |h| (h[i] - f.x) * dir); // flyers ignore it
-        let to_foe = foe.filter(|_| !flies).map_or(f32::INFINITY, |e| reach(e) - CLOSE);
-        let room = (gap - GAP).min(to_hold).min(to_foe);
-        f.moving = flies || room > 0.01;
+        let room = (gap - GAP).min(to_hold);
+        f.moving = flies || (target.is_none() && room > 0.01);
         let rally = if f.rallied { RALLY } else { 1. };
         if f.moving {
             let slow = if f.slow_t > 0. { 1. - f.slow } else { 1. };
@@ -508,7 +504,6 @@ pub struct Game {
     #[serde(with = "checkpoint::legends")]
     legends: [u8; HEROES.len()], // legends won at the casino and not yet sent (index into `HEROES`)
     spell: Option<(HeroKind, f32)>, // a legend's power that is running, and its seconds left
-    melee_front: bool,          // player option: short-range troops line up, and fight, in front
     auto_start: bool,           // player option: waves start themselves after a short break
     pick_legend: u32,           // legend prizes waiting for the player to choose which legend
     #[serde(skip)]
@@ -548,7 +543,7 @@ impl Game {
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
             towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(),
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, fast_forward: false, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
-            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, hold: None, hold_drag: None, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, art_for: None, drag: None, melee_front: true, auto_start: false, new_hero: false, page: 0,
+            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, hold: None, hold_drag: None, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, art_for: None, drag: None, auto_start: false, new_hero: false, page: 0,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
             save_timer: 0.,
         }
@@ -1050,12 +1045,14 @@ impl Game {
 
         let mut ours = vec![];
         let mut theirs = vec![];
+        let mut press = false;
         if self.retreat {
             self.march_home(dt);
         } else {
-            self.rush(); // may change the order, so before anything goes by index
             let before: Vec<f32> = self.units.iter().map(|u| u.x).collect();
-            let limits = self.march_limits();
+            self.rush();
+            let limits;
+            (limits, press) = self.march_limits();
             let hold = self.wave_live.then_some(&limits[..]); // a siege charges past it
             step_line(&mut self.units, &self.enemies, 1., dt, hold, &mut ours);
             let charge = if self.siege.is_some() && self.enemies.is_empty() { CHARGE } else { 1. };
@@ -1072,6 +1069,10 @@ impl Game {
             e.rallied = chiefs.iter().any(|&c| (c - e.x).abs() <= RALLY_R);
         }
         step_side(&mut self.enemies, &self.units, -1., dt, &mut theirs);
+        if let Some(e) = self.enemies.iter_mut().find(|e| press && !e.kind.look.flies()) {
+            e.x -= e.speed * if e.slow_t > 0. { 1. - e.slow } else { 1. } * if e.rallied { RALLY } else { 1. } * dt;
+            e.moving = true;
+        }
         let streak = if self.casino.on_fire() { 2. } else { 1. }; // hot streak: double damage for troops and legends too
         let miracle = if self.spell_on(HeroKind::Joan) { 1.5 } else { 1. };
         for a in &mut ours {
@@ -1301,9 +1302,6 @@ impl Game {
 
     /// Pulled-back troops appear at the casino door, lined up in their marching order.
     fn march_home(&mut self, dt: f32) {
-        if self.melee_front {
-            self.units.sort_by_key(|u| u.kind.shot != Shot::Melee); // keeps the player's order within each half
-        }
         let xs = self.home_x();
         for (u, x) in self.units.iter_mut().zip(xs) {
             // teleport: walking back could still be underway when the next wave starts
@@ -1669,8 +1667,8 @@ impl Game {
         (edge - shooter).max((near + edge) / 2.).min(self.doorway()).max(HOLD_MIN)
     }
 
-    /// The furthest the automatic hold line and troops stepping ahead of it go: goblins need room to come out
-    /// of the camp and queue behind the fight.
+    /// The furthest troops can stand without goblins stopping to shoot in the camp's doorway, which would
+    /// block the ones behind.
     fn doorway(&self) -> f32 {
         let reach = KINDS[goblin_age(self.wave)][..3].iter().map(|k| k.range).fold(0., f32::max);
         self.track.len() - reach - 80.
@@ -1681,37 +1679,65 @@ impl Game {
         self.units.iter().filter(|u| !u.kind.look.flies()).map(|u| (u.x + u.size, u)).max_by(|a, b| a.0.total_cmp(&b.0))
     }
 
-    /// In a fight, the first short-range troop stuck behind ranged ones takes the lead and pushes past them,
-    /// instead of standing idle at their backs (if the player wants melee in front, `melee_front`).
+    /// In a fight, a short-range troop that's second in line, right behind a ranged one, pushes past it to
+    /// take the lead. Any further back, it keeps its place (user request).
     fn rush(&mut self) {
         let Some(e) = self.enemies.iter().find(|e| !e.kind.look.flies()) else { return };
         let Some((front, u)) = self.vanguard() else { return };
-        if !self.melee_front || !self.wave_live || e.x - e.size - front > u.kind.range.max(e.kind.range) {
+        if !self.wave_live || e.x - e.size - front > u.kind.range.max(e.kind.range) {
             return;
         }
-        let ground = |u: &Fighter| !u.kind.look.flies();
-        let lead = self.units.iter().position(ground);
-        let melee = self.units.iter().position(|u| ground(u) && u.kind.shot == Shot::Melee && front - u.x < RUSH_R);
-        if let (Some(lead), Some(melee)) = (lead, melee) {
-            // only past ranged troops: behind another short-range one there's no room to fight anyway
-            if self.units[lead..melee].iter().all(|u| !ground(u) || u.kind.shot != Shot::Melee) {
-                self.units[lead..=melee].rotate_right(1);
+        let mut line = (0..self.units.len()).filter(|&i| !self.units[i].kind.look.flies());
+        if let (Some(lead), Some(second)) = (line.next(), line.next()) {
+            let (a, b) = (&self.units[lead], &self.units[second]);
+            if a.kind.shot != Shot::Melee && b.kind.shot == Shot::Melee && front - b.x < RUSH_R {
+                self.units[lead..=second].rotate_right(1);
             }
         }
     }
 
-    /// How far each troop may march: the hold line. A short-range troop in the lead stands in front of the
-    /// ranged ones, even when they're already at the flag. Troops never walk back.
-    fn march_limits(&self) -> Vec<f32> {
+    /// How far each troop may march: the hold line, or past it when a goblin is shooting the front troop and
+    /// stepping out would get this one close enough to hit it (the others stay put). Troops never walk back,
+    /// so they step out at most the goblin's range from the line and never into the camp's doorway: they
+    /// can't creep up to the camp. The flag is true when the troop in the lead is short-range and can't get at
+    /// the shooter, or nobody can: then it has to walk in closer instead of picking troops off from out of reach.
+    fn march_limits(&self) -> (Vec<f32>, bool) {
         let line = self.hold_line();
         let mut limits = vec![line; self.units.len()];
-        let ground = |u: &&Fighter| !u.kind.look.flies();
-        if let Some(lead) = self.units.iter().position(|u| ground(&u) && u.kind.shot == Shot::Melee).filter(|&i| !self.units[..i].iter().any(|u| ground(&u))) {
-            let ranged = self.units.iter().filter(ground).filter(|u| u.kind.shot != Shot::Melee);
+        let Some((front, _)) = self.vanguard() else { return (limits, false) };
+        // a short-range troop in the lead stands in front of the ranged ones, even when they're at the flag
+        let lead = self.units.iter().position(|u| !u.kind.look.flies()).expect("there's a ground troop");
+        if self.units[lead].kind.shot == Shot::Melee {
+            let ranged = self.units.iter().filter(|u| !u.kind.look.flies() && u.kind.shot != Shot::Melee);
             let slot = ranged.map(|u| u.x + u.size + GAP + self.units[lead].size).fold(line, f32::max);
             limits[lead] = line.max(slot.min(self.doorway()));
         }
-        limits
+        let Some(e) = self.enemies.iter().find(|e| !e.kind.look.flies()) else { return (limits, false) };
+        let edge = e.x - e.size;
+        if e.kind.shot == Shot::Melee || !self.wave_live || edge - front > e.kind.range {
+            return (limits, false);
+        }
+        let leash = line.max((line + e.kind.range).min(self.doorway()));
+        let mut room = f32::INFINITY; // how far up the troops ahead leave space
+        let (mut answered, mut press) = (false, false);
+        for (u, limit) in self.units.iter().zip(&mut limits).filter(|(u, _)| !u.kind.look.flies()) {
+            let need = edge - u.kind.range - u.size; // where it has to stand to hit the goblin
+            let end = if need <= u.x {
+                answered = true;
+                u.x
+            } else if need <= leash.min(room - u.size) {
+                answered = true;
+                *limit = limit.max(need + 1.);
+                need
+            } else {
+                limit.min(room - u.size).max(u.x)
+            };
+            room = end - u.size - GAP;
+            if u.id == self.units[lead].id && u.kind.shot == Shot::Melee && !answered {
+                press = true; // ranged troops trading shots over its head doesn't count
+            }
+        }
+        (limits, press || !answered)
     }
 
     /// Dragging the hold flag moves it along the road; a tap puts it back on automatic.
@@ -3081,23 +3107,18 @@ impl Game {
             text_c(&format!("Cashing out now banks {} chips.", chips_for(self.wave, MAPS[self.map].chip_mul)), W / 2., y + 76., 17., rgb(120, 90, 95));
             let status = if save.failed { "Save failed. Check available storage and retry." } else { "Progress saved. Continue from the main menu." };
             text_c(status, W / 2., y + 98., 15., rgb(120, 90, 95));
-            if button(Rect::new(x + 30., y + 112., w - 60., 34.), "Resume (P)", true, m, GREEN_C, CREAM, 20.) {
+            if button(Rect::new(x + 30., y + 118., w - 60., 40.), "Resume (P)", true, m, GREEN_C, CREAM, 20.) {
                 self.paused = false;
             }
-            let (label, fill, ink) = if self.melee_front { ("Melee in the front line: On", GREEN_C, CREAM) } else { ("Melee in the front line: Off", PILL, CREAM) };
-            if button(Rect::new(x + 30., y + 154., w - 60., 34.), label, true, m, fill, ink, 18.) {
-                self.melee_front = !self.melee_front;
-                self.checkpoint(save);
-            }
-            if button(Rect::new(x + 30., y + 196., w - 60., 34.), "Save & Main Menu", true, m, TEAL, CREAM, 20.) && self.checkpoint(save) {
+            if button(Rect::new(x + 30., y + 166., w - 60., 40.), "Save & Main Menu", true, m, TEAL, CREAM, 20.) && self.checkpoint(save) {
                 return Exit::Menu;
             }
-            if button(Rect::new(x + 30., y + 238., w - 60., 34.), "Cash out & end run", true, m, RED_C, CREAM, 20.) {
+            if button(Rect::new(x + 30., y + 214., w - 60., 40.), "Cash out & end run", true, m, RED_C, CREAM, 20.) {
                 self.end_run(save, true);
             }
             // volume: music, casino and shop sounds, and the (quieter) battle sounds
-            title_c("Volume", W / 2., y + 300., 22., DARK);
-            crate::menu::volume_sliders(save, x, y + 312., w, m);
+            title_c("Volume", W / 2., y + 290., 22., DARK);
+            crate::menu::volume_sliders(save, x, y + 306., w, m);
         }
         Exit::Stay
     }
@@ -3314,74 +3335,115 @@ mod tests {
     }
 
     #[test]
-    fn everyone_closes_in_to_hand_to_hand_distance() {
-        // every pairing of the first era's ground fighters: nobody stands off, and both sides land hits
-        for (ours, theirs) in (0..4).flat_map(|a| (0..3).map(move |b| (&KINDS[0][a], &KINDS[0][b]))).filter(|(a, _)| !a.look.flies()) {
-            let mut a = vec![Fighter::new(1, ours, 100.)];
-            let mut b = vec![Fighter::new(2, theirs, 500.)];
-            let (mut hits, mut back) = (vec![], vec![]);
-            for _ in 0..1000 {
-                step_side(&mut a, &b, 1., 0.02, &mut hits);
-                step_side(&mut b, &a, -1., 0.02, &mut back);
-            }
-            let gap = (b[0].x - b[0].size) - (a[0].x + a[0].size);
-            assert!((0. ..=CLOSE + 0.1).contains(&gap), "{} and {}: {gap}", ours.name, theirs.name);
-            assert!(!hits.is_empty() && !back.is_empty() && !a[0].moving && !b[0].moving);
-        }
-    }
-
-    #[test]
-    fn ranged_troops_shoot_over_the_front_line() {
-        let mut units = vec![Fighter::new(1, &KINDS[0][1], 400.), Fighter::new(2, &KINDS[0][0], 370.)];
-        let foes = vec![Fighter::new(3, &KINDS[0][1], 432.)];
-        let mut out = vec![];
-        step_side(&mut units, &foes, 1., 0.02, &mut out);
-        assert_eq!(out.len(), 2, "the club and the slinger behind it both attack");
-    }
-
-    #[test]
-    fn melee_front_option_lines_up_short_range_troops_first() {
+    fn held_troops_step_out_to_a_goblin_shooting_them_and_stay() {
         let mut g = Game::new(0, &Save::default());
-        for kind in [0, 1, 0, 1] {
+        g.start_wave();
+        g.queue.clear();
+        g.hold = Some(400.);
+        g.spawn_troop(0, 1);
+        (g.units[0].x, g.units[0].hp, g.units[0].max_hp) = (400., 1e6, 1e6);
+        g.spawn_enemy(1, false);
+        (g.enemies[0].x, g.enemies[0].hp) = (560., 1e6);
+        g.enemies[0].kind = &KINDS[0][0]; // a slinger
+        g.enemies[0].size = KINDS[0][0].size;
+        for _ in 0..400 {
+            g.update(0.02);
+        }
+        assert!(g.units[0].x > 450., "it goes out to the slinger ({})", g.units[0].x);
+        assert!(g.enemies[0].hp < 1e6 - 1., "and hits it");
+
+        // the slinger dies; another goblin far up the road keeps the wave going
+        g.enemies.clear();
+        g.spawn_enemy(0, false);
+        g.enemies[0].speed = 0.;
+        g.enemies[0].x = 800.;
+        let at = g.units[0].x;
+        for _ in 0..400 {
+            g.update(0.02);
+        }
+        assert_eq!(g.units[0].x, at, "it neither walks back nor marches on");
+    }
+
+    #[test]
+    fn long_range_is_three_times_melee_distance() {
+        // how far apart (middle to middle) a first-era pair ends up when both walk at each other
+        let apart = |ours: &'static Kind, theirs: &'static Kind| {
+            let (mut a, mut b) = (vec![Fighter::new(1, ours, 100.)], vec![Fighter::new(2, theirs, 600.)]);
+            for _ in 0..2000 {
+                step_side(&mut a, &b, 1., 0.01, &mut vec![]);
+                step_side(&mut b, &a, -1., 0.01, &mut vec![]);
+            }
+            b[0].x - a[0].x
+        };
+        let (slinger, club) = (&KINDS[0][0], &KINDS[0][1]);
+        let melee = apart(club, club);
+        let mut a = vec![Fighter::new(1, slinger, 100.)];
+        let still = vec![Fighter::new(2, club, 600.)];
+        for _ in 0..2000 {
+            step_side(&mut a, &still, 1., 0.01, &mut vec![]);
+        }
+        let long = still[0].x - a[0].x;
+        assert!((long / melee - 3.).abs() < 0.1, "{long} vs {melee}");
+        for k in KINDS.iter().flatten().filter(|k| !matches!(k.shot, Shot::Melee | Shot::Bomb)) {
+            assert_eq!(k.range, slinger.range, "{}", k.name);
+        }
+    }
+
+    #[test]
+    fn only_troops_that_can_hit_the_shooter_step_out() {
+        let mut g = Game::new(0, &Save::default());
+        g.start_wave();
+        g.queue.clear();
+        g.hold = Some(400.);
+        for (i, kind) in [1, 0, 1].into_iter().enumerate() { // club, slinger, club
             g.spawn_troop(0, kind);
+            let u = g.units.last_mut().unwrap();
+            (u.x, u.hp, u.max_hp) = (400. - 32. * i as f32, 1e6, 1e6);
         }
-        let ids = |g: &Game| g.units.iter().map(|u| u.id).collect::<Vec<_>>();
-        let bought = ids(&g);
-        g.melee_front = false;
-        g.update(0.02);
-        assert_eq!(ids(&g), bought, "off: the player's order stands");
-        g.melee_front = true;
-        g.update(0.02);
-        assert_eq!(ids(&g), [bought[1], bought[3], bought[0], bought[2]]);
-        assert!(g.units[0].x > g.units[1].x && g.units[1].x > g.units[2].x);
+        g.spawn_enemy(0, false);
+        (g.enemies[0].x, g.enemies[0].hp) = (560., 1e6);
+        for _ in 0..400 {
+            g.update(0.02);
+        }
+        let x: Vec<f32> = g.units.iter().map(|u| u.x).collect();
+        let edge = g.enemies[0].x - g.enemies[0].size;
+        assert!(x[0] > 450. && edge - (x[0] + 14.) <= 6., "the front club goes out and reaches it ({x:?})");
+        assert!((x[1] - (edge - KINDS[0][0].range - 12.)).abs() < 2., "the slinger moves up just into range ({x:?})");
+        assert!(x[2] < x[1] && x[2] <= 400., "the second club can't get at it, so it stays behind the flag ({x:?})");
     }
 
     #[test]
-    fn short_range_troops_push_past_ranged_ones_to_fight() {
-        for goblin in [0, 1] { // a slinger, a club
-            let mut g = Game::new(0, &Save::default());
-            g.start_wave();
-            g.queue.clear();
-            g.hold = Some(400.);
-            for (i, kind) in [0, 0, 1].into_iter().enumerate() { // two slingers, then a club
-                g.spawn_troop(0, kind);
-                let u = g.units.last_mut().unwrap();
-                (u.x, u.hp, u.max_hp) = (400. - 30. * i as f32, 1e6, 1e6);
+    fn short_range_troops_push_past_ranged_ones_only_from_second_in_line() {
+        for goblin in [0, 1] { // a slinger that keeps its distance, a club that walks up
+            for line in [[0, 1, 0], [0, 0, 1]] { // the club (1) second in line, then third
+                let mut g = Game::new(0, &Save::default());
+                g.start_wave();
+                g.queue.clear();
+                g.hold = Some(400.);
+                for (i, kind) in line.into_iter().enumerate() {
+                    g.spawn_troop(0, kind);
+                    let u = g.units.last_mut().unwrap();
+                    (u.x, u.hp, u.max_hp) = (400. - 30. * i as f32, 1e6, 1e6);
+                }
+                g.spawn_enemy(goblin, false);
+                (g.enemies[0].x, g.enemies[0].hp) = (560., 1e6);
+                for _ in 0..400 {
+                    g.update(0.02);
+                }
+                let e = &g.enemies[0];
+                if line[1] == 1 {
+                    let club = &g.units[0];
+                    assert!(club.kind.shot == Shot::Melee, "the club takes the lead");
+                    assert!((e.x - e.size) - (club.x + club.size) <= club.kind.range, "and gets to goblin {goblin}: {} vs {}", club.x, e.x);
+                } else {
+                    assert!(g.units[2].kind.shot == Shot::Melee && g.units[2].x <= g.units[1].x, "third in line keeps its place");
+                }
             }
-            g.spawn_enemy(goblin, false);
-            (g.enemies[0].x, g.enemies[0].hp) = (560., 1e6);
-            for _ in 0..400 {
-                g.update(0.02);
-            }
-            let (club, e) = (&g.units[0], &g.enemies[0]);
-            assert!(club.kind.shot == Shot::Melee, "the club takes the lead");
-            assert!((e.x - e.size) - (club.x + club.size) <= club.kind.range, "and gets to goblin {goblin}: {} vs {}", club.x, e.x);
-            assert!(g.units[1..].iter().all(|u| u.x <= 400.), "the slingers stay at the flag");
         }
     }
 
     #[test]
-    fn held_troops_never_creep_up_to_the_camp() {
+    fn stepping_out_never_creeps_up_to_the_camp() {
         for map in 0..MAPS.len() {
             let mut g = Game::new(map, &Save::default());
             let line = g.track.len() * 0.5;
@@ -3396,7 +3458,7 @@ mod tests {
                 furthest = furthest.max(g.units[0].x);
             }
             assert!(g.kills > 5, "{}: slingers come to it ({} killed)", MAPS[map].name, g.kills);
-            assert!(furthest <= line + 1., "{}: crept from {line} to {furthest}", MAPS[map].name);
+            assert!(furthest <= line + KINDS[0][0].range + 1., "{}: crept from {line} to {furthest}", MAPS[map].name);
         }
     }
 
