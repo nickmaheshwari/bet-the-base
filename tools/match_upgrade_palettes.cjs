@@ -1,6 +1,7 @@
 // Run from the repository root with pngjs and sharp available to Node
 // PALETTE_OUT points to a local review folder containing the original backups
 // Repeated runs read those backups so the correction never compounds
+// Set PALETTE_ONLY to a folder name such as roulette to process just that tower
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
@@ -13,8 +14,9 @@ const sets = [
  ['Cold Deck', 'cold_deck_tower', 'cold_deck'],
  ['High Roller', 'high_roller_tower', 'high_roller'],
  ['Lady Luck', 'lady_luck_tower', 'lady_luck'],
- ['Slot Machine', 'slot_machine_tower', 'slot_machine']
-]
+ ['Slot Machine', 'slot_machine_tower', 'slot_machine'],
+ ['Roulette', 'roulette_wheel_tower', 'roulette']
+].filter(([, , folder]) => !process.env.PALETTE_ONLY || folder === process.env.PALETTE_ONLY)
 const out = process.env.PALETTE_OUT
 if (!out) throw Error('Set PALETTE_OUT to a local backup and review folder')
 const clamp = (x,a=0,b=1) => Math.max(a,Math.min(b,x))
@@ -104,7 +106,7 @@ function match(c,p,folder) {
  fs.writeFileSync(path.join(out,'verification.json'),JSON.stringify(manifest,null,2))
  // Compare base, previous upgrade and corrected upgrade for each tower
  for(const tiers of [[0,1],[3,2]]){
-  let layers=[],svg='<svg width="900" height="1365"><rect width="100%" height="100%" fill="#282730"/><g fill="#eee" font-family="Arial" font-size="17">'
+  let layers=[],svg='<svg width="900" height="'+sets.length*195+'"><rect width="100%" height="100%" fill="#282730"/><g fill="#eee" font-family="Arial" font-size="17">'
   for(let j=0;j<sets.length;j++){
    const [name,prefix,folder]=sets[j],file=prefix+'_'+tiers.join('_')+'.png'
    svg+='<text x="12" y="'+(j*195+22)+'">'+name+' '+tiers.join('-')+' — Base / Previous / Matched</text>'
