@@ -202,6 +202,24 @@ const ROULETTE_UPGRADES: [([usize; 2], (&str, &[u8])); 14] = [
     ([3, 2], strip!("upgrades/roulette/roulette_wheel_tower_3_2")),
 ];
 
+#[rustfmt::skip]
+const PIT_BOSS_UPGRADES: [([usize; 2], (&str, &[u8])); 14] = [
+    ([0, 1], strip!("upgrades/pit_boss/pitboss_tower_0_1")),
+    ([0, 2], strip!("upgrades/pit_boss/pitboss_tower_0_2")),
+    ([0, 3], strip!("upgrades/pit_boss/pitboss_tower_0_3")),
+    ([1, 0], strip!("upgrades/pit_boss/pitboss_tower_1_0")),
+    ([1, 1], strip!("upgrades/pit_boss/pitboss_tower_1_1")),
+    ([1, 2], strip!("upgrades/pit_boss/pitboss_tower_1_2")),
+    ([1, 3], strip!("upgrades/pit_boss/pitboss_tower_1_3")),
+    ([2, 0], strip!("upgrades/pit_boss/pitboss_tower_2_0")),
+    ([2, 1], strip!("upgrades/pit_boss/pitboss_tower_2_1")),
+    ([2, 2], strip!("upgrades/pit_boss/pitboss_tower_2_2")),
+    ([2, 3], strip!("upgrades/pit_boss/pitboss_tower_2_3")),
+    ([3, 0], strip!("upgrades/pit_boss/pitboss_tower_3_0")),
+    ([3, 1], strip!("upgrades/pit_boss/pitboss_tower_3_1")),
+    ([3, 2], strip!("upgrades/pit_boss/pitboss_tower_3_2")),
+];
+
 pub fn load() {
     let logo = Texture2D::from_file_with_format(include_bytes!("../assets/sprites/logo_final.png"), None);
     logo.set_filter(FilterMode::Linear);
@@ -449,6 +467,7 @@ pub fn load() {
             (6, 1., LADY_LUCK_UPGRADES),
             (2, 1., SLOT_MACHINE_UPGRADES),
             (5, 1.05, ROULETTE_UPGRADES),
+            (7, 1., PIT_BOSS_UPGRADES),
         ] {
             for (tiers, (_, png)) in upgrades {
                 s.push(Slot { key: Key::TowerUpgrade(def, tiers), png, frames: 8., scale, sheet: None });

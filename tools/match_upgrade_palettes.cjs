@@ -15,7 +15,8 @@ const sets = [
  ['High Roller', 'high_roller_tower', 'high_roller'],
  ['Lady Luck', 'lady_luck_tower', 'lady_luck'],
  ['Slot Machine', 'slot_machine_tower', 'slot_machine'],
- ['Roulette', 'roulette_wheel_tower', 'roulette']
+ ['Roulette', 'roulette_wheel_tower', 'roulette'],
+ ['Pit Boss', 'pitboss_tower', 'pit_boss']
 ].filter(([, , folder]) => !process.env.PALETTE_ONLY || folder === process.env.PALETTE_ONLY)
 const out = process.env.PALETTE_OUT
 if (!out) throw Error('Set PALETTE_OUT to a local backup and review folder')
