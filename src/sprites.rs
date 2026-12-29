@@ -9,6 +9,8 @@ use crate::units::Look;
 use macroquad::prelude::*;
 use std::cell::RefCell;
 
+mod alignment;
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Key {
     Unit(Look, bool), // (look, goblin version?)
@@ -604,7 +606,13 @@ pub fn draw_legend_corpse(kind: HeroKind, x: f32, gy: f32, height: f32, left: bo
 #[allow(clippy::too_many_arguments)]
 pub fn draw_tower(def: usize, tiers: [usize; 2], frame: usize, x: f32, gy: f32, height: f32, flip: bool, tint: Color) -> bool {
     let draw = |sh: &Sheet, _| blit(sh, frame as f32, x, gy, height, flip, tint, 0.);
-    if tiers != [0, 0] && with_sheet(Key::TowerUpgrade(def, tiers), draw).is_some() {
+    let draw_upgrade = |sh: &Sheet, _| {
+        let (scale, dx, dy) = alignment::tower_alignment(def, tiers);
+        let unit = height * sh.scale / 128.;
+        let x = x + dx * unit * if flip { -1. } else { 1. };
+        blit(sh, frame as f32, x, gy + dy * unit, height * scale, flip, tint, 0.);
+    };
+    if tiers != [0, 0] && with_sheet(Key::TowerUpgrade(def, tiers), draw_upgrade).is_some() {
         return true;
     }
     with_sheet(Key::Tower(def), draw).is_some()
