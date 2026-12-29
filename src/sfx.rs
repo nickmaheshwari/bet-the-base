@@ -57,13 +57,14 @@ struct Audio { sounds: Vec<Sound>, last: Vec<f64>, music: Sound, music_vol: f32,
 
 thread_local! {
     static AUDIO: RefCell<Option<Audio>> = const { RefCell::new(None) };
-    /// Player volumes 0..1: music, sound effects, battle sounds.
+    /// Player volumes 0..1: music, sound effects, battle sounds, each already scaled by the master volume.
     static VOLUME: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.25, 0.8, 0.7]) };
 }
 
-/// Applies the player's volumes (percent: music, sound effects, battle sounds).
-pub fn set_volumes(v: [u8; 3]) {
-    VOLUME.with(|c| c.set(v.map(|p| p as f32 / 100.)));
+/// Applies the player's volumes (percent: music, sound effects, battle sounds, master).
+pub fn set_volumes(v: [u8; 4]) {
+    let master = v[3] as f32 / 100.;
+    VOLUME.with(|c| c.set([v[0], v[1], v[2]].map(|p| p as f32 / 100. * master)));
 }
 
 fn is_battle(s: Sfx) -> bool {

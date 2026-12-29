@@ -94,10 +94,14 @@ pub fn hp_scale(wave: u32) -> f32 {
 /// Gold for killing goblin `k` on wave `w`. Tied to goblin health, not troop prices,
 /// so making troops pricier doesn't also make goblins pay more.
 pub fn bounty(base_hp: f32, w: u32, boss: bool) -> i32 {
-    let boss = if boss { BOSS_HP } else { 1. };
+    let boss = if boss { BOSS_BOUNTY } else { 1. };
     ((base_hp * BOUNTY_PER_HP * (1. + BOUNTY_GROWTH * w as f32) * boss) as i32).max(1)
 }
-pub const BOSS_HP: f32 = 4.; // boss health (and bounty) multiplier
+// Bosses: 20% more health and 25% more damage than they had (user request: they were too weak). Their gold
+// stays at `BOSS_BOUNTY`.
+pub const BOSS_HP: f32 = 4.8; // boss health multiplier
+pub const BOSS_BOUNTY: f32 = 4.; // boss gold (and XP) multiplier
+const BOSS_DMG: f32 = 2.5;
 pub const BOUNTY_PER_HP: f32 = 0.13;
 pub const BOUNTY_GROWTH: f32 = 0.01;
 pub const CLEAR_BONUS: (i32, i32) = (25, 4); // wave-clear gold = .0 + .1 * wave
@@ -922,6 +926,10 @@ impl Game {
         // a fresh (or rebuilt) camp, tougher each wave and era
         self.camp_max = CAMP_HP * era_mul(goblin_age(self.wave)) * troop_scale(self.wave);
         self.camp_hp = self.camp_max;
+        // troops still out storming the camp come home first (user request): every wave starts at the casino door
+        if !self.retreat {
+            self.march_home(0.);
+        }
         self.siege = None;
         self.retreat = false;
         let mut q = wave_plan(self.wave, || rand::gen_range(0., 1.));
@@ -1047,7 +1055,7 @@ impl Game {
         let boss_k = if boss { 1. } else { 0. };
         f.max_hp = k.hp * era * hp_scale(w) * m.hp_mul * (1. + (BOSS_HP - 1.) * boss_k);
         f.hp = f.max_hp;
-        f.dmg = k.dmg * era.sqrt() * (1. + 0.03 * w as f32) * (1. + boss_k);
+        f.dmg = k.dmg * era.sqrt() * (1. + 0.03 * w as f32) * (1. + (BOSS_DMG - 1.) * boss_k);
         f.speed = k.speed * m.speed_mul * (1. - 0.3 * boss_k);
         f.size = k.size * (1. + 0.4 * boss_k);
         f.boss = boss;
@@ -2836,6 +2844,8 @@ impl Game {
                 }
             }
             ShopTab::Towers => {
+                // the cards see the row's pointer; the page arrow sits outside the row, so it gets the real one
+                let page_m = m;
                 let m = self.scroll_row(m, TOWERS.len());
                 clip(Some(card_row()));
                 for (slot, &i) in tower_order().iter().enumerate() {
@@ -2875,9 +2885,10 @@ impl Game {
                     }
                 }
                 clip(None);
-                self.page_button(m, TOWERS.len());
+                self.page_button(page_m, TOWERS.len());
             }
             ShopTab::Heroes => {
+                let page_m = m;
                 let m = self.scroll_row(m, HEROES.len());
                 clip(Some(card_row()));
                 for (slot, i) in self.legend_order.clone().into_iter().enumerate() {
@@ -2919,7 +2930,7 @@ impl Game {
                     }
                 }
                 clip(None);
-                self.page_button(m, HEROES.len());
+                self.page_button(page_m, HEROES.len());
             }
         }
         // (i) badges: hover to peek, tap to pin (phones); any other tap closes a pinned tooltip
@@ -3226,8 +3237,8 @@ impl Game {
                 self.end_run(save, true);
             }
             // volume: music, casino and shop sounds, and the (quieter) battle sounds
-            title_c("Volume", W / 2., y + 290., 22., DARK);
-            crate::menu::volume_sliders(save, x, y + 306., w, m);
+            title_c("Volume", W / 2., y + 276., 22., DARK);
+            crate::menu::volume_sliders(save, x, y + 288., w, m);
         }
         Exit::Stay
     }
@@ -3730,6 +3741,18 @@ mod tests {
         assert!(g.gold > gold + CLEAR_BONUS.0, "clear bonus plus smash bonus");
         assert!(g.siege.is_none());
         assert!(g.retreat, "survivors head home after smashing the camp");
+    }
+
+    #[test]
+    fn starting_a_wave_mid_siege_brings_the_troops_home() {
+        let mut g = Game::new(0, &Save::default());
+        g.wave = 1;
+        g.spawn_troop(0, 1);
+        (g.retreat, g.siege) = (false, Some(SIEGE_TIME)); // storming the camp
+        g.units[0].x = g.track.len() - CAMP_FRONT - 5.;
+        g.start_wave();
+        assert_eq!(g.units[0].x, g.home_x()[0], "back at the casino door");
+        assert!(g.siege.is_none());
     }
 
     #[test]

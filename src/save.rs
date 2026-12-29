@@ -30,14 +30,15 @@ pub struct Save {
     pub runs: u32,
     pub run: Option<String>,
     pub failed: bool, // last write failed, keep the in-memory progress for another attempt
-    pub volume: [u8; 3], // music, sound effects, battle sounds, in percent
+    pub volume: [u8; 4], // music, sound effects, battle sounds, master, in percent
     pub tutorial_done: bool, // the first-run tutorial has been seen (Settings can replay it)
     pub player: String, // random leaderboard id (`leaderboard::new_player_id`), set on first launch
     pub name: String,   // leaderboard display name
 }
 
 /// Starting volumes (music, sound effects, battle): the music is meant to sit quietly underneath.
-pub const DEFAULT_VOLUME: [u8; 3] = [25, 80, 70];
+/// Index 3 is the master volume, which scales the other three (older saves have no volume3, so they get 100).
+pub const DEFAULT_VOLUME: [u8; 4] = [25, 80, 70, 100];
 
 impl Default for Save {
     fn default() -> Self {
@@ -199,7 +200,7 @@ mod tests {
         let old = Save::from_text("best0=10\nbest1=20\nbest2=30\n");
         assert_eq!(&old.best[..3], &[10, 20, 30]);
         assert_eq!(old.volume, DEFAULT_VOLUME, "older saves get the default volumes");
-        s.volume = [5, 60, 100];
+        s.volume = [5, 60, 100, 40];
         assert!(!old.tutorial_done, "older saves haven't seen the tutorial");
         s.tutorial_done = true;
         assert!(old.best[3..].iter().all(|&b| b == 0));

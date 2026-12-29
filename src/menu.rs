@@ -112,17 +112,17 @@ impl Menu {
             Page::Settings => {
                 self.header("Settings", save, m);
                 let (x, w) = (W / 2. - 220., 440.);
-                panel(x, 170., w, 170., 18., CREAM);
+                panel(x, 170., w, 200., 18., CREAM);
                 title_c("Volume", W / 2., 206., 24., DARK);
                 volume_sliders(save, x, 222., w, m);
-                let replay = Rect::new(W / 2. - 130., 370., 260., 52.);
+                let replay = Rect::new(W / 2. - 130., 400., 260., 52.);
                 if save.tutorial_done {
                     if button(replay, "Replay tutorial", true, m, TEAL, CREAM, 22.) {
                         save.tutorial_done = false;
                         save.store();
                     }
                 } else {
-                    text_c("The tutorial will play at the start of your next game.", W / 2., 402., 18., CREAM);
+                    text_c("The tutorial will play at the start of your next game.", W / 2., 432., 18., CREAM);
                 }
             }
         }
@@ -146,12 +146,13 @@ impl Menu {
     }
 }
 
-/// Music / Sound effects / Battle volume sliders in a cream panel `w` wide (three rows from `y`), shared by
-/// the Settings page and the pause menu. Saves once a drag ends.
+/// Master / Music / Sound effects / Battle volume sliders in a cream panel `w` wide (four rows from `y`), shared
+/// by the Settings page and the pause menu. Saves once a drag ends.
 pub fn volume_sliders(save: &mut Save, x: f32, y: f32, w: f32, m: Vec2) {
     let before = save.volume;
-    for (i, label) in ["Music", "Sound effects", "Battle"].into_iter().enumerate() {
-        let ry = y + i as f32 * 36.;
+    // master first (it's save.volume[3], after the three it scales)
+    for (row, (i, label)) in [(3, "Master"), (0, "Music"), (1, "Sound effects"), (2, "Battle")].into_iter().enumerate() {
+        let ry = y + row as f32 * 32.;
         text_at(label, x + 30., ry + 19., 17., DARK);
         save.volume[i] = slider(Rect::new(x + 160., ry, 200., 26.), save.volume[i], m);
         text_r(&format!("{}%", save.volume[i]), x + w - 24., ry + 19., 16., rgb(120, 90, 95));
@@ -159,7 +160,7 @@ pub fn volume_sliders(save: &mut Save, x: f32, y: f32, w: f32, m: Vec2) {
     if save.volume != before {
         crate::sfx::set_volumes(save.volume);
     }
-    if is_mouse_button_released(MouseButton::Left) && Rect::new(x, y - 10., w, 120.).contains(m) {
+    if is_mouse_button_released(MouseButton::Left) && Rect::new(x, y - 10., w, 140.).contains(m) {
         save.store();
     }
 }

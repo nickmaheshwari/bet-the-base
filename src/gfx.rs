@@ -429,7 +429,10 @@ pub fn button(r: Rect, label: &str, on: bool, m: Vec2, fill: Color, text: Color,
     let rad = (r.h / 2.).min(10.);
     panel(r.x, r.y + 4., r.w, r.h, rad, shade(c, 0.7));
     panel(r.x, r.y + dy, r.w, r.h, rad, c);
-    rrect(r.x + 4., r.y + dy + 2., r.w - 8., r.h * 0.3, rad * 0.6, Color::new(1., 1., 1., 0.12));
+    // the shine along the top (a tall, narrow button would show it as an empty box, so those go without)
+    if r.h < r.w * 1.5 {
+        rrect(r.x + 4., r.y + dy + 2., r.w - 8., r.h * 0.3, rad * 0.6, Color::new(1., 1., 1., 0.12));
+    }
     let label = &no_keys(label);
     if !label.is_empty() {
         // the label shrinks to fit its button (phone text is bigger than the buttons were laid out for)
