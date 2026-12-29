@@ -2275,6 +2275,9 @@ impl Game {
     /// The screenshot tour (`BTB_SHOTS`, main.rs): set up in-game state `i`; false when there are no more.
     pub fn shot(&mut self, i: usize) -> bool {
         (self.tutorial, self.info, self.selected, self.paused, self.casino.big) = (None, None, None, false, false);
+        if let Some(age) = std::env::var("BTB_AGE").ok().and_then(|v| v.parse().ok()) {
+            self.age = age; // BTB_AGE=<0-5>: look at that era's casino
+        }
         self.gold = 2000;
         match i {
             _ if std::env::var("BTB_MAP").is_ok() && i > 0 => return false, // just the map

@@ -115,6 +115,7 @@ gunpowder_age_casino 1
 gunpowder_age_goblin_base_sheet 4
 medieval_age_casino 1
 medieval_age_goblin_base_sheet 4
+modern_age_casino 1
 modern_age_goblin_base_sheet 4
 stone_age_casino 1
 stone_age_goblin_base_sheet 4

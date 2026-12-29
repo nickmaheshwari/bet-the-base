@@ -37,7 +37,7 @@ const FRAME_SCALES: &[(&str, usize, f32)] = &[("dino", 9, 1.6)];
 
 /// Images kept in their original colors (gradients/glows that a small palette would band).
 fn keeps_colors(name: &str) -> bool {
-    name.contains("logo") || name == "goblin_map_assets" || name.starts_with("chips") || name.starts_with("slot_icons") || name.ends_with("_cards") || name == "slot_machine_lever"
+    name.contains("logo") || name == "goblin_map_assets" || name.starts_with("chips") || name.starts_with("slot_icons") || name.ends_with("_cards") || name == "slot_machine_lever" || name == "modern_age_casino"
 }
 
 fn main() {

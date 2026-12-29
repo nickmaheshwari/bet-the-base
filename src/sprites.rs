@@ -268,6 +268,7 @@ pub fn load() {
         (Key::Base(true, 2), strip!("medieval_age_goblin_base_sheet"), 1.3),
         (Key::Base(false, 3), strip!("gunpowder_age_casino"), 1.),
         (Key::Base(true, 3), strip!("gunpowder_age_goblin_base_sheet"), 1.3),
+        (Key::Base(false, 4), strip!("modern_age_casino"), 1.),
         (Key::Base(true, 4), strip!("modern_age_goblin_base_sheet"), 1.3),
         (Key::Base(false, 5), strip!("future_age_casino"), 1.),
         (Key::Base(true, 5), strip!("future_age_goblin_base_sheet"), 1.3),
