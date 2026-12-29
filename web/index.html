@@ -68,7 +68,10 @@
     }
 
     // Permanent progress and the active run share one storage write
-    const SAVE_KEY = "bet-the-base-save";
+    // the test build at /dev keeps its own save, so trying things there never touches the real one
+    const dev = location.pathname.startsWith("/dev");
+    const SAVE_KEY = dev ? "bet-the-base-save-dev" : "bet-the-base-save";
+    if (dev) document.title = "Bet the Base (dev)";
     miniquad_add_plugin({
       name: "btb_storage", version: 1,
       register_plugin: function (importObject) {

@@ -1,8 +1,14 @@
 name: Deploy to GitHub Pages
 
+# The site holds two builds: main at the root (betthebase.com) and the dev branch under /dev
+# (betthebase.com/dev, for testing on phones). Pushing either rebuilds both. A push to dev runs "Dev push",
+# which hands over to this workflow: the Pages environment only lets the default branch deploy.
 on:
   push:
     branches: [main]
+  workflow_run:
+    workflows: ["Dev push"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -27,6 +35,15 @@ jobs:
           mkdir dist
           cp web/* dist/
           cp target/wasm32-unknown-unknown/release/bet-the-base.wasm dist/
+      # the dev branch, if there is one, into dist/dev (sharing main's build folder, so its dependencies are reused)
+      - run: |
+          if git fetch --depth 1 origin dev; then
+            git worktree add dev-src FETCH_HEAD
+            (cd dev-src && CARGO_TARGET_DIR=../target cargo build --release --target wasm32-unknown-unknown)
+            mkdir dist/dev
+            cp dev-src/web/* dist/dev/
+            cp target/wasm32-unknown-unknown/release/bet-the-base.wasm dist/dev/
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

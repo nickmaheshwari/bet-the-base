@@ -1,0 +1,13 @@
+name: Dev push
+
+# A push to the dev branch only triggers "Deploy to GitHub Pages" (pages.yml), which rebuilds the site with
+# the dev branch at /dev.
+on:
+  push:
+    branches: [dev]
+
+jobs:
+  hand-over:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "dev pushed; pages.yml rebuilds betthebase.com/dev"
