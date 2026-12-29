@@ -5,7 +5,6 @@ use crate::maps::{draw_prop, tables, Track, MAPS};
 use crate::save::{Save, PERKS};
 use crate::sprites;
 use macroquad::prelude::*;
-use std::f32::consts::TAU;
 
 /// Shown on the title banner as "<STUDIO> PRESENTS" (the user's choice).
 pub const STUDIO: &str = "505 Games";
@@ -166,28 +165,11 @@ impl Menu {
         vignette(0., 0., W, H, 160., 0.45);
     }
 
-    /// The title logo, `height` px tall, centered at (W/2, cy), with a gentle bob and a soft drop shadow.
-    fn logo(&self, cy: f32, height: f32) {
-        let Some(tex) = sprites::logo() else { return };
-        let h = height * (1. + (self.time * 1.1).sin() * 0.012);
-        let w = h * tex.width() / tex.height();
-        let (x, y) = (W / 2. - w / 2., cy - h / 2. + (self.time * 1.4).sin() * 4.);
-        let size = Some(vec2(w, h));
-        draw_texture_ex(&tex, x + 6., y + 10., Color::new(0.05, 0., 0.03, 0.45), DrawTextureParams { dest_size: size, ..Default::default() });
-        draw_texture_ex(&tex, x, y, WHITE, DrawTextureParams { dest_size: size, ..Default::default() });
-        // twinkles around the marquee
-        for i in 0..6 {
-            let k = (self.time * 0.9 + i as f32 * 0.37) % 1.;
-            let a = i as f32 * TAU / 6. + 0.4;
-            let p = vec2(W / 2. + a.cos() * w * 0.48, cy + a.sin() * h * 0.42);
-            let s = (k * std::f32::consts::PI).sin() * 7.;
-            draw_line(p.x - s, p.y, p.x + s, p.y, 2., Color::new(1., 0.95, 0.7, 0.8));
-            draw_line(p.x, p.y - s, p.x, p.y + s, 2., Color::new(1., 0.95, 0.7, 0.8));
-        }
-    }
-
     fn title_page(&mut self) {
         let t = self.time;
+        if let Some(tex) = sprites::title_art() {
+            draw_texture_ex(&tex, 0., 0., WHITE, DrawTextureParams { dest_size: Some(vec2(W, H)), ..Default::default() });
+        }
         // ribbon banner
         let (bw, by) = (480., 28.);
         let bx = W / 2. - bw / 2.;
@@ -208,23 +190,25 @@ impl Menu {
         let presents = format!("{}  PRESENTS", STUDIO.to_uppercase());
         title_c(&presents, W / 2., by + 31., 22., CREAM);
 
-        self.logo(338., 450.);
-
+        // the art has the logo painted in, so the prompt sits above it, over the lava
         let pulse = 0.5 + 0.5 * (t * 2.2).sin();
-        text_co("START GAME", W / 2., 628., 46., Color::new(1., 0.93, 0.8, 0.25 + 0.75 * pulse));
-        text_c("click or tap anywhere", W / 2., 668., 16., alpha(CREAM, 0.45));
+        text_co("START GAME", W / 2., 126., 46., Color::new(1., 0.93, 0.8, 0.25 + 0.75 * pulse));
+        text_co("click or tap anywhere", W / 2., 156., 16., alpha(CREAM, 0.8));
         if t > 0.3 && (is_mouse_button_pressed(MouseButton::Left) || get_last_key_pressed().is_some()) {
             self.go(Page::Main);
         }
     }
 
     fn main_page(&mut self, save: &Save, m: Vec2) -> Option<Box<Game>> {
-        self.logo(148., 250.);
-        let (w, x, h, step) = (440., W / 2. - 220., 72., 92.);
-        if self.resume.is_none() && save.run.is_some() {
-            text_c("Saved run unavailable. Chips and perks are still here.", W / 2., 286., 16., CREAM);
+        if let Some(tex) = sprites::menu_art() {
+            draw_texture_ex(&tex, 0., 0., WHITE, DrawTextureParams { dest_size: Some(vec2(W, H)), ..Default::default() });
         }
-        let mut y = 300.;
+        // the art reaches y 385 in menu_art (its sign ends ~365), so the buttons start under it
+        let (w, x, h, step) = (440., W / 2. - 220., 58., 68.);
+        if self.resume.is_none() && save.run.is_some() {
+            text_co("Saved run unavailable. Chips and perks are still here.", W / 2., 380., 16., CREAM);
+        }
+        let mut y = 390.;
         // with a saved run, Start Game first asks whether to continue it (`Page::Resume`)
         if button(Rect::new(x, y, w, h), "Start Game", true, m, GREEN_C, CREAM, 34.) {
             self.go(if self.resume.is_some() { Page::Resume } else { Page::Maps });
@@ -242,8 +226,8 @@ impl Menu {
         if button(Rect::new(x, y, w, h), "Settings", true, m, rgb(120, 28, 48), CREAM, 34.) {
             self.go(Page::Settings);
         }
-        text_c(&format!("{} chips  ·  {} runs played", save.chips, save.runs), W / 2., y + h + 24., 16., alpha(CREAM, 0.6));
-        text_c("Beta", W / 2., H - 14., 13., alpha(CREAM, 0.35));
+        text_co(&format!("{} chips  ·  {} runs played", save.chips, save.runs), W / 2., y + h + 24., 16., CREAM);
+        text_co("Beta", W / 2., H - 14., 13., alpha(CREAM, 0.7));
         None
     }
 

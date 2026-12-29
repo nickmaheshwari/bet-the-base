@@ -107,7 +107,7 @@ An endless casino-themed tower defense game in Rust (macroquad). Your base is a 
   - The bottom panel is maroon with cream cards.
   - The casino panel is red with chasing marquee bulbs, gold tabs, scrolling slot reels with icons, real playing cards (suits and pips) that slide in and flip, and a roulette ball that spirals in, plus a history strip, coin showers and a BIG WIN/JACKPOT banner.
   - Font: **Lilita One** everywhere (`assets/fonts`, OFL, compiled into the exe). The user wants a single consistent font, so it's both the default font and the "title" font used by `title_at`/`title_c`/`text_co`.
-  - The title logo is a Gemini image (`assets/singles/logo_final.jpeg` → `assets/sprites/logo_final.png`), drawn by `menu.rs` with a bob, a shadow and twinkles on the title screen (large) and the main menu (small).
+  - The title screen is full-screen key art (`assets/singles/logo.png`, scaled to `assets/sprites/title_art.png` 1280x720, `sprites::title_art`) with START GAME above the painted sign. The main menu draws `menu_art.png` (`sprites::menu_art`, built by `tools/menu_art.ps1`): that art 425px tall at the top (40px cut off above; grass is splats of the art's own grass at its scale, tinted row by row to match its edge, with its flower clusters scattered), with its grass, the lava river (`lava_river.png`) and goblin ground (`goblin_ground.png`) carried down behind the buttons (user request). The app icon is a square crop of the sign: window icon `assets/sprites/icon16/32/64.png` (`main::icon`), web/PWA `web/icon-192.png`, `icon-512.png`, `apple-touch-icon.png`. `tools/menu_art.ps1` makes all of these from `logo.png`; rerun it when the art changes. `logo_final.png` is no longer drawn.
 
 ## Sound (`sfx.rs`)
 
@@ -171,7 +171,7 @@ An endless casino-themed tower defense game in Rust (macroquad). Your base is a 
 - Units face the way they walk along the road (`Game::faces_left`), so they never moonwalk on right-to-left stretches. Corpses keep the facing they died with.
 
 **Mobile (phone browsers) is a goal:** play is landscape only.
-- `index.html` shows a "turn your phone" screen in portrait, a Fullscreen button (Android, also locks landscape), and home-screen/PWA support (`manifest.webmanifest`, `icon.svg`) for fullscreen on iPhone.
+- `index.html` shows a "turn your phone" screen in portrait, a Fullscreen button (Android, also locks landscape), and home-screen/PWA support (`manifest.webmanifest`, PNG icons) for fullscreen on iPhone.
 - Touch arrives as simulated mouse input (macroquad's default).
 - Every control must have an on-screen button; keyboard keys are shortcuts only.
 - Towers place on mouse/finger **release**, so dragging a card onto the map shows a preview. A Cancel button appears while placing.

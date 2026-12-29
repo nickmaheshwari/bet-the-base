@@ -38,12 +38,18 @@ struct Slot { key: Key, png: &'static [u8], frames: f32, scale: f32, sheet: Opti
 thread_local! {
     static SHEETS: RefCell<Vec<Slot>> = const { RefCell::new(Vec::new()) };
     static QUEUE: RefCell<Vec<Key>> = const { RefCell::new(Vec::new()) };
-    static LOGO: RefCell<Option<Texture2D>> = const { RefCell::new(None) };
+    static TITLE: RefCell<Option<Texture2D>> = const { RefCell::new(None) };
+    static MENU: RefCell<Option<Texture2D>> = const { RefCell::new(None) };
 }
 
-/// The "Bet the Base" title logo (from assets/singles/logo_final).
-pub fn logo() -> Option<Texture2D> {
-    LOGO.with(|l| l.borrow().clone())
+/// The full-screen title art (assets/singles/logo, cut to 1280x720 as title_art.png).
+pub fn title_art() -> Option<Texture2D> {
+    TITLE.with(|l| l.borrow().clone())
+}
+
+/// The main menu's backdrop: the title art across the top, its grass, lava and ash running down behind the buttons (menu_art.png).
+pub fn menu_art() -> Option<Texture2D> {
+    MENU.with(|l| l.borrow().clone())
 }
 
 macro_rules! strip {
@@ -203,9 +209,11 @@ const ROULETTE_UPGRADES: [([usize; 2], (&str, &[u8])); 14] = [
 ];
 
 pub fn load() {
-    let logo = Texture2D::from_file_with_format(include_bytes!("../assets/sprites/logo_final.png"), None);
-    logo.set_filter(FilterMode::Linear);
-    LOGO.with(|l| *l.borrow_mut() = Some(logo));
+    for (slot, png) in [(&TITLE, &include_bytes!("../assets/sprites/title_art.png")[..]), (&MENU, &include_bytes!("../assets/sprites/menu_art.png")[..])] {
+        let tex = Texture2D::from_file_with_format(png, None);
+        tex.set_filter(FilterMode::Linear);
+        slot.with(|l| *l.borrow_mut() = Some(tex));
+    }
 
     let manifest = include_str!("../assets/sprites/manifest.txt");
     let frames_of = |name: &str| {

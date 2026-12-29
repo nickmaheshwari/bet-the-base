@@ -106,6 +106,7 @@ robin_hood 10
 sun_tzu 10
 teddy 10
 yu_the_great 10
+logo 1
 logo_final 1
 bronze_age_casino 1
 bronze_age_goblin_base_sheet 4

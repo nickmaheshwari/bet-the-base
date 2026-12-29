@@ -24,13 +24,23 @@ enum Screen {
 }
 
 fn conf() -> Conf {
-    let mut conf = Conf { window_title: "Bet the Base".into(), window_width: gfx::W as i32, window_height: gfx::H as i32, window_resizable: true, ..Default::default() };
+    let mut conf = Conf { window_title: "Bet the Base".into(), window_width: gfx::W as i32, window_height: gfx::H as i32, window_resizable: true, icon: Some(icon()), ..Default::default() };
     if bench_map().is_some() {
         if std::env::var("BTB_VSYNC").is_err() {
             conf.platform.swap_interval = Some(0); // no vsync: measure what a frame really costs
         }
     }
     conf
+}
+
+/// The window/taskbar icon: the sign from the title art (assets/sprites/icon16/32/64.png).
+fn icon() -> miniquad::conf::Icon {
+    let rgba = |png: &[u8]| Image::from_file_with_format(png, None).expect("icon png").bytes;
+    miniquad::conf::Icon {
+        small: rgba(include_bytes!("../assets/sprites/icon16.png")).try_into().expect("16x16"),
+        medium: rgba(include_bytes!("../assets/sprites/icon32.png")).try_into().expect("32x32"),
+        big: rgba(include_bytes!("../assets/sprites/icon64.png")).try_into().expect("64x64"),
+    }
 }
 
 /// `BTB_BENCH=<map index>`: play a busy game by itself for 20 seconds and print the profiler's numbers.
