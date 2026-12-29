@@ -116,13 +116,11 @@ impl Casino {
         let (lx, top, bottom) = (rx0 + 3. * (rw + 10.) + 30., Y0 + 66., Y0 + 204.);
         self.lever_t = (self.lever_t - get_frame_time()).max(0.);
         let pull = if self.lever_t > 0. { (1. - (self.lever_t - 0.25).abs() / 0.25).clamp(0., 1.) } else { 0. };
-        let knob_y = top + (bottom - 30. - top) * pull;
-        rrect(lx - 9., Y0 + 124., 18., 88., 8., rgb(90, 90, 105)); // housing
-        rrect(lx - 6., Y0 + 128., 12., 80., 6., rgb(60, 60, 72));
-        draw_line(lx, Y0 + 154., lx, knob_y, 7., INK);
-        draw_line(lx, Y0 + 154., lx, knob_y, 4., rgb(205, 210, 220));
         let hot = can_pull && Rect::new(lx - 26., top - 20., 52., bottom - top + 30.).contains(m);
-        gloss(lx, knob_y, 17., if hot { rgb(245, 80, 80) } else { SPIN_RED });
+        if hot {
+            draw_circle(lx + 4., top - 2., 20., Color::new(1., 0.9, 0.6, 0.35)); // the knob glows under the pointer
+        }
+        crate::sprites::draw_lever(pull, vec2(lx, (top + bottom) / 2.), 170.);
         let pulled = (hot && is_mouse_button_pressed(MouseButton::Left)) || (can_pull && is_key_pressed(KeyCode::Space));
         // what's in play
         let ix = lx + 44.;

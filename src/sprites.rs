@@ -28,6 +28,7 @@ pub enum Key {
     Chip(u8),     // chips_<i>: 1, 5, 10, 50, 100, then stacks of each
     SlotIcon(u8), // slot_icons_<i>: 7, star, bell, bomb, cherry, coin
     Card(u8, u8), // (suit as in gfx::suit, rank - 1): <suit>_cards_<rank - 1>
+    Lever,        // the big slot machine lever: up, tilting, level, tilting down, down
 }
 
 struct Sheet { key: Key, tex: Texture2D, frames: f32, scale: f32 }
@@ -406,6 +407,7 @@ pub fn load() {
         (Key::Chip(2), strip!("chips_2"), 1.),
         (Key::Chip(3), strip!("chips_3"), 1.),
         (Key::Chip(4), strip!("chips_4"), 1.),
+        (Key::Lever, strip!("slot_machine_lever"), 1.),
         (Key::SlotIcon(0), strip!("slot_icons_0"), 1.),
         (Key::SlotIcon(1), strip!("slot_icons_1"), 1.),
         (Key::SlotIcon(2), strip!("slot_icons_2"), 1.),
@@ -631,6 +633,18 @@ pub fn draw_icon(key: Key, c: Vec2, h: f32, tint: Color) -> bool {
     with_sheet(key, |sh, _| {
         let w = h * sh.tex.width() / sh.tex.height();
         draw_texture_ex(&sh.tex, c.x - w / 2., c.y - h / 2., tint, DrawTextureParams { dest_size: Some(vec2(w, h)), ..Default::default() });
+    })
+    .is_some()
+}
+
+/// Draws the slot lever `h` px tall, its mount centred on `c`, `pull` of the way down (0 up, 1 all the way). False without art.
+pub fn draw_lever(pull: f32, c: Vec2, h: f32) -> bool {
+    with_sheet(Key::Lever, |sh, _| {
+        let fw = sh.tex.width() / sh.frames;
+        let frame = (pull.clamp(0., 1.) * (sh.frames - 1.)).round();
+        let w = h * fw / sh.tex.height();
+        let params = DrawTextureParams { dest_size: Some(vec2(w, h)), source: Some(Rect::new(frame * fw, 0., fw, sh.tex.height())), ..Default::default() };
+        draw_texture_ex(&sh.tex, c.x - w / 2., c.y - h / 2., WHITE, params);
     })
     .is_some()
 }

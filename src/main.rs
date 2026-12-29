@@ -4,8 +4,10 @@ mod game;
 mod fig;
 mod gfx;
 mod heroes;
+mod leaderboard;
 mod maps;
 mod menu;
+mod net;
 mod prof;
 mod save;
 mod sfx;
@@ -72,6 +74,12 @@ async fn main() {
     }
     rand::srand(macroquad::miniquad::date::now() as u64); // SystemTime panics on the web build
     let mut save = Save::load();
+    if save.player.is_empty() {
+        // a leaderboard id for this player (no accounts yet)
+        save.player = leaderboard::new_player_id();
+        save.name = leaderboard::default_name(&save.player);
+        save.store();
+    }
     sfx::set_volumes(save.volume);
     let mut screen = Screen::Menu(Menu::new(Page::Title, &save));
     #[cfg(not(target_arch = "wasm32"))]

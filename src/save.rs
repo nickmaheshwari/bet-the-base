@@ -32,6 +32,8 @@ pub struct Save {
     pub failed: bool, // last write failed, keep the in-memory progress for another attempt
     pub volume: [u8; 3], // music, sound effects, battle sounds, in percent
     pub tutorial_done: bool, // the first-run tutorial has been seen (Settings can replay it)
+    pub player: String, // random leaderboard id (`leaderboard::new_player_id`), set on first launch
+    pub name: String,   // leaderboard display name
 }
 
 /// Starting volumes (music, sound effects, battle): the music is meant to sit quietly underneath.
@@ -39,7 +41,7 @@ pub const DEFAULT_VOLUME: [u8; 3] = [25, 80, 70];
 
 impl Default for Save {
     fn default() -> Self {
-        Save { chips: 0, perks: [0; 8], best: [0; MAP_COUNT], runs: 0, run: None, failed: false, volume: DEFAULT_VOLUME, tutorial_done: false }
+        Save { chips: 0, perks: [0; 8], best: [0; MAP_COUNT], runs: 0, run: None, failed: false, volume: DEFAULT_VOLUME, tutorial_done: false, player: String::new(), name: String::new() }
     }
 }
 
@@ -100,6 +102,9 @@ impl Save {
         if self.tutorial_done {
             s += "tutorial=1\n";
         }
+        if !self.player.is_empty() {
+            s += &format!("player={}\nname={}\n", self.player, self.name);
+        }
         for (i, v) in self.volume.iter().enumerate() {
             s += &format!("volume{i}={v}\n");
         }
@@ -126,6 +131,8 @@ impl Save {
                 "chips" => s.chips = v.parse().unwrap_or(0),
                 "runs" => s.runs = v.parse().unwrap_or(0),
                 "tutorial" => s.tutorial_done = v == "1",
+                "player" => s.player = v.to_owned(),
+                "name" => s.name = crate::leaderboard::clean_name(v),
                 "run_v1" => s.run = Some(v.to_owned()),
                 _ => {
                     if let Some(i) = idx("volume").filter(|&i| i < s.volume.len()) {

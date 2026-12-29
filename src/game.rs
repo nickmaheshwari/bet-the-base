@@ -515,6 +515,10 @@ pub struct Game {
     legend_order: Vec<usize>,   // the Legends tab's cards, owned first (`sort_legends`)
     #[serde(skip)]
     tutorial: Option<usize>, // the first-run tutorial's current step (`tutorial.rs`)
+    #[serde(skip)]
+    tour_t: f32, // seconds on the current tutorial step (its pointer demo runs on this)
+    #[serde(skip)]
+    tour_guided: bool, // a first-time player: the tutorial ends by walking them through buying a troop and a tower
     art_for: Option<(usize, usize, u32)>, // (our age, goblin age, legends owned) the loaded art was planned for
     #[serde(skip)]
     drag: Option<u32>,          // id of a troop being dragged to a new spot in the line (between rounds)
@@ -552,7 +556,7 @@ impl Game {
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
             towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(),
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, fast_forward: false, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
-            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, art_for: None, drag: None, auto_start: false, new_hero: false, scroll: 0., scroll_to: 0., swipe: None, tap: None,
+            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, tour_t: 0., tour_guided: false, art_for: None, drag: None, auto_start: false, new_hero: false, scroll: 0., scroll_to: 0., swipe: None, tap: None,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
             save_timer: 0.,
         }
@@ -1687,7 +1691,7 @@ impl Game {
         }
     }
 
-    /// How far each troop may march: the hold line, or past it when a goblin is shooting the front troop and
+    /// How far each troop may march: the Divide, or past it when a goblin is shooting the front troop and
     /// stepping out would get this one close enough to hit it (the others stay put). Troops never walk back,
     /// so they step out at most the goblin's range from the line and never into the camp's doorway: they
     /// can't creep up to the camp. The flag is true when the troop in the lead is short-range and can't get at
@@ -1735,7 +1739,7 @@ impl Game {
         (self.track.pos(self.hold_line()) - vec2(0., 18.)).distance(m) < 24.
     }
 
-    /// The hold line across the road and its flag.
+    /// The Divide (`hold_line` in code) across the road and its flag.
     fn draw_hold(&self) {
         let x = self.hold_line();
         let p = self.track.pos(x);
@@ -1751,7 +1755,7 @@ impl Game {
         let pointed = self.placing.is_none() && !self.aiming && self.drag.is_none() && self.over_hold(m);
         if pointed || (!self.wave_live && self.wave < DRAG_HINT_WAVES) {
             let p = self.track.pos(self.hold_line());
-            let tip = "Troops hold here until the wave is cleared";
+            let tip = "The Divide: troops hold here until the wave is cleared";
             let half = text_w(tip, 15.) / 2. + 8.;
             text_co(tip, p.x.clamp(half, W - half), p.y - 48., 15., GOLD_C);
         }
@@ -1994,10 +1998,10 @@ impl Game {
         if self.fast_forward {
             self.fast_forward = false;
             self.speed = 1;
-        } else if self.speed == 3 {
+        } else if self.speed == 5 {
             self.fast_forward = true;
         } else {
-            self.speed += 1;
+            self.speed = if self.speed == 3 { 5 } else { self.speed + 1 }; // 1, 2, 3, 5, then 10
         }
     }
 
@@ -2117,7 +2121,8 @@ impl Game {
 
     pub fn frame(&mut self, save: &mut Save, m: Vec2, dt: f32) -> Exit {
         // while the tutorial is up, the game behind it sees the pointer nowhere and gets no keys
-        let (tour_m, m) = (m, if self.tutorial.is_some() { vec2(-1e4, -1e4) } else { m });
+        // (except on the guided buying steps, which let it through outside the casino and the wave controls)
+        let (tour_m, m) = (m, self.tour_mouse(m));
         sfx::music(dt);
         self.plan_art();
         let before = (self.wave, self.wave_live, self.casino.busy());
@@ -2272,6 +2277,7 @@ impl Game {
         save.runs += 1;
         save.run = None;
         save.store();
+        crate::leaderboard::submit(save, self.map, self.wave, self.kills); // the request carries on by itself
         self.over = Some((chips, cashed));
         self.paused = false;
         self.placing = None;

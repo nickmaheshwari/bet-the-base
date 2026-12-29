@@ -1,6 +1,8 @@
 //! Front end: title screen -> main menu -> map select / Cash In Chips (permanent perks) / Shop (soon).
 use crate::game::Game;
 use crate::gfx::*;
+use crate::leaderboard::{self, Entry};
+use crate::net::Pending;
 use crate::maps::{draw_prop, tables, Track, MAPS};
 use crate::save::{Save, PERKS};
 use crate::sprites;
@@ -10,7 +12,7 @@ use macroquad::prelude::*;
 pub const STUDIO: &str = "505 Games";
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Page { Title, Main, Resume, Maps, Perks, Settings, Replace(usize) }
+pub enum Page { Title, Main, Resume, Maps, Perks, Settings, Leaders, Replace(usize) }
 
 /// Render targets come out vertically flipped relative to the screen in macroquad.
 const PREVIEW_FLIP_Y: bool = true;
@@ -48,11 +50,15 @@ pub struct Menu {
     page: Page,
     next: Option<Page>,
     resume: Option<Box<Game>>,
+    board_map: usize,                                 // the Leaderboard page's map, as an index into `tables()`
+    board: Option<Pending>,                           // its scores, on their way
+    rows: Option<Result<Vec<Entry>, String>>,         // ... and once they're back
+    editing: Option<String>,                          // the player's name while they're changing it
 }
 
 impl Menu {
     pub fn new(page: Page, save: &Save) -> Self {
-        Menu { shelf: 0, map_page: 0, previews: vec![], time: 0., page, next: None, resume: Game::resume(save) }
+        Menu { shelf: 0, map_page: 0, previews: vec![], time: 0., page, next: None, resume: Game::resume(save), board_map: 0, board: None, rows: None, editing: None }
     }
 
     pub fn frame(&mut self, save: &mut Save, m: Vec2, dt: f32) -> Option<Box<Game>> {
@@ -102,6 +108,7 @@ impl Menu {
                 }
             }
             Page::Perks => self.perks_page(save, m),
+            Page::Leaders => self.leaders_page(save, m),
             Page::Settings => {
                 self.header("Settings", save, m);
                 let (x, w) = (W / 2. - 220., 440.);
@@ -223,7 +230,13 @@ impl Menu {
         title_c("Shop", W / 2., y + h / 2. + 4., 36., shade(CREAM, 0.85));
         text_c("coming soon", W / 2., y + h / 2. + 24., 15., shade(CREAM, 0.85));
         y += step;
-        if button(Rect::new(x, y, w, h), "Settings", true, m, rgb(120, 28, 48), CREAM, 34.) {
+        // Leaderboard and Settings share the last row
+        let half = (w - 12.) / 2.;
+        if button(Rect::new(x, y, half, h), "Leaderboard", true, m, TEAL, CREAM, 28.) {
+            (self.board, self.rows, self.editing) = (None, None, None);
+            self.go(Page::Leaders);
+        }
+        if button(Rect::new(x + half + 12., y, half, h), "Settings", true, m, rgb(120, 28, 48), CREAM, 28.) {
             self.go(Page::Settings);
         }
         text_co(&format!("{} chips  ·  {} runs played", save.chips, save.runs), W / 2., y + h + 24., 16., CREAM);
@@ -307,6 +320,100 @@ impl Menu {
         }
         text_c("Pick a map to open the casino doors.", W / 2., 642., 18., alpha(CREAM, 0.75));
         chosen
+    }
+
+    /// The online leaderboard: each player's best run on one map at a time, and the name they post under.
+    fn leaders_page(&mut self, save: &mut Save, m: Vec2) {
+        self.header("Leaderboard", save, m);
+        let maps = tables();
+        let map = maps[self.board_map % maps.len()];
+        // pick the map
+        let y = 112.;
+        for (dx, step, label) in [(-300., maps.len() - 1, "<"), (252., 1, ">")] {
+            if button(Rect::new(W / 2. + dx, y, 48., 44.), label, true, m, PILL, CREAM, 26.) {
+                self.board_map = (self.board_map + step) % maps.len();
+                (self.board, self.rows) = (None, None);
+            }
+        }
+        title_c(MAPS[map].name, W / 2., y + 28., 28., GOLD_C);
+        text_c(MAPS[map].difficulty, W / 2., y + 48., 15., alpha(CREAM, 0.7));
+
+        // ask for the scores, and read them once they're back
+        if leaderboard::enabled() && self.board.is_none() && self.rows.is_none() {
+            self.board = Some(leaderboard::fetch(map));
+        }
+        if let Some(reply) = self.board.as_mut().and_then(|p| p.poll().cloned()) {
+            self.rows = Some(reply.and_then(|json| leaderboard::best_per_player(&json)));
+            self.board = None;
+        }
+
+        let (tx, ty, tw) = (W / 2. - 330., 178., 660.);
+        panel(tx, ty, tw, 50. + leaderboard::TOP as f32 * 34., 14., rgb(70, 15, 32));
+        for (label, cx, right) in [("#", tx + 34., false), ("Player", tx + 80., false), ("Wave", tx + tw - 150., true), ("Kills", tx + tw - 30., true)] {
+            if right { text_r(label, cx, ty + 32., 17., GOLD_C); } else { draw_text(label, cx, ty + 32., 17., GOLD_C); }
+        }
+        let note = |t: &str| text_c(t, W / 2., ty + 120., 20., CREAM);
+        match &self.rows {
+            _ if !leaderboard::enabled() => note("The leaderboard isn't switched on yet."),
+            None => note("Loading..."),
+            Some(Err(_)) => {
+                note("Couldn't reach the leaderboard. Check your connection.");
+                if button(Rect::new(W / 2. - 60., ty + 146., 120., 40.), "Retry", true, m, TEAL, CREAM, 20.) {
+                    self.rows = None;
+                }
+            }
+            Some(Ok(rows)) if rows.is_empty() => note("No scores on this map yet. Be the first!"),
+            Some(Ok(rows)) => {
+                for (i, e) in rows.iter().enumerate() {
+                    let ry = ty + 50. + i as f32 * 34.;
+                    let me = e.player == save.player;
+                    if me {
+                        rrect(tx + 10., ry, tw - 20., 30., 8., alpha(GOLD_C, 0.25));
+                    }
+                    let c = if me { GOLD_C } else { CREAM };
+                    draw_text(&(i + 1).to_string(), tx + 34., ry + 22., 19., c);
+                    draw_text(&e.name, tx + 80., ry + 22., 19., c);
+                    text_r(&e.wave.to_string(), tx + tw - 150., ry + 22., 19., c);
+                    text_r(&e.kills.to_string(), tx + tw - 30., ry + 22., 19., c);
+                }
+            }
+        }
+
+        // your best here, and the name you post under
+        let by = ty + 50. + leaderboard::TOP as f32 * 34. + 34.;
+        draw_text(&format!("Your best here: wave {}", save.best[map]), tx, by + 6., 18., CREAM);
+        match self.editing.take() {
+            None => {
+                text_r(&format!("Playing as {}", save.name), tx + tw - 150., by + 6., 18., CREAM);
+                if button(Rect::new(tx + tw - 136., by - 16., 136., 32.), "Change name", true, m, PILL, CREAM, 16.) {
+                    while get_char_pressed().is_some() {} // start from an empty queue
+                    self.editing = Some(save.name.clone());
+                }
+            }
+            Some(mut text) => {
+                while let Some(c) = get_char_pressed() {
+                    if !c.is_control() && text.chars().count() < leaderboard::NAME_MAX {
+                        text.push(c);
+                    }
+                }
+                if is_key_pressed(KeyCode::Backspace) {
+                    text.pop();
+                }
+                let r = Rect::new(tx + tw - 420., by - 16., 270., 32.);
+                rrect(r.x, r.y, r.w, r.h, 8., CREAM);
+                let caret = if (self.time * 2.) as i32 % 2 == 0 { "|" } else { "" };
+                draw_text(&format!("{text}{caret}"), r.x + 10., r.y + 23., 19., DARK);
+                let name = leaderboard::clean_name(&text);
+                let ok = !name.is_empty();
+                if button(Rect::new(tx + tw - 136., by - 16., 64., 32.), "Save", ok, m, GREEN_C, CREAM, 16.) || (ok && is_key_pressed(KeyCode::Enter)) {
+                    save.name = name;
+                    save.store();
+                } else if !button(Rect::new(tx + tw - 66., by - 16., 66., 32.), "Cancel", true, m, PILL, CREAM, 16.) {
+                    self.editing = Some(text);
+                }
+            }
+        }
+        text_c("New names show on your next runs.", W / 2., by + 40., 14., alpha(CREAM, 0.6));
     }
 
     fn perks_page(&mut self, save: &mut Save, m: Vec2) {

@@ -21,6 +21,7 @@ const ROWS: u32 = 2;
 const FRAME_H: u32 = 128; // units draw ~45-70px tall, so this leaves headroom for hi-dpi without bloating the web build
 const SINGLE_MAX: u32 = 760; // the logo draws at most ~600px wide on the 1280x720 canvas
 const PROP_MAX: u32 = 200; // map props draw ~20-70px; ~3x headroom
+const LEVER_H: u32 = 200; // the slot lever strip; it draws ~150px tall
 const ICON_MAX: u32 = 128; // casino icons (chips, slot symbols) draw ~25-60px
 const BASE_MAX: u32 = 360;
 const BASE_FRAME_H: u32 = 300; // base sheet frames draw ~150-190px tall; 2x headroom // bases draw ~160px tall; 2x headroom for hi-dpi without bloating the web build
@@ -36,7 +37,7 @@ const FRAME_SCALES: &[(&str, usize, f32)] = &[("dino", 9, 1.6)];
 
 /// Images kept in their original colors (gradients/glows that a small palette would band).
 fn keeps_colors(name: &str) -> bool {
-    name.contains("logo") || name == "goblin_map_assets" || name.starts_with("chips") || name.starts_with("slot_icons") || name.ends_with("_cards")
+    name.contains("logo") || name == "goblin_map_assets" || name.starts_with("chips") || name.starts_with("slot_icons") || name.ends_with("_cards") || name == "slot_machine_lever"
 }
 
 fn main() {
@@ -127,6 +128,15 @@ fn main() {
 ");
             }
             println!("{} -> 13 cards", path.display());
+            continue;
+        }
+        if name == "slot_machine_lever" {
+            // five poses in a row (up, tilting, level, tilting down, down), cut with one shared box so the pivot stays put
+            let (result, frames) = process(img, &name, 1, LEVER_H, Some(5));
+            result.save(out_dir.join(format!("{name}.png"))).expect("write sprite");
+            manifest += &format!("{name} {frames}
+");
+            println!("{} -> {name}.png ({}x{}, {frames} frames)", path.display(), result.width(), result.height());
             continue;
         }
         if single == PROP_MAX || single == ICON_MAX {

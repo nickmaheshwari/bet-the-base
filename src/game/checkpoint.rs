@@ -46,7 +46,7 @@ impl Game {
     pub fn resume(save: &Save) -> Option<Box<Self>> {
         let mut g: Box<Game> = serde_json::from_str(save.run.as_deref()?).ok()?;
         let map = MAPS.get(g.map)?;
-        if g.age > LAST_AGE || g.hp <= 0. || !(1..=3).contains(&g.speed)
+        if g.age > LAST_AGE || g.hp <= 0. || ![1, 2, 3, 5].contains(&g.speed)
             || g.queue.iter().any(|&(i, _)| (3..THIEF_K).contains(&i) || i > RAM_K)
             || g.training.iter().any(|&(era, i, _)| era > LAST_AGE || i >= KINDS[era].len())
             || g.towers.iter().any(|t| t.def >= TOWERS.len() || t.mode >= MODES.len() || t.tiers.iter().any(|&v| v > 3))
@@ -78,6 +78,7 @@ impl Game {
         crate::sfx::play(crate::sfx::Sfx::WaveStart); // a new game opens with the wave-start sound
         if !save.tutorial_done {
             game.tutorial = Some(0); // the first game opens with the tour
+            game.tour_guided = save.runs == 0; // a true first-timer is walked through their first troop and tower
         }
         game.checkpoint(save);
         game
@@ -136,7 +137,7 @@ mod tests {
         let mut save = Save::default();
         let mut g = Game::new(0, &save);
         assert_eq!(g.battle_speed(), 1.);
-        for speed in [2., 3., 10.] {
+        for speed in [2., 3., 5., 10.] {
             g.cycle_speed();
             assert_eq!(g.battle_speed(), speed);
         }

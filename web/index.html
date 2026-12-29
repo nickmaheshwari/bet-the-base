@@ -87,6 +87,41 @@
       },
     });
 
+    // Leaderboard requests (src/net.rs): btb_http starts a fetch and returns an id; btb_http_poll gives
+    // -1 while it's on its way, then the reply as "<status>\n<body>" (asked once for its length, then copied).
+    const replies = new Map();
+    let nextRequest = 1;
+    miniquad_add_plugin({
+      name: "btb_http", version: 1,
+      register_plugin: function (importObject) {
+        const str = (ptr, len) => new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, ptr, len));
+        importObject.env.btb_http = function (mp, ml, up, ul, hp, hl, bp, bl) {
+          const id = nextRequest++;
+          const method = str(mp, ml), url = str(up, ul), body = bl ? str(bp, bl) : undefined;
+          const headers = {};
+          for (const line of str(hp, hl).split("\n")) {
+            const i = line.indexOf(": ");
+            if (i > 0) headers[line.slice(0, i)] = line.slice(i + 2);
+          }
+          if (body !== undefined) headers["Content-Type"] = "application/json";
+          replies.set(id, null);
+          fetch(url, { method, headers, body })
+            .then(async r => replies.set(id, new TextEncoder().encode(r.status + "\n" + await r.text())))
+            .catch(e => replies.set(id, new TextEncoder().encode("0\n" + e)));
+          return id;
+        };
+        importObject.env.btb_http_poll = function (id, ptr, cap) {
+          const bytes = replies.get(id);
+          if (!bytes) return -1;
+          if (ptr && bytes.length <= cap) {
+            new Uint8Array(wasm_memory.buffer, ptr, bytes.length).set(bytes);
+            replies.delete(id);
+          }
+          return bytes.length;
+        };
+      },
+    });
+
     canvas.focus();
     load("bet-the-base.wasm");
   </script>
