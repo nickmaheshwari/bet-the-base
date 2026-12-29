@@ -2294,13 +2294,17 @@ impl Game {
             8 => self.start_wave(),
             9 => self.paused = true,
             10 => self.over = Some((12, false)),
+            11 => {
+                (self.over, self.legends[0]) = (None, 1);
+                self.set_tab(ShopTab::Heroes);
+            }
             _ => return false,
         }
         true
     }
 
     pub fn shot_name(&self, i: usize) -> String {
-        ["shop_troops", "shop_towers", "tooltip", "tower_popup", "casino_slots", "casino_blackjack", "casino_roulette", "tutorial", "wave", "pause", "game_over"].get(i).map_or("end".into(), |s| format!("game_{s}"))
+        ["shop_troops", "shop_towers", "tooltip", "tower_popup", "casino_slots", "casino_blackjack", "casino_roulette", "tutorial", "wave", "pause", "game_over", "shop_legends"].get(i).map_or("end".into(), |s| format!("game_{s}"))
     }
 
     pub fn bench_tick(&mut self, frame: u32) {
@@ -2840,7 +2844,7 @@ impl Game {
                     text_c(k.name, cx, y + 20., 14. * ((r.w - 10.) / text_w(k.name, 14.)).min(1.), tc);
                     // big units (chariots, elephants...) are drawn larger on the field: cap their card height to clear the name
                     // (a phone's wider cards have room for bigger figures)
-                    let (big, room): (f32, f32) = if phone() { (1.6, 96.) } else { (1.25, 82.) };
+                    let (big, room): (f32, f32) = if phone() { (1.9, 112.) } else { (1.55, 100.) }; // as big as the towers (user request)
                     let fig = big.min(room / (56. * sprites::unit_scale(k.look)));
                     draw_figure(k, cx, y + 124., fig, false, false, 0., 0., false, false);
                     coin(r.x + 20., y + 155., 9.);
@@ -2924,7 +2928,7 @@ impl Game {
                     text_c(a.name, cx, y + 20., size, if open { DARK } else { CREAM });
                     // the legend's own sprite (black silhouette until you have one), or its figure if it has no strip
                     draw_ellipse(cx, y + 121., 24., 7., 0., alpha(INK, 0.25));
-                    if !sprites::draw_legend(kind, cx, y + 124., if phone() { 80. } else { 66. }, false, sprites::Pose::Idle, if open { WHITE } else { Color::new(0.1, 0.05, 0.08, 1.) }) {
+                    if !sprites::draw_legend(kind, cx, y + 124., if phone() { 96. } else { 82. }, false, sprites::Pose::Idle, if open { WHITE } else { Color::new(0.1, 0.05, 0.08, 1.) }) {
                         heroes::draw(kind, vec2(cx, y + 118.), 1., 0., 0.95, !open);
                     }
                     let (line, c) = if open { ("Tap to send", DARK) } else if here { ("Fighting!", rgb(255, 220, 120)) } else { ("3 stars on", CREAM) };
