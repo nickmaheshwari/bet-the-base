@@ -161,7 +161,9 @@ async fn main() {
                     if matches!(screen, Screen::Play(_)) {
                         break;
                     }
-                    let mut g = Box::new(Game::new(maps::tables()[0], &save));
+                    // BTB_MAP=<index> picks the map
+                    let map = std::env::var("BTB_MAP").ok().and_then(|v| v.parse().ok()).unwrap_or(maps::tables()[0]);
+                    let mut g = Box::new(Game::new(map, &save));
                     g.shot(0);
                     (shot, screen) = (0, Screen::Play(g));
                 }

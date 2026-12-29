@@ -2267,6 +2267,7 @@ impl Game {
         (self.tutorial, self.info, self.selected, self.paused, self.casino.big) = (None, None, None, false, false);
         self.gold = 2000;
         match i {
+            _ if std::env::var("BTB_MAP").is_ok() && i > 0 => return false, // just the map
             0 => self.set_tab(ShopTab::Troops),
             1 => self.set_tab(ShopTab::Towers),
             2 => self.info = Some((ShopTab::Towers, 0)),

@@ -81,6 +81,7 @@ mod thicket;
 mod canyon;
 mod summit;
 mod vault;
+mod extra;
 
 const PACKS: [[MapDef; 5]; 10] = [
     grove::GROVE, oasis::OASIS, fjord::FJORD,
@@ -91,7 +92,7 @@ const PACKS: [[MapDef; 5]; 10] = [
 
 // Indices are save keys and scenery seeds, so append new maps after the original packs
 const PACK_END: usize = CLASSICS.len() + PACKS.len() * PACKS[0].len();
-pub const MAP_COUNT: usize = PACK_END + 1;
+pub const MAP_COUNT: usize = PACK_END + 1 + extra::EXTRA.len();
 pub static MAPS: [MapDef; MAP_COUNT] = {
     let mut maps = [CLASSICS[0]; MAP_COUNT];
     let mut i = 0;
@@ -105,6 +106,11 @@ pub static MAPS: [MapDef; MAP_COUNT] = {
         i += 1;
     }
     maps[PACK_END] = floor::VELVET_ROYALE;
+    let mut k = 0;
+    while k < extra::EXTRA.len() {
+        maps[PACK_END + 1 + k] = extra::EXTRA[k];
+        k += 1;
+    }
     maps
 };
 
@@ -277,18 +283,18 @@ impl Track {
         let (mut nbig, mut nsmall) = (0, 0);
         for _ in 0..900 {
             let p = rnd(&mut rng);
-            let is_big = nbig < 20 && (nsmall >= 26 || rng.f() < 0.5);
+            let is_big = nbig < 12 && (nsmall >= 14 || rng.f() < 0.5);
             let (kind, r) = if is_big {
                 let mut pick = rng.range(0., total);
                 let b = big.iter().find(|b| { pick -= b.1; pick <= 0. }).unwrap_or(&big[0]);
                 (b.0, rng.range(b.2, b.3))
-            } else if nsmall < 26 {
+            } else if nsmall < 14 {
                 (small[(rng.f() * small.len() as f32) as usize % small.len()], 6.)
             } else {
                 break;
             };
             let near_base = p.x < 130. || p.x > W - 130.;
-            if p.y < 80. + r || near_base || t.water.touches(p, r + 8.) || t.dist_to(p) < ROAD_W / 2. + r + 10. || t.props.iter().any(|q| q.pos.distance(p) < q.r + r + 14.) {
+            if p.y < 30. + r || near_base || t.water.touches(p, r + 8.) || t.dist_to(p) < ROAD_W / 2. + r + 10. || t.props.iter().any(|q| q.pos.distance(p) < q.r + r + 14.) {
                 continue;
             }
             t.props.push(Prop { pos: p, r, kind, landmark: None, blighted: false });
@@ -788,6 +794,15 @@ mod tests {
             assert!(lakes.len() >= 2, "{} needs at least two lakes", m.name);
             assert!(lakes.iter().all(|l| t.in_water(l.pos) && t.dist_to(l.pos) > ROAD_W / 2. + l.r), "{}: a lake touches the road", m.name);
         }
+    }
+
+    #[test]
+    fn the_new_easy_maps_are_pickable_and_sidewinder_is_not() {
+        let names: Vec<&str> = tables().iter().map(|&i| MAPS[i].name).collect();
+        for m in &extra::EXTRA {
+            assert!(names.contains(&m.name), "{} doesn't split cleanly", m.name);
+        }
+        assert!(!names.contains(&"Sidewinder Stake"));
     }
 
     #[test]

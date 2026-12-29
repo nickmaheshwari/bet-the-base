@@ -43,8 +43,11 @@ pub fn split(map: &MapDef) -> Option<f32> {
 /// saved records keep their places and a run already under way on one can be finished.
 pub fn tables() -> &'static [usize] {
     static TABLES: OnceLock<Vec<usize>> = OnceLock::new();
-    TABLES.get_or_init(|| (0..MAPS.len()).filter(|&i| split(&MAPS[i]).is_some()).collect())
+    TABLES.get_or_init(|| (0..MAPS.len()).filter(|&i| split(&MAPS[i]).is_some() && !RETIRED.contains(&MAPS[i].name)).collect())
 }
+
+/// Maps that split but aren't offered any more (user request: Sidewinder Stake looked just like Cactus Crown).
+const RETIRED: [&str; 1] = ["Sidewinder Stake"];
 
 /// Smooth random blobs, 0 to 1.
 fn noise(p: Vec2) -> f32 {
@@ -88,9 +91,9 @@ impl Track {
             p.blighted = side;
         }
         let mut rng = Lcg(seed.wrapping_mul(0xD1B54A32D192ED03) | 1); // its own, so the scenery stays where it was
-        let (mut wild, mut waste) = (90, 34); // how many still to place on each half
+        let (mut wild, mut waste) = (50, 18); // how many still to place on each half (fewer: the maps looked cluttered)
         for _ in 0..1800 {
-            let (p, roll, size) = (vec2(rng.range(14., W - 14.), rng.range(70., FIELD_H - 14.)), rng.f(), rng.range(0.8, 1.3));
+            let (p, roll, size) = (vec2(rng.range(14., W - 14.), rng.range(20., FIELD_H - 14.)), rng.f(), rng.range(0.8, 1.3));
             use Detail::*;
             let kind = if self.wasteland(p) {
                 match roll { r if r < 0.55 => Wilted, _ => Mushroom }
