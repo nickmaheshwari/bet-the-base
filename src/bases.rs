@@ -22,7 +22,7 @@ const PAINTED: &[(bool, usize, (f32, f32), &[(f32, f32)])] = &[
     (true, 3, (0.62, 0.91), &[]),
     (false, 4, (0.5, 0.9), &[(0.285, 0.75), (0.715, 0.75)]), // the two wall lamps by the doors
     (true, 4, (0.49, 0.87), &[(0.64, 0.17)]), // siren light
-    (false, 5, (0.51, 0.9), &[]),
+    (false, 5, (0.5, 0.88), &[]), // the neon casino (it replaced the dome)
     (true, 5, (0.5, 0.8), &[(0.5, 0.09), (0.5, 0.77)]), // orb + portal
 ];
 const BASE_H: f32 = 150.;
