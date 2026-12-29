@@ -38,8 +38,13 @@ fn render_preview(track: &Track) -> RenderTarget {
 const SHELVES: [&str; 4] = ["Easy", "Medium", "Hard", "Expert"];
 const PER_PAGE: usize = 3;
 
+/// Maps shown first on their shelf, in this order (user request: Easy opens with one of each terrain).
+const FIRST: [&str; 3] = ["Cactus Crown", "Maple Rows", "Frostbite Zigzag"];
+
 fn shelf_maps(shelf: usize) -> Vec<usize> {
-    tables().iter().copied().filter(|&i| MAPS[i].difficulty == SHELVES[shelf]).collect()
+    let mut maps: Vec<usize> = tables().iter().copied().filter(|&i| MAPS[i].difficulty == SHELVES[shelf]).collect();
+    maps.sort_by_key(|&i| FIRST.iter().position(|&n| n == MAPS[i].name).unwrap_or(FIRST.len())); // stable: the rest keep their order
+    maps
 }
 
 pub struct Menu {
