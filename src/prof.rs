@@ -111,7 +111,7 @@ fn draw(p: &Prof) {
     rrect(6., 6., 250., 10. + lines as f32 * 17., 6., Color::new(0., 0., 0., 0.75));
     let mut y = 22.;
     let mut line = |s: String, c: Color| {
-        draw_text(&s, 14., y, 16., c);
+        text_at(&s, 14., y, 16., c);
         y += 17.;
     };
     line(format!("{:.0} fps   frame {:.1} ms   worst {:.0} ms", p.fps, p.frame_ms, p.worst_ms), if p.worst_ms > 34. { ORANGE } else { WHITE });

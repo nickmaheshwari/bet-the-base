@@ -180,6 +180,12 @@ An endless casino-themed tower defense game in Rust (macroquad). Your base is a 
 - Units face the way they walk along the road (`Game::faces_left`), so they never moonwalk on right-to-left stretches. Corpses keep the facing they died with.
 
 **Mobile (phone browsers) is a goal:** play is landscape only.
+- **Phone layout (user request: text was too small on phones; desktop is unchanged).** The page tells the game it's on a phone (`btb_flags` in `index.html`: a finger as the main pointer and a short screen side under 600 CSS px, or `?phone` in the URL; desktop preview: `BTB_PHONE=1`), read once by `gfx::init_flags` (`gfx::phone()`, `gfx::dev()`). On a phone:
+  - **Text grows:** every text helper draws at `gfx::fs(size)` (under 26: 13 -> ~19, 17 -> ~21), measuring included, so centring and wrapping follow. Draw text with `text_at` / `text_c` / `text_r` / `text_co` / `title_*`, never macroquad's `draw_text` directly. Button labels shrink to fit their button.
+  - **No keyboard hints:** `gfx::no_keys` drops "(H)", "(Space)", "Space bar" and "(or press C)" from button labels, big-button sub-labels, the lever hint and the tutorial.
+  - **One bottom panel at a time:** the casino folds into a strip at the right edge reading CASINO, which fills with heat (`Casino::lay`, `strip`, `float_wins` keeps wins showing), and the shop takes the rest of the width with cards twice as wide (`card_step`, `card_row`, `card_rect`, `shop_tab`, `evolve_rect`, `page_rect`) and bigger figures. Tapping the strip slides the enlarged casino over (its strip then reads SHOP).
+  - The tower popup is 1.3x (`popup_rect`, `popup_k`, `sell_rect`), Cash In Chips cards are taller with wrapped effects, the heat bar falls back to a short label, and the corner controls start at their touch size.
+- **Screenshot tour:** `BTB_SHOTS=<dir>` (desktop, with `BTB_SAVE`) saves every menu page and the main in-game states (`Menu::shot`, `Game::shot`) and quits; add `BTB_PHONE=1` for the phone layout. Use it to check both layouts after UI changes.
 - `index.html` shows a "turn your phone" screen in portrait, a Fullscreen button (Android, also locks landscape), and home-screen/PWA support (`manifest.webmanifest`, PNG icons) for fullscreen on iPhone.
 - Touch arrives as simulated mouse input (macroquad's default).
 - Every control must have an on-screen button; keyboard keys are shortcuts only.

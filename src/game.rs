@@ -113,8 +113,40 @@ const LEGEND_BOOST: (f32, f32) = (1.5, 1.75); // a legend's (health, damage) nex
 const QUEUE_MAX: usize = 6; // troops waiting to train
 const TRAIN_TIME: [f32; 6] = [1.0, 1.6, 3.0, 1.8, 2.2, 4.0]; // seconds to train each role (ranged, melee, cavalry, fire, flyer, tank)
 const DRAG_HINT_WAVES: u32 = 3; // the drag-to-reorder tip shows for the first few breaks, then players know
-const CARD_ROW: Rect = Rect { x: 10., y: 520., w: 578., h: 190. }; // the shop's scrolling card row (Towers, Legends)
-const CARD_STEP: f32 = 96.; // one card plus its gap
+
+/// One shop card plus its gap. On a phone the shop has the whole bottom strip (the casino folds into a strip on
+/// the right), so cards are twice as wide and their bigger text fits.
+fn card_step() -> f32 {
+    if phone() { 190. } else { 96. }
+}
+
+/// The shop's scrolling card row (Towers, Legends): six cards.
+fn card_row() -> Rect {
+    Rect::new(10., 520., 6. * card_step() + 2., 190.)
+}
+
+/// Card `slot` in the row, scrolled by `scroll` (the Troops tab uses it unscrolled).
+fn card_rect(slot: usize, scroll: f32) -> Rect {
+    if !phone() && scroll < 0. {
+        return Rect::new(14. + slot as f32 * 103., 528., 98., 176.); // desktop troop cards: a little wider, no scrolling
+    }
+    Rect::new(card_row().x + 4. + slot as f32 * card_step() - scroll.max(0.), 528., card_step() - 4., 176.)
+}
+
+/// The shop's tabs (Troops, Towers, Legends) and the XP / Evolve bar beside them.
+fn shop_tab(i: usize) -> Rect {
+    if phone() { Rect::new(214. + i as f32 * 126., 484., 120., 32.) } else { Rect::new(214. + i as f32 * 87., 486., 83., 28.) }
+}
+
+fn evolve_rect() -> Rect {
+    if phone() { Rect::new(604., 484., 300., 32.) } else { Rect::new(476., 486., 154., 28.) }
+}
+
+/// The arrow at the end of the card row.
+fn page_rect() -> Rect {
+    let row = card_row();
+    Rect::new(row.right() + 4., 528., if phone() { 44. } else { 38. }, 176.)
+}
 const BURN_TIME: f32 = 3.; // seconds a fire troop's hit keeps burning (its damage per second, again)
 /// Wave codes for the goblin-only creatures (0-2 are the goblin age's mirrored troops).
 pub const THIEF_K: usize = 6;
@@ -436,7 +468,7 @@ fn info_tooltip(card: Rect, title: &str, desc: &str, stats: &str) {
     panel(x, y, w, h, 12., CREAM);
     title_at(title, x + 14., y + 26., 20., DARK);
     for (k, l) in lines.iter().enumerate() {
-        draw_text(l, x + 14., y + 46. + k as f32 * 18., 15., rgb(110, 80, 90));
+        text_at(l, x + 14., y + 46. + k as f32 * 18., 15., rgb(110, 80, 90));
     }
     title_at(stats, x + 14., y + h - 12., 16., rgb(190, 120, 20));
     draw_triangle(vec2(card.x + card.w / 2. - 8., y + h), vec2(card.x + card.w / 2. + 8., y + h), vec2(card.x + card.w / 2., y + h + 8.), CREAM);
@@ -781,14 +813,14 @@ impl Game {
                 let tip = format!("Cancel: +{} gold back", (paid as f32 * CANCEL_BACK) as i32);
                 let w = text_w(&tip, 15.) + 20.;
                 rrect(r.x, r.y - 32., w, 26., 8., Color::new(0.1, 0.03, 0.06, 0.85));
-                draw_text(&tip, r.x + 10., r.y - 14., 15., CREAM);
+                text_at(&tip, r.x + 10., r.y - 14., 15., CREAM);
                 if pressed {
                     cancel = Some(i);
                 }
             }
         }
         if !self.training.is_empty() {
-            draw_text(&format!("Training {}/{QUEUE_MAX}", self.training.len()), 16., FIELD_H - 62., 14., CREAM);
+            text_at(&format!("Training {}/{QUEUE_MAX}", self.training.len()), 16., FIELD_H - 62., 14., CREAM);
         }
         if let Some(i) = cancel {
             self.cancel_order(i);
@@ -830,7 +862,7 @@ impl Game {
                 };
                 let w = text_w(&tip, 15.) + 20.;
                 rrect(r.right() - w, r.y - 34., w, 26., 8., Color::new(0.1, 0.03, 0.06, 0.85));
-                draw_text(&tip, r.right() - w + 10., r.y - 16., 15., CREAM);
+                text_at(&tip, r.right() - w + 10., r.y - 16., 15., CREAM);
             }
             if pressed && over {
                 used = Some(i);
@@ -2222,6 +2254,36 @@ impl Game {
     }
 
     /// Desktop benchmark (`BTB_BENCH`): a busy Medieval-era game, kept busy by buying troops and starting waves.
+    /// The screenshot tour (`BTB_SHOTS`, main.rs): set up in-game state `i`; false when there are no more.
+    pub fn shot(&mut self, i: usize) -> bool {
+        (self.tutorial, self.info, self.selected, self.paused, self.casino.big) = (None, None, None, false, false);
+        self.gold = 2000;
+        match i {
+            0 => self.set_tab(ShopTab::Troops),
+            1 => self.set_tab(ShopTab::Towers),
+            2 => self.info = Some((ShopTab::Towers, 0)),
+            3 => {
+                let p = self.track.pos(self.hold_line() * 0.5) + vec2(0., -70.);
+                self.towers.push(Tower::new(p, 0, 150));
+                self.selected = Some(self.towers.len() - 1);
+            }
+            4..=6 => {
+                self.casino.big = true;
+                self.casino.shot_tab(i - 4);
+            }
+            7 => self.tutorial = Some(4),
+            8 => self.start_wave(),
+            9 => self.paused = true,
+            10 => self.over = Some((12, false)),
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn shot_name(&self, i: usize) -> String {
+        ["shop_troops", "shop_towers", "tooltip", "tower_popup", "casino_slots", "casino_blackjack", "casino_roulette", "tutorial", "wave", "pause", "game_over"].get(i).map_or("end".into(), |s| format!("game_{s}"))
+    }
+
     pub fn bench_tick(&mut self, frame: u32) {
         if frame == 0 {
             self.age = 2;
@@ -2712,7 +2774,7 @@ impl Game {
             panel(x, y, bw, bh, 11., rgb(70, 20, 35));
             draw_figure(k, x + 26., y + bh - 4., 0.62, true, true, 0., 0., false, false);
             title_at(&format!("NEW ENEMY: {}!", k.name), x + 52., y + 20., 18., GOLD_C);
-            draw_text(tip, x + 52., y + 38., 14., rgb(240, 200, 190));
+            text_at(tip, x + 52., y + 38., 14., rgb(240, 200, 190));
         }
     }
 
@@ -2723,10 +2785,10 @@ impl Game {
         coin(GOLD_ICON.x, GOLD_ICON.y, 15. * pulse);
         // the number hops and flashes instead of growing: every new font size re-uploads the whole glyph
         // texture, and gold changes many times a second in a fight (that caused visible stutters)
-        draw_text(&self.gold.to_string(), 52., 514. - self.gold_pulse * 30., 38., if self.gold_pulse > 0. { rgb(255, 230, 140) } else { CREAM });
+        text_at(&self.gold.to_string(), 52., 514. - self.gold_pulse * 30., 38., if self.gold_pulse > 0. { rgb(255, 230, 140) } else { CREAM });
         for (i, (tab, name)) in [(ShopTab::Troops, "Troops"), (ShopTab::Towers, "Towers"), (ShopTab::Heroes, "Legends")].into_iter().enumerate() {
             let sel = self.tab == tab;
-            let r = Rect::new(214. + i as f32 * 87., 486., 83., 28.);
+            let r = shop_tab(i);
             if button(r, name, true, m, if sel { GOLD_C } else { rgb(120, 28, 48) }, if sel { DARK } else { CREAM }, 16.) {
                 self.set_tab(tab);
             }
@@ -2734,7 +2796,7 @@ impl Game {
                 gloss(r.right() - 4., r.y + 2., 6. + (self.clock * 6.).sin(), RED_C);
             }
         }
-        self.evolve_bar(Rect::new(476., 486., 154., 28.), m, live);
+        self.evolve_bar(evolve_rect(), m, live);
 
         let pressed = is_mouse_button_pressed(MouseButton::Left);
         let mut hover_info = None;
@@ -2745,7 +2807,7 @@ impl Game {
                 for (pos, &i) in troop_order(self.age).iter().enumerate() {
                     let (k, slot) = (&KINDS[self.age][i], i);
                     let cost = self.troop_price(k.cost);
-                    let r = Rect::new(14. + pos as f32 * 103., 528., 98., 176.);
+                    let r = card_rect(pos, -1.);
                     let unlocked = true;
                     let on = live && self.gold >= cost;
                     let badge = vec2(r.x + 14., r.y + 38.);
@@ -2758,10 +2820,12 @@ impl Game {
                     let tc = if on { DARK } else { rgb(95, 75, 80) };
                     text_c(k.name, cx, y + 20., 14. * ((r.w - 10.) / text_w(k.name, 14.)).min(1.), tc);
                     // big units (chariots, elephants...) are drawn larger on the field: cap their card height to clear the name
-                    let fig = 1.25f32.min(82. / (56. * sprites::unit_scale(k.look)));
+                    // (a phone's wider cards have room for bigger figures)
+                    let (big, room): (f32, f32) = if phone() { (1.6, 96.) } else { (1.25, 82.) };
+                    let fig = big.min(room / (56. * sprites::unit_scale(k.look)));
                     draw_figure(k, cx, y + 124., fig, false, false, 0., 0., false, false);
                     coin(r.x + 20., y + 155., 9.);
-                    draw_text(&cost.to_string(), r.x + 34., y + 163., 21., tc);
+                    text_at(&cost.to_string(), r.x + 34., y + 163., 21., tc);
                     info_badge(badge + vec2(0., lift), over_badge || self.info == Some((ShopTab::Troops, i)));
                     if over_badge {
                         hover_info = Some((ShopTab::Troops, i));
@@ -2773,12 +2837,12 @@ impl Game {
             }
             ShopTab::Towers => {
                 let m = self.scroll_row(m, TOWERS.len());
-                clip(Some(CARD_ROW));
+                clip(Some(card_row()));
                 for (slot, &i) in tower_order().iter().enumerate() {
                     let d = &TOWERS[i];
                     let cost = self.tower_price(d.cost);
-                    let r = Rect::new(CARD_ROW.x + 4. + slot as f32 * CARD_STEP - self.scroll, 528., 92., 176.);
-                    if r.right() < CARD_ROW.x || r.x > CARD_ROW.right() {
+                    let r = card_rect(slot, self.scroll);
+                    if r.right() < card_row().x || r.x > card_row().right() {
                         continue;
                     }
                     let unlocked = d.unlock <= self.age;
@@ -2794,10 +2858,11 @@ impl Game {
                     let tc = if on { DARK } else { rgb(95, 75, 80) };
                     text_c(d.name, cx, y + 20., 14., tc);
                     // static icon: idle frame, no animation clock
-                    draw_tower(i, [0, 0], vec2(cx, y + 104.), 0., 0., 0., 0., 1., 0, false);
+                    let (foot, scale) = if phone() { (101., 1.1) } else { (104., 1.) };
+                    draw_tower(i, [0, 0], vec2(cx, y + foot), 0., 0., 0., 0., scale, 0, false);
                     text_c(d.blurb, cx, y + 134., 13., tc);
                     coin(r.x + 20., y + 155., 9.);
-                    draw_text(&cost.to_string(), r.x + 34., y + 163., 21., tc);
+                    text_at(&cost.to_string(), r.x + 34., y + 163., 21., tc);
                     if !unlocked {
                         locked_overlay(r, y, d.unlock);
                     }
@@ -2814,15 +2879,15 @@ impl Game {
             }
             ShopTab::Heroes => {
                 let m = self.scroll_row(m, HEROES.len());
-                clip(Some(CARD_ROW));
+                clip(Some(card_row()));
                 for (slot, i) in self.legend_order.clone().into_iter().enumerate() {
                     let kind = HEROES[i];
                     let a = kind.about();
                     let have = self.legends[i];
                     let open = have > 0;
                     let here = self.led_by(kind);
-                    let r = Rect::new(CARD_ROW.x + 4. + slot as f32 * CARD_STEP - self.scroll, 528., 92., 176.);
-                    if r.right() < CARD_ROW.x || r.x > CARD_ROW.right() {
+                    let r = card_rect(slot, self.scroll);
+                    if r.right() < card_row().x || r.x > card_row().right() {
                         continue;
                     }
                     let badge = vec2(r.x + 14., r.y + 38.);
@@ -2837,7 +2902,7 @@ impl Game {
                     text_c(a.name, cx, y + 20., size, if open { DARK } else { CREAM });
                     // the legend's own sprite (black silhouette until you have one), or its figure if it has no strip
                     draw_ellipse(cx, y + 121., 24., 7., 0., alpha(INK, 0.25));
-                    if !sprites::draw_legend(kind, cx, y + 124., 66., false, sprites::Pose::Idle, if open { WHITE } else { Color::new(0.1, 0.05, 0.08, 1.) }) {
+                    if !sprites::draw_legend(kind, cx, y + 124., if phone() { 80. } else { 66. }, false, sprites::Pose::Idle, if open { WHITE } else { Color::new(0.1, 0.05, 0.08, 1.) }) {
                         heroes::draw(kind, vec2(cx, y + 118.), 1., 0., 0.95, !open);
                     }
                     let (line, c) = if open { ("Tap to send", DARK) } else if here { ("Fighting!", rgb(255, 220, 120)) } else { ("3 stars on", CREAM) };
@@ -2886,19 +2951,19 @@ impl Game {
 
     /// The first card showing in the Towers / Legends row (number keys 1-6 act on the six from there).
     fn first_card(&self) -> usize {
-        (self.scroll_to / CARD_STEP).round() as usize
+        (self.scroll_to / card_step()).round() as usize
     }
 
     /// Scrolls the Towers / Legends row (they hold more than six cards): the mouse wheel over it, a finger (or the
     /// mouse) swiped sideways, or the arrow. It settles on whole cards. Returns the pointer the cards should see:
     /// far away outside the row or during a swipe, so a swipe never buys, places or sends anything.
     fn scroll_row(&mut self, m: Vec2, cards: usize) -> Vec2 {
-        let max = cards.saturating_sub(6) as f32 * CARD_STEP;
-        let over = CARD_ROW.contains(m);
+        let max = cards.saturating_sub(6) as f32 * card_step();
+        let over = card_row().contains(m);
         let (wx, wy) = mouse_wheel();
         let notch = if wy != 0. { -wy } else { wx };
         if over && notch != 0. {
-            self.scroll_to += notch.signum() * CARD_STEP;
+            self.scroll_to += notch.signum() * card_step();
         }
         if over && is_mouse_button_pressed(MouseButton::Left) {
             self.swipe = Some((m, self.scroll, false));
@@ -2919,7 +2984,7 @@ impl Game {
                 self.swipe = Some((from, start, moved));
             } else {
                 if moved {
-                    self.scroll_to = (self.scroll / CARD_STEP).round() * CARD_STEP;
+                    self.scroll_to = (self.scroll / card_step()).round() * card_step();
                 } else if let Some(i) = self.tap.take() {
                     self.send_legend(i);
                 }
@@ -2936,10 +3001,10 @@ impl Game {
     /// The arrow at the end of the scrolling card row: a page of six further on, back to the start at the end.
     fn page_button(&mut self, m: Vec2, cards: usize) {
         let pages = cards.div_ceil(6);
-        let max = cards.saturating_sub(6) as f32 * CARD_STEP;
-        let r = Rect::new(592., 528., 38., 176.);
+        let max = cards.saturating_sub(6) as f32 * card_step();
+        let r = page_rect();
         if button(r, ">", true, m, rgb(120, 28, 48), CREAM, 26.) {
-            self.scroll_to = if self.scroll_to >= max - 1. { 0. } else { (self.scroll_to + 6. * CARD_STEP).min(max) };
+            self.scroll_to = if self.scroll_to >= max - 1. { 0. } else { (self.scroll_to + 6. * card_step()).min(max) };
         }
         let page = if self.scroll_to >= max - 1. && max > 0. { pages } else { self.first_card() / 6 + 1 };
         text_c(&format!("{page}/{pages}"), r.center().x, r.bottom() - 10., 13., CREAM);
@@ -3006,40 +3071,58 @@ impl Game {
     }
 
     /// Upgrade panel for the selected tower. Returns true while the mouse is over it.
+    /// The upgrade / sell popup for a tower at `pos`: beside it, on the side with more room. A phone's is 1.3x
+    /// bigger all round (`popup_k`), to fit its bigger text.
+    fn popup_rect(pos: Vec2) -> Rect {
+        let k = Self::popup_k();
+        let (w, h) = (340. * k, 228. * k);
+        let x = if pos.x < W / 2. { pos.x + 34. } else { pos.x - 34. - w };
+        Rect::new(x, (pos.y - h / 2.).clamp(84., FIELD_H - h - 6.), w, h)
+    }
+
+    fn popup_k() -> f32 {
+        if phone() { 1.3 } else { 1. }
+    }
+
+    /// The popup's Sell button.
+    fn sell_rect(p: Rect) -> Rect {
+        let k = Self::popup_k();
+        Rect::new(p.right() - 164. * k, p.bottom() - 34. * k, 150. * k, 26. * k)
+    }
+
     fn tower_popup(&mut self, m: Vec2) -> bool {
         let Some(si) = self.selected else { return false };
         enum Act { Up(usize, i32), Mode, Sell }
         let mut act = None;
-        let (w, h) = (340., 228.);
+        let k = Self::popup_k();
         let rect;
         {
             let t = &self.towers[si];
             let d = t.def();
-            let x = if t.pos.x < W / 2. { t.pos.x + 34. } else { t.pos.x - 34. - w };
-            let y = (t.pos.y - h / 2.).clamp(84., FIELD_H - h - 6.);
-            rect = Rect::new(x, y, w, h);
+            rect = Self::popup_rect(t.pos);
+            let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
             rrect(x + 3., y + 5., w, h, 12., Color::new(0., 0., 0., 0.3));
             panel(x, y, w, h, 12., CREAM);
-            draw_text(d.name, x + 14., y + 26., 22., DARK);
+            text_at(d.name, x + 14. * k, y + 26. * k, 22., DARK);
             let st = t.stats(self.b.tower_mul);
             let line = if d.fire == Fire::Farm {
                 format!("Pays ~{} gold per wave  ·  +{} XP", (st.income as f32 * 1.5 * self.b.farm_mul * (1. + self.casino.heat)) as i32, st.xp)
             } else {
                 format!("{} dmg  ·  {} range  ·  every {:.2}s", st.dmg.round(), st.range.round(), st.cooldown)
             };
-            draw_text(&line, x + 14., y + 46., 14., rgb(120, 90, 95));
+            text_at(&line, x + 14. * k, y + 46. * k, 14., rgb(120, 90, 95));
             for p in 0..2 {
-                let ry = y + 56. + p as f32 * 66.;
+                let ry = y + (56. + p as f32 * 66.) * k;
                 let pc = if p == 0 { rgb(240, 190, 70) } else { rgb(90, 175, 175) };
-                draw_text(d.path_names[p], x + 14., ry + 16., 15., DARK);
+                text_at(d.path_names[p], x + 14. * k, ry + 16. * k, 15., DARK);
                 for i in 0..3 {
-                    draw_circle(x + 21. + i as f32 * 15., ry + 31., 5.5, INK);
-                    draw_circle(x + 21. + i as f32 * 15., ry + 31., 4., if i < t.tiers[p] { pc } else { rgb(215, 205, 192) });
+                    draw_circle(x + (21. + i as f32 * 15.) * k, ry + 31. * k, 5.5 * k, INK);
+                    draw_circle(x + (21. + i as f32 * 15.) * k, ry + 31. * k, 4. * k, if i < t.tiers[p] { pc } else { rgb(215, 205, 192) });
                 }
-                let r = Rect::new(x + 136., ry, w - 150., 42.);
+                let r = Rect::new(x + 136. * k, ry, w - 150. * k, 42. * k);
                 if t.tiers[p] >= 3 || !t.can_upgrade(p) {
                     panel(r.x, r.y, r.w, r.h, 10., rgb(225, 215, 200));
-                    text_c(if t.tiers[p] >= 3 { "Maxed" } else { "Path closed" }, r.x + r.w / 2., r.y + 27., 16., rgb(130, 110, 110));
+                    text_c(if t.tiers[p] >= 3 { "Maxed" } else { "Path closed" }, r.x + r.w / 2., r.y + 27. * k, 16., rgb(130, 110, 110));
                 } else {
                     let u = &d.paths[p][t.tiers[p]];
                     let free = self.prizes.contains(&Prize::Upgrade);
@@ -3049,25 +3132,25 @@ impl Game {
                         act = Some(Act::Up(p, cost));
                     }
                     let tc = if on { DARK } else { rgb(110, 95, 95) };
-                    text_c(u.name, r.x + r.w / 2., r.y + 18., 16., tc);
+                    text_c(u.name, r.x + r.w / 2., r.y + 18. * k, 16., tc);
                     // what this upgrade actually does, under the row
                     let what = u.describe();
                     let size = 13. * ((w - 28.) / text_w(&what, 13.)).min(1.);
-                    draw_text(&what, x + 14., ry + 58., size, rgb(40, 120, 80));
+                    text_at(&what, x + 14. * k, ry + 58. * k, size, rgb(40, 120, 80));
                     if free {
-                        text_c("FREE (prize)", r.x + r.w / 2., r.y + 36., 15., RED_C);
+                        text_c("FREE (prize)", r.x + r.w / 2., r.y + 36. * k, 15., RED_C);
                     } else {
                         let cw = text_w(&cost.to_string(), 15.);
-                        coin(r.x + r.w / 2. - cw / 2. - 8., r.y + 31., 6.);
-                        draw_text(&cost.to_string(), r.x + r.w / 2. - cw / 2. + 2., r.y + 36., 15., tc);
+                        coin(r.x + r.w / 2. - cw / 2. - 8., r.y + 31. * k, 6. * k);
+                        text_at(&cost.to_string(), r.x + r.w / 2. - cw / 2. + 2., r.y + 36. * k, 15., tc);
                     }
                 }
             }
-            if d.fire != Fire::Farm && button(Rect::new(x + 14., y + h - 34., 150., 26.), &format!("Target: {}", MODES[t.mode]), true, m, PILL, CREAM, 15.) {
+            if d.fire != Fire::Farm && button(Rect::new(x + 14. * k, y + h - 34. * k, 150. * k, 26. * k), &format!("Target: {}", MODES[t.mode]), true, m, PILL, CREAM, 15.) {
                 act = Some(Act::Mode);
             }
             let refund = (t.spent as f32 * 0.7) as i32;
-            if button(Rect::new(x + w - 164., y + h - 34., 150., 26.), &format!("Sell for {refund}"), true, m, RED_C, CREAM, 15.) {
+            if button(Self::sell_rect(rect), &format!("Sell for {refund}"), true, m, RED_C, CREAM, 15.) {
                 act = Some(Act::Sell);
             }
         }
@@ -3112,7 +3195,7 @@ impl Game {
             text_c(if cashed { "You cashed out!" } else { "The casino was raided!" }, W / 2., y + 52., 40., DARK);
             text_c(&format!("{}  ·  reached wave {}  ·  {} goblins popped", MAPS[self.map].name, self.wave, self.kills), W / 2., y + 84., 17., rgb(120, 90, 95));
             chip(W / 2. - 90., y + 135., 20., RED_C);
-            draw_text(&format!("+{chips} chips"), W / 2. - 58., y + 148., 38., DARK);
+            text_at(&format!("+{chips} chips"), W / 2. - 58., y + 148., 38., DARK);
             if self.wave > self.best_before {
                 text_c("New best on this map!", W / 2., y + 186., 22., rgb(220, 120, 40));
             } else {
@@ -3789,7 +3872,7 @@ mod tests {
         assert_eq!(g.legend_order.len(), HEROES.len());
         g.send_legend(20);
         assert_eq!(g.legend_order[..2], [7, 20], "cards stay put while the tab is open");
-        g.scroll_to = 2. * 6. * CARD_STEP;
+        g.scroll_to = 2. * 6. * card_step();
         g.set_tab(ShopTab::Heroes);
         assert_eq!((g.scroll_to, &g.legend_order[..3]), (0., &[7, 0, 1][..]), "clicking the tab again sorts and goes to the front");
     }

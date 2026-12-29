@@ -33,17 +33,15 @@ const BUILD_STEP: usize = 14; // the pointer builds a tower and sells it again (
 const BUY_STEP: usize = 15; // first-timers only: wait for them to buy a troop or a tower
 const LAST_STEP: usize = 16;
 
-/// The shop: its tabs, the XP bar and the card row.
-const SHOP: Rect = Rect { x: 10., y: 482., w: 628., h: 226. };
-/// The shop tabs' centres (`Game::draw_shop`).
-const TROOPS_TAB: Vec2 = vec2(255.5, 500.);
-const TOWERS_TAB: Vec2 = vec2(342.5, 500.);
-const LEGENDS_TAB: Vec2 = vec2(429.5, 500.);
+/// The shop: its tabs, the XP bar and the card row (the whole strip but the casino's, on a phone).
+fn shop_area() -> Rect {
+    Rect::new(10., 482., if phone() { 1200. } else { 628. }, 226.)
+}
+
 /// The first card in the Troops and Towers rows.
-const FIRST_CARD: Vec2 = vec2(62., 600.);
-/// The casino's expand strip, compact and enlarged (`Casino::ui`).
-const STRIP: Vec2 = vec2(673., 596.);
-const BIG_STRIP: Vec2 = vec2(35., 596.);
+fn first_card() -> Vec2 {
+    card_rect(0, 0.).center() - vec2(0., 16.)
+}
 
 /// What the demo pointer does when it gets somewhere.
 #[derive(Clone, Copy, PartialEq)]
@@ -62,7 +60,7 @@ impl Game {
             1 => Some(Rect::new(0., casino.y, 200., self.track.start().y + 24. - casino.y)),
             2 => Some(Rect::new(W - 200., camp.y, 200., self.track.end().y + 24. - camp.y)),
             3 => Some(Rect::new(10., 480., 200., 42.)),
-            4 | 5 | BUY_STEP => Some(SHOP),
+            4 | 5 | BUY_STEP => Some(shop_area()),
             HOLD_STEP => {
                 // the flag, its caption and the bridge it stands on
                 let p = self.track.pos(self.hold_line());
@@ -70,11 +68,13 @@ impl Game {
             }
             7 | LAST_STEP => Some(union(start, auto)),
             8 => Some(union(pause, speed)),
+            // the casino (on a phone, folded into its strip)
+            9 if phone() => Some(self.casino.strip()),
             9 => Some(Rect::new(646., 482., 622., 228.)),
             // the expand strip down the casino's left side; the whole strip once the demo has opened it
-            EXPAND_STEP => Some(if self.casino.big { Rect::new(8., 482., W - 16., 228.) } else { Rect::new(660., 498., 26., 196.) }),
-            11 => Some(Rect::new(388., 486., 83., 28.)),
-            12 => Some(Rect::new(476., 486., 154., 28.)),
+            EXPAND_STEP => Some(if self.casino.big { Rect::new(8., 482., W - 16., 228.) } else { self.casino.strip() }),
+            11 => Some(shop_tab(2)),
+            12 => Some(evolve_rect()),
             13 => Some((1..SHELF).fold(Self::shelf_rect(0), |r, k| union(r, Self::shelf_rect(k)))),
             _ => None,
         }
@@ -84,15 +84,22 @@ impl Game {
     fn tour_script(&self, i: usize) -> Vec<(f32, Vec2, Act)> {
         let ((start, _), (_, speed)) = (Self::wave_controls(hud_k()), Self::play_controls(hud_k()));
         match i {
-            4 => vec![(0.9, TOWERS_TAB, Act::Tab(ShopTab::Towers))],
-            5 => vec![(0.9, TROOPS_TAB, Act::Tab(ShopTab::Troops))],
+            4 => vec![(0.9, shop_tab(1).center(), Act::Tab(ShopTab::Towers))],
+            5 => vec![(0.9, shop_tab(0).center(), Act::Tab(ShopTab::Troops))],
             7 | LAST_STEP => vec![(0.9, start.center(), Act::Point)],
             8 => vec![(0.9, speed.center(), Act::Point)],
-            EXPAND_STEP => vec![(0.9, STRIP, Act::Expand(true)), (3.6, BIG_STRIP, Act::Expand(false))],
-            11 => vec![(0.9, LEGENDS_TAB, Act::Tab(ShopTab::Heroes))],
-            BUY_STEP => vec![(0., FIRST_CARD, Act::Point)],
+            // the strip slides with the casino, and the pointer with it
+            EXPAND_STEP => vec![(0.9, self.casino.strip().center(), Act::Expand(true)), (3.6, self.casino.strip().center(), Act::Expand(false))],
+            11 => vec![(0.9, shop_tab(2).center(), Act::Tab(ShopTab::Heroes))],
+            BUY_STEP => vec![(0., first_card(), Act::Point)],
             _ => vec![],
         }
+    }
+
+    /// Step `i`'s explanation, worded for a phone there (no keys, and the casino is a strip that says CASINO / SHOP).
+    fn tour_text(i: usize) -> String {
+        let t = no_keys(STEPS[i].1);
+        if phone() { t.replace("the Expand Casino strip", "the CASINO strip").replace("Tap Troops & Towers", "Tap SHOP") } else { t }
     }
 
     /// Steps that wait for the player to do it themselves.
@@ -104,7 +111,7 @@ impl Game {
     fn tour_layout(&self, i: usize) -> (Option<Rect>, Rect) {
         let spot = self.tutorial_spot(i, hud_k()).map(|r| Rect::new(r.x - 6., r.y - 6., r.w + 12., r.h + 12.));
         let w = 500.;
-        let h = 112. + wrap(STEPS[i].1, w - 40., 17.).len() as f32 * 21.;
+        let h = 112. + wrap(&Self::tour_text(i), w - 40., 17.).len() as f32 * 21.;
         let (x, y) = match spot {
             // the build demo uses the field and the shop, so its box sits over the casino
             _ if i == BUILD_STEP => (W - w - 16., H - h - 16.),
@@ -126,7 +133,7 @@ impl Game {
         match self.tutorial {
             None => m,
             Some(i) if Self::tour_hands_on(i) => {
-                let casino = Rect::new(646., 482., W - 646., H - 482.);
+                let casino = Rect::new(self.casino.strip().x - 14., 482., W, H);
                 if casino.contains(m) || self.over_wave_controls(m) || self.tour_layout(i).1.contains(m) { nowhere } else { m }
             }
             Some(_) => nowhere,
@@ -199,11 +206,10 @@ impl Game {
         };
         let spot = self.demo_spot();
         let demo = Tower::new(spot, 0, self.tower_price(TOWERS[0].cost));
-        // the popup's Sell button (tower_popup puts the popup right of a tower in the left half)
-        let py = (spot.y - 114.).clamp(84., FIELD_H - 234.);
-        let sell = vec2(spot.x + 34. + 340. - 164. + 75., py + 228. - 34. + 13.);
+        // the popup's Sell button
+        let sell = Self::sell_rect(Self::popup_rect(spot)).center();
         // glide to the card, drag it to the spot, step off and back to tap the tower, then over to Sell
-        let mut at = FIRST_CARD + vec2(70., 90.) * (1. - ease(t / GLIDE));
+        let mut at = first_card() + vec2(70., 90.) * (1. - ease(t / GLIDE));
         at = at.lerp(spot, ease((t - 1.0) / 1.3));
         at = at.lerp(spot + vec2(40., 30.), ease((t - 2.6) / 0.4));
         at = at.lerp(spot, ease((t - 3.1) / 0.4));
@@ -278,15 +284,15 @@ impl Game {
             None => draw_rectangle(0., 0., W, H, shade),
         }
 
-        let (title, body) = STEPS[i];
+        let (title, body) = (STEPS[i].0, Self::tour_text(i));
         let (x, y, w, h) = (panel_r.x, panel_r.y, panel_r.w, panel_r.h);
         panel(x, y, w, h, 16., CREAM);
         title_at(title, x + 20., y + 36., 26., DARK);
         // a returning player's tour skips the hands-on step, so it's one shorter
         let (n, of) = if self.tour_guided { (i + 1, STEPS.len()) } else { (if i > BUY_STEP { i } else { i + 1 }, STEPS.len() - 1) };
         text_r(&format!("{n}/{of}"), x + w - 20., y + 32., 15., rgb(140, 110, 115));
-        for (n, line) in wrap(body, w - 40., 17.).iter().enumerate() {
-            draw_text(line, x + 20., y + 66. + n as f32 * 21., 17., rgb(90, 60, 70));
+        for (n, line) in wrap(&body, w - 40., 17.).iter().enumerate() {
+            text_at(line, x + 20., y + 66. + n as f32 * 21., 17., rgb(90, 60, 70));
         }
 
         if i == BUILD_STEP {
@@ -375,9 +381,10 @@ mod tests {
         let mut g = Game::new(0, &Save::default());
         g.tutorial = Some(BUY_STEP);
         // the casino stays shut (the shop and field get through: that needs text measuring, so a window)
-        assert_ne!(g.tour_mouse(STRIP), STRIP);
+        let strip = g.casino.strip().center();
+        assert_ne!(g.tour_mouse(strip), strip);
         g.tutorial = Some(4);
-        assert_ne!(g.tour_mouse(FIRST_CARD), FIRST_CARD, "other steps let nothing through");
+        assert_ne!(g.tour_mouse(first_card()), first_card(), "other steps let nothing through");
         // the starting gold covers both buys
         let tower = TOWERS.iter().map(|t| t.cost).min().unwrap();
         let troop = KINDS[0].iter().map(|k| k.cost).min().unwrap();

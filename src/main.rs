@@ -45,6 +45,15 @@ fn icon() -> miniquad::conf::Icon {
     }
 }
 
+/// `BTB_SHOTS=<dir>` (desktop): steps through the menus and the main in-game states, saving a screenshot of
+/// each into <dir>, then quits. With `BTB_PHONE=1` it shows the phone layout. Use it with `BTB_SAVE`.
+fn shots_dir() -> Option<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return std::env::var("BTB_SHOTS").ok();
+    #[cfg(target_arch = "wasm32")]
+    None
+}
+
 /// `BTB_BENCH=<map index>`: play a busy game by itself for 20 seconds and print the profiler's numbers.
 fn bench_map() -> Option<usize> {
     #[cfg(not(target_arch = "wasm32"))]
@@ -73,6 +82,7 @@ async fn main() {
         println!("startup: art {:.0}ms, sounds {:.0}ms", (t1 - t0) * 1000., (get_time() - t1) * 1000.);
     }
     rand::srand(macroquad::miniquad::date::now() as u64); // SystemTime panics on the web build
+    gfx::init_flags();
     let mut save = Save::load();
     if save.player.is_empty() {
         // a leaderboard id for this player (no accounts yet)
@@ -87,6 +97,8 @@ async fn main() {
     let mut fullscreen = false;
     let bench = bench_map();
     let mut bench_frame = 0u32;
+    let shots = shots_dir();
+    let (mut shot, mut shot_frame) = (0usize, 0u32);
     if let Some(map) = bench {
         screen = Screen::Play(Box::new(Game::new(map, &save)));
         prof::enable();
@@ -105,7 +117,7 @@ async fn main() {
         clear_background(BLACK); // letterbox bars
         gfx::use_screen();
         let dt = get_frame_time().min(0.05);
-        let m = gfx::to_game(mouse_position().into());
+        let m = if shots.is_some() { vec2(-1e4, -1e4) } else { gfx::to_game(mouse_position().into()) };
         let next = match &mut screen {
             Screen::Menu(menu) => {
                 sfx::music(dt);
@@ -129,6 +141,31 @@ async fn main() {
                 g.checkpoint(&mut save);
             }
             break;
+        }
+        if let Some(dir) = &shots {
+            // a picture every 40 frames, then on to the next state (menus first, then a game)
+            shot_frame += 1;
+            if shot_frame % 40 == 0 {
+                let name = match &screen {
+                    Screen::Menu(menu) => menu.shot_name(),
+                    Screen::Play(g) => g.shot_name(shot),
+                };
+                unsafe { get_internal_gl().flush() };
+                get_screen_data().export_png(&format!("{dir}/{name}.png"));
+                shot += 1;
+                let more = match &mut screen {
+                    Screen::Menu(menu) => menu.shot(shot),
+                    Screen::Play(g) => g.shot(shot),
+                };
+                if !more {
+                    if matches!(screen, Screen::Play(_)) {
+                        break;
+                    }
+                    let mut g = Box::new(Game::new(maps::tables()[0], &save));
+                    g.shot(0);
+                    (shot, screen) = (0, Screen::Play(g));
+                }
+            }
         }
         if let Some(report) = prof::end_frame() {
             if bench.is_some() {

@@ -131,7 +131,7 @@ impl Casino {
             ("Every line you play pays on its own".to_string(), CREAM, 15.),
             ("Pair 1x  ·  Triple 8x  ·  777 pays 25x".to_string(), CREAM, 15.),
             ("3 stars on a line: LEGEND".to_string(), GOLD_C, 15.),
-            (if can_pull { "Pull the lever (Space)".to_string() } else { String::new() }, alpha(CREAM, 0.7), 14.),
+            (if can_pull { no_keys("Pull the lever (Space)") } else { String::new() }, alpha(CREAM, 0.7), 14.),
         ];
         for (k, (t, c, sz)) in info.iter().enumerate() {
             text_c(t, ix + iw / 2., Y0 + 86. + k as f32 * 29., *sz, *c);

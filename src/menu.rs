@@ -11,7 +11,7 @@ use macroquad::prelude::*;
 /// Shown on the title banner as "<STUDIO> PRESENTS" (the user's choice).
 pub const STUDIO: &str = "505 Games";
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Page { Title, Main, Resume, Maps, Perks, Settings, Leaders, Replace(usize) }
 
 /// Render targets come out vertically flipped relative to the screen in macroquad.
@@ -129,6 +129,18 @@ impl Menu {
         None
     }
 
+    /// The screenshot tour (`BTB_SHOTS`): show page `i`; false when there are no more.
+    pub fn shot(&mut self, i: usize) -> bool {
+        let pages = [Page::Title, Page::Main, Page::Maps, Page::Perks, Page::Settings, Page::Leaders];
+        let Some(&p) = pages.get(i) else { return false };
+        self.page = p;
+        true
+    }
+
+    pub fn shot_name(&self) -> String {
+        format!("menu_{:?}", self.page).to_lowercase()
+    }
+
     fn go(&mut self, p: Page) {
         self.next = Some(p);
     }
@@ -140,7 +152,7 @@ pub fn volume_sliders(save: &mut Save, x: f32, y: f32, w: f32, m: Vec2) {
     let before = save.volume;
     for (i, label) in ["Music", "Sound effects", "Battle"].into_iter().enumerate() {
         let ry = y + i as f32 * 36.;
-        draw_text(label, x + 30., ry + 19., 17., DARK);
+        text_at(label, x + 30., ry + 19., 17., DARK);
         save.volume[i] = slider(Rect::new(x + 160., ry, 200., 26.), save.volume[i], m);
         text_r(&format!("{}%", save.volume[i]), x + w - 24., ry + 19., 16., rgb(120, 90, 95));
     }
@@ -290,11 +302,11 @@ impl Menu {
             draw_texture_ex(&preview.texture, px, py, WHITE, DrawTextureParams { dest_size: Some(vec2(pw, ph)), flip_y: PREVIEW_FLIP_Y, ..Default::default() });
             let size = 30. * (348. / title_w(map.name, 30.)).min(1.);
             title_at(map.name, x + 16., y + 182., size, DARK);
-            draw_text(map.tagline, x + 16., y + 207., 15., rgb(120, 90, 95));
+            text_at(map.tagline, x + 16., y + 207., 15., rgb(120, 90, 95));
             let dc = match map.difficulty { "Easy" => GREEN_C, "Medium" => rgb(235, 165, 60), "Expert" => rgb(117, 57, 168), _ => RED_C };
             panel(x + 16., y + 232., 84., 28., 14., dc);
             title_c(map.difficulty, x + 58., y + 252., 18., CREAM);
-            draw_text(&format!("Best: wave {}", save.best[i]), x + 114., y + 252., 16., DARK);
+            text_at(&format!("Best: wave {}", save.best[i]), x + 114., y + 252., 16., DARK);
             text_r(&format!("Chips x{:.1}", map.chip_mul), x + r.w - 16., y + 252., 16., rgb(185, 35, 55));
         }
         let mut page = self.map_page;
@@ -350,7 +362,7 @@ impl Menu {
         let (tx, ty, tw) = (W / 2. - 330., 178., 660.);
         panel(tx, ty, tw, 50. + leaderboard::TOP as f32 * 34., 14., rgb(70, 15, 32));
         for (label, cx, right) in [("#", tx + 34., false), ("Player", tx + 80., false), ("Wave", tx + tw - 150., true), ("Kills", tx + tw - 30., true)] {
-            if right { text_r(label, cx, ty + 32., 17., GOLD_C); } else { draw_text(label, cx, ty + 32., 17., GOLD_C); }
+            if right { text_r(label, cx, ty + 32., 17., GOLD_C); } else { text_at(label, cx, ty + 32., 17., GOLD_C); }
         }
         let note = |t: &str| text_c(t, W / 2., ty + 120., 20., CREAM);
         match &self.rows {
@@ -371,8 +383,8 @@ impl Menu {
                         rrect(tx + 10., ry, tw - 20., 30., 8., alpha(GOLD_C, 0.25));
                     }
                     let c = if me { GOLD_C } else { CREAM };
-                    draw_text(&(i + 1).to_string(), tx + 34., ry + 22., 19., c);
-                    draw_text(&e.name, tx + 80., ry + 22., 19., c);
+                    text_at(&(i + 1).to_string(), tx + 34., ry + 22., 19., c);
+                    text_at(&e.name, tx + 80., ry + 22., 19., c);
                     text_r(&e.wave.to_string(), tx + tw - 150., ry + 22., 19., c);
                     text_r(&e.kills.to_string(), tx + tw - 30., ry + 22., 19., c);
                 }
@@ -381,7 +393,7 @@ impl Menu {
 
         // your best here, and the name you post under
         let by = ty + 50. + leaderboard::TOP as f32 * 34. + 34.;
-        draw_text(&format!("Your best here: wave {}", save.best[map]), tx, by + 6., 18., CREAM);
+        text_at(&format!("Your best here: wave {}", save.best[map]), tx, by + 6., 18., CREAM);
         match self.editing.take() {
             None => {
                 text_r(&format!("Playing as {}", save.name), tx + tw - 150., by + 6., 18., CREAM);
@@ -402,7 +414,7 @@ impl Menu {
                 let r = Rect::new(tx + tw - 420., by - 16., 270., 32.);
                 rrect(r.x, r.y, r.w, r.h, 8., CREAM);
                 let caret = if (self.time * 2.) as i32 % 2 == 0 { "|" } else { "" };
-                draw_text(&format!("{text}{caret}"), r.x + 10., r.y + 23., 19., DARK);
+                text_at(&format!("{text}{caret}"), r.x + 10., r.y + 23., 19., DARK);
                 let name = leaderboard::clean_name(&text);
                 let ok = !name.is_empty();
                 if button(Rect::new(tx + tw - 136., by - 16., 64., 32.), "Save", ok, m, GREEN_C, CREAM, 16.) || (ok && is_key_pressed(KeyCode::Enter)) {
@@ -419,10 +431,12 @@ impl Menu {
     fn perks_page(&mut self, save: &mut Save, m: Vec2) {
         self.header("Cash In Chips", save, m);
         text_c("Permanent upgrades apply to new runs. Deeper waves pay far more chips.", W / 2., 116., 16., alpha(CREAM, 0.75));
+        // a phone's bigger text needs taller cards: the effect wraps onto two lines
+        let (ch, gap) = if phone() { (240., 256.) } else { (180., 200.) };
         for (i, perk) in PERKS.iter().enumerate() {
             let (col, row) = (i % 4, i / 4);
-            let (x, y) = (52. + col as f32 * 298., 160. + row as f32 * 200.);
-            panel(x, y, 280., 180., 12., CREAM);
+            let (x, y) = (52. + col as f32 * 298., 150. + row as f32 * gap);
+            panel(x, y, 280., ch, 12., CREAM);
             title_at(perk.name, x + 16., y + 34., 26., DARK);
             let lvl = save.perks[i];
             for k in 0..perk.max {
@@ -430,13 +444,15 @@ impl Menu {
                 draw_circle(x + 22. + k as f32 * 15., y + 56., 5.5, INK);
                 draw_circle(x + 22. + k as f32 * 15., y + 56., 4., c);
             }
-            draw_text(&format!("Level {lvl} / {}", perk.max), x + 16., y + 86., 15., rgb(120, 90, 95));
-            draw_text(perk.per, x + 16., y + 108., 14., DARK);
-            draw_text("per level", x + 16., y + 126., 14., rgb(120, 90, 95));
+            text_at(&format!("Level {lvl} / {}", perk.max), x + 16., y + 86., 15., rgb(120, 90, 95));
+            let lines = wrap(&format!("{} per level", perk.per), 250., 14.);
+            for (n, line) in lines.iter().enumerate() {
+                text_at(line, x + 16., y + 110. + n as f32 * 22., 14., DARK);
+            }
             let maxed = lvl >= perk.max;
             let cost = save.cost(i);
             let label = if maxed { "Maxed".to_string() } else { format!("Buy  ·  {cost} chips") };
-            if button(Rect::new(x + 14., y + 138., 252., 30.), &label, !maxed && save.chips >= cost, m, RED_C, CREAM, 17.) {
+            if button(Rect::new(x + 14., y + ch - 42., 252., 30.), &label, !maxed && save.chips >= cost, m, RED_C, CREAM, 17.) {
                 save.buy(i);
             }
         }

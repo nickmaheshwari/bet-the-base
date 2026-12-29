@@ -276,7 +276,7 @@ fn draw_card(cx: f32, cy: f32, c: Card, face_up: bool, sx: f32, k: f32) {
     }
     let col = suit_color(c.suit);
     let label = RANKS[c.rank as usize - 1];
-    draw_text(label, x + 4., y + 15., 16., col);
+    text_at(label, x + 4., y + 15., 16., col);
     suit(c.suit, x + 4. + text_w(label, 16.) / 2., y + 22., 3., col);
     match c.rank {
         1 => suit(c.suit, cx, cy + 2., 11. * sx, col),
@@ -306,7 +306,7 @@ fn draw_symbol_at(i: usize, cx: f32, cy: f32, size: f32) {
     match i {
         0 => {
             text_co("7", cx, cy + 22., 62., rgb(220, 55, 65));
-            draw_text("7", cx - text_w("7", 62.) / 2. + 3., cy + 18., 62., Color::new(1., 1., 1., 0.18));
+            text_at("7", cx - text_w("7", 62.) / 2. + 3., cy + 18., 62., Color::new(1., 1., 1., 0.18));
         }
         1 => coin(cx, cy, 25.),
         2 => {
@@ -354,7 +354,7 @@ fn big_button(r: Rect, title: &str, sub: &str, on: bool, m: Vec2, pulse: f32) ->
     let clicked = button(r, "", on, m, SPIN_RED, CREAM, 0.);
     let c = if on { CREAM } else { rgb(215, 200, 195) };
     text_c(title, r.x + r.w / 2., r.y + r.h / 2. + 8., 40., c);
-    text_c(sub, r.x + r.w / 2., r.y + r.h / 2. + 28., 14., c);
+    text_c(&no_keys(sub), r.x + r.w / 2., r.y + r.h / 2. + 28., 14., c);
     clicked
 }
 
@@ -423,10 +423,23 @@ struct Lay { x0: f32, pw: f32, cx: f32, cw: f32, rx: f32, rw: f32 }
 impl Casino {
     fn lay(&self) -> Lay {
         let e = self.grow * self.grow * (3. - 2. * self.grow); // smoothstep: eases out of and into place
-        let x0 = X0 + (8. - X0) * e;
-        let right = X0 + PW + (W - 8. - X0 - PW) * e;
+        // a phone's compact casino is only its strip, at the right edge (the shop gets the rest of the width)
+        let (cx0, cright) = if phone() { (W - 8. - TOGGLE_W - 28., W - 8.) } else { (X0, X0 + PW) };
+        let x0 = cx0 + (8. - cx0) * e;
+        let right = cright + (W - 8. - cright) * e;
         let (rx, cx) = (right - 16. - RW, x0 + 22. + TOGGLE_W);
         Lay { x0, pw: right - x0, cx, cw: rx - 12. - cx, rx, rw: RW }
+    }
+
+    /// The screenshot tour: show game `i` (slots, blackjack, roulette).
+    pub fn shot_tab(&mut self, i: usize) {
+        self.tab = [Tab::Slots, Tab::Blackjack, Tab::Roulette][i];
+        self.grow = 1.; // already open, not sliding
+    }
+
+    /// The expand / shrink strip down the panel's left side.
+    pub fn strip(&self) -> Rect {
+        Rect::new(self.lay().x0 + 14., Y0 + 16., TOGGLE_W, PH - 32.)
     }
 
     /// True once the enlarged casino fully covers the shop (it's still drawn while the panel slides).
@@ -616,16 +629,32 @@ impl Casino {
 
         let idle = open && !self.busy() && !sliding;
         // expand / shrink (C): a tall strip down the left side, only between rounds so a spin never changes shape
-        let toggle = Rect::new(l.x0 + 14., Y0 + 16., TOGGLE_W, PH - 32.);
+        let toggle = self.strip();
         if button(toggle, "", idle, m, MAROON, CREAM, 0.) || (idle && is_key_pressed(KeyCode::C)) {
             self.big = !self.big;
         }
+        // a phone's folded casino still shows its heat: the strip fills up from the bottom
+        let folded = phone() && self.grow < 1.;
+        if folded && !self.big {
+            let k = if self.fire_t > 0. { 1. } else { self.heat };
+            let h = (toggle.h - 8.) * k;
+            rrect(toggle.x + 3., toggle.bottom() - 4. - h, toggle.w - 6., h, 6., alpha(mix(rgb(90, 170, 230), rgb(240, 80, 40), k), 0.75));
+        }
         let ink = if idle { CREAM } else { alpha(CREAM, 0.6) };
-        title_up(if self.big { "TROOPS & TOWERS" } else { "EXPAND CASINO" }, toggle.center().x, toggle.center().y, 15., ink);
+        let label = match (self.big, phone()) {
+            (true, false) => "TROOPS & TOWERS",
+            (true, true) => "SHOP",
+            (false, true) => "CASINO",
+            (false, false) => "EXPAND CASINO",
+        };
+        title_up(label, toggle.center().x, toggle.center().y, 15., ink);
         let d = if self.big { 1. } else { -1. }; // arrows point the way the casino will slide
         for y in [toggle.y + 14., toggle.bottom() - 14.] {
             let c = vec2(toggle.center().x, y);
             tri(c + vec2(-4. * d, -6.), c + vec2(-4. * d, 6.), c + vec2(5. * d, 0.), ink);
+        }
+        if folded {
+            return self.float_wins(dt); // the strip is all there is of it
         }
         let tw = 120.; // the same tabs in both sizes, right-aligned beside the heat bar (compact, they fill the column)
         let tabs_x = l.cx + l.cw - (3. * tw + 12.);
@@ -727,6 +756,14 @@ impl Casino {
             }
         }
 
+        self.float_wins(dt);
+    }
+
+    /// The coin shower, the "+X" pops and the BIG WIN banner, above everything (even the folded strip).
+    fn float_wins(&mut self, dt: f32) {
+        // the BIG WIN banner centres on the tables (on a folded phone casino, on the screen)
+        let l = self.lay();
+        let banner_x = if phone() && self.grow < 1. { W / 2. } else { l.cx + l.cw / 2. };
         // coin shower + banner float above everything
         self.coins.retain_mut(|c| {
             c.t -= dt;
@@ -754,7 +791,7 @@ impl Casino {
             *t -= dt;
             let k = ease_out((2.2 - *t) / 0.3);
             let size = (54. * (0.6 + 0.4 * k) / 6.).round() * 6.; // whole steps: each new text size costs a glyph re-upload
-            text_co(text, l.cx + l.cw / 2., Y0 + 120., size, mix(GOLD_C, WHITE, 0.5 + 0.5 * (self.clock * 10.).sin()));
+            text_co(text, banner_x, Y0 + 120., size, mix(GOLD_C, WHITE, 0.5 + 0.5 * (self.clock * 10.).sin()));
             if *t <= 0. {
                 self.banner = None;
             }
@@ -817,6 +854,14 @@ impl Casino {
             (format!("HEAT  ·  Slot towers x{:.1}", 1. + h), CREAM)
         } else {
             ("ICE COLD  ·  bet to warm up".to_string(), alpha(rgb(210, 235, 255), 0.85))
+        };
+        // too long for the bar (phone text is bigger): the short form
+        let text = if title_w(&text, 14.) <= r.w - 10. {
+            text
+        } else if self.on_fire() {
+            format!("2x DAMAGE  {}s", self.fire_t.ceil() as i32)
+        } else {
+            text.split("  ·  ").next().unwrap_or("").replace(" bet to heat up", "")
         };
         text_co(&text, r.x + r.w / 2., r.y + 19., 14., c);
     }
@@ -902,7 +947,7 @@ impl Casino {
             text_c(&n.to_string(), hx, Y0 + 174., 11., CREAM);
         }
         if self.history.is_empty() {
-            draw_text("Recent numbers show here", l.cx + 140., Y0 + 175., 14., alpha(CREAM, 0.6));
+            text_at("Recent numbers show here", l.cx + 140., Y0 + 175., 14., alpha(CREAM, 0.6));
         }
         if big_button(action, "SPIN", "Space bar", can_bet, m, self.clock) || (can_bet && is_key_pressed(KeyCode::Space)) {
             self.wheel = rand::gen_range(0, 37);
@@ -982,9 +1027,9 @@ impl Casino {
         let l = self.lay();
         let shown = if hide_hole && hand.len() > 1 { &hand[..1] } else { hand };
         let visible: Vec<u8> = shown.iter().filter(|c| self.clock >= c.born + 0.15).map(|c| c.rank).collect();
-        draw_text(label, x0, Y0 + 66., 18., if active { GOLD_C } else { CREAM });
+        text_at(label, x0, Y0 + 66., 18., if active { GOLD_C } else { CREAM });
         if !visible.is_empty() {
-            draw_text(&hand_value(&visible).to_string(), x0 + text_w(label, 18.) + 8., Y0 + 66., 20., GOLD_C);
+            text_at(&hand_value(&visible).to_string(), x0 + text_w(label, 18.) + 8., Y0 + 66., 20., GOLD_C);
         }
         let k = self.card_k();
         let sp = if hand.len() > 1 { (span / (hand.len() - 1) as f32).min(50. * k) } else { 0. };

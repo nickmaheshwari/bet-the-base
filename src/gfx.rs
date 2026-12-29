@@ -28,6 +28,61 @@ pub fn slider(r: Rect, v: u8, m: Vec2) -> u8 {
 
 thread_local! {
     static TOUCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static FLAGS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+const DEV: u32 = 1; // the test build at betthebase.com/dev
+const PHONE: u32 = 2; // a phone: bigger text and one bottom panel at a time
+
+#[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "env")]
+extern "C" {
+    fn btb_flags() -> u32; // web/index.html: DEV | PHONE
+}
+
+/// Reads what the page knows about where we're running (once, at startup). Desktop: `BTB_PHONE=1` previews
+/// the phone layout.
+pub fn init_flags() {
+    #[cfg(target_arch = "wasm32")]
+    let f = unsafe { btb_flags() };
+    #[cfg(not(target_arch = "wasm32"))]
+    let f = if std::env::var("BTB_PHONE").is_ok() { PHONE } else { 0 };
+    FLAGS.with(|c| c.set(f));
+}
+
+/// Running at betthebase.com/dev (the leaderboard stays off there).
+pub fn dev() -> bool {
+    FLAGS.with(|c| c.get() & DEV != 0)
+}
+
+/// A phone: the 1280x720 canvas shows at about half size, so small text grows (`fs`) and the shop and the
+/// casino take turns at the bottom.
+pub fn phone() -> bool {
+    FLAGS.with(|c| c.get() & PHONE != 0)
+}
+
+/// On a phone keyboard shortcuts in labels mean nothing: "Hit (H)" -> "Hit", "Space bar  ·  3:2" -> "3:2".
+pub fn no_keys(s: &str) -> String {
+    if !phone() {
+        return s.to_owned();
+    }
+    let mut out = s.replace("Space bar  ·  ", "").replace("Space bar", "").replace(" (or press C)", "").replace(" (Space)", "");
+    // " (X)": one capital letter in brackets
+    while let Some(i) = out.find(" (") {
+        let tail = &out.as_bytes()[i + 2..];
+        if tail.len() >= 2 && tail[0].is_ascii_uppercase() && tail[1] == b')' {
+            out.replace_range(i..i + 4, "");
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+/// The size text is actually drawn at: on a phone anything under 26 grows (13 -> ~19, 17 -> ~21) so it
+/// stays readable at half scale. Every text helper (and its measuring) goes through this.
+pub fn fs(size: f32) -> f32 {
+    if phone() && size < 26. { (size * 0.45 + 13.5).max(size).round() } else { size }
 }
 
 /// True once the screen has been touched (phones and tablets), for bigger tap targets; stays on.
@@ -36,7 +91,7 @@ pub fn touch_ui() -> bool {
         if !touches().is_empty() {
             t.set(true);
         }
-        t.get()
+        t.get() || phone() // a phone is touch from the start
     })
 }
 
@@ -239,7 +294,12 @@ pub fn suit_color(s: u8) -> Color {
 }
 
 pub fn text_w(t: &str, size: f32) -> f32 {
-    measure_text(t, None, size as u16, 1.).width
+    measure_text(t, None, fs(size) as u16, 1.).width
+}
+
+/// Body text, left-aligned at (x, baseline y), at the phone-aware size.
+pub fn text_at(t: &str, x: f32, y: f32, size: f32, c: Color) {
+    draw_text(t, x, y, fs(size), c);
 }
 
 // Display font (Lilita One) for titles, buttons and big outlined text; the default font (Poppins) is for body text.
@@ -252,23 +312,32 @@ pub fn set_title_font(f: Font) {
 }
 
 pub fn title_w(t: &str, size: f32) -> f32 {
-    TITLE_FONT.with(|f| measure_text(t, f.borrow().as_ref(), size as u16, 1.).width)
+    title_w_px(t, fs(size))
+}
+
+/// `title_w` at exactly `px` (no phone growth).
+fn title_w_px(t: &str, px: f32) -> f32 {
+    TITLE_FONT.with(|f| measure_text(t, f.borrow().as_ref(), px as u16, 1.).width)
 }
 
 /// Text in the display font, left-aligned at (x, baseline y).
 pub fn title_at(t: &str, x: f32, y: f32, size: f32, c: Color) {
+    title_px(t, x, y, fs(size), c);
+}
+
+fn title_px(t: &str, x: f32, y: f32, px: f32, c: Color) {
     TITLE_FONT.with(|f| {
         let f = f.borrow();
-        draw_text_ex(t, x, y, TextParams { font: f.as_ref(), font_size: size as u16, color: c, ..Default::default() });
+        draw_text_ex(t, x, y, TextParams { font: f.as_ref(), font_size: px as u16, color: c, ..Default::default() });
     });
 }
 
 /// Display-font text turned to read upwards (bottom to top), centred on (cx, cy).
 pub fn title_up(t: &str, cx: f32, cy: f32, size: f32, c: Color) {
-    let (x, y) = (cx + size * 0.36, cy + title_w(t, size) / 2.);
+    let (x, y) = (cx + fs(size) * 0.36, cy + title_w(t, size) / 2.);
     TITLE_FONT.with(|f| {
         let f = f.borrow();
-        draw_text_ex(t, x, y, TextParams { font: f.as_ref(), font_size: size as u16, color: c, rotation: -PI / 2., ..Default::default() });
+        draw_text_ex(t, x, y, TextParams { font: f.as_ref(), font_size: fs(size) as u16, color: c, rotation: -PI / 2., ..Default::default() });
     });
 }
 
@@ -332,18 +401,18 @@ pub fn use_screen() {
 }
 
 pub fn text_c(t: &str, cx: f32, y: f32, size: f32, c: Color) {
-    draw_text(t, cx - text_w(t, size) / 2., y, size, c);
+    text_at(t, cx - text_w(t, size) / 2., y, size, c);
 }
 
 pub fn text_r(t: &str, rx: f32, y: f32, size: f32, c: Color) {
-    draw_text(t, rx - text_w(t, size), y, size, c);
+    text_at(t, rx - text_w(t, size), y, size, c);
 }
 
 /// Centered display-font text with a dark outline.
 pub fn text_co(t: &str, cx: f32, y: f32, size: f32, c: Color) {
     let x = cx - title_w(t, size) / 2.;
     let ink = alpha(INK, c.a);
-    let o = (size / 14.).clamp(2., 5.);
+    let o = (fs(size) / 14.).clamp(2., 5.);
     for k in 0..12 {
         let a = k as f32 * TAU / 12.;
         title_at(t, x + a.cos() * o, y + a.sin() * o, size, ink);
@@ -361,8 +430,15 @@ pub fn button(r: Rect, label: &str, on: bool, m: Vec2, fill: Color, text: Color,
     panel(r.x, r.y + 4., r.w, r.h, rad, shade(c, 0.7));
     panel(r.x, r.y + dy, r.w, r.h, rad, c);
     rrect(r.x + 4., r.y + dy + 2., r.w - 8., r.h * 0.3, rad * 0.6, Color::new(1., 1., 1., 0.12));
+    let label = &no_keys(label);
     if !label.is_empty() {
-        title_c(label, r.x + r.w / 2., r.y + dy + r.h / 2. + size * 0.36, size * 1.08, if on { text } else { shade(text, 0.85) });
+        // the label shrinks to fit its button (phone text is bigger than the buttons were laid out for)
+        let mut px = fs(size * 1.08);
+        while px > 10. && title_w_px(label, px) > r.w - 10. {
+            px -= 1.;
+        }
+        let x = r.x + r.w / 2. - title_w_px(label, px) / 2.;
+        title_px(label, x, r.y + dy + r.h / 2. + px * 0.33, px, if on { text } else { shade(text, 0.85) });
     }
     let clicked = hover && is_mouse_button_pressed(MouseButton::Left);
     if clicked {

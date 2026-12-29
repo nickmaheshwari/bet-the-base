@@ -90,6 +90,17 @@
       },
     });
 
+    // What the game should know about where it runs (gfx::init_flags): 1 = the /dev test build, 2 = a phone
+    // (a finger is the main pointer and the screen's short side is phone-sized; ?phone forces it for testing).
+    const phone = new URLSearchParams(location.search).has("phone")
+      || (matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600);
+    miniquad_add_plugin({
+      name: "btb_flags", version: 1,
+      register_plugin: function (importObject) {
+        importObject.env.btb_flags = () => (dev ? 1 : 0) | (phone ? 2 : 0);
+      },
+    });
+
     // Leaderboard requests (src/net.rs): btb_http starts a fetch and returns an id; btb_http_poll gives
     // -1 while it's on its way, then the reply as "<status>\n<body>" (asked once for its length, then copied).
     const replies = new Map();

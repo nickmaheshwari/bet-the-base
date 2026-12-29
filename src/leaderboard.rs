@@ -17,8 +17,9 @@ pub const NAME_MAX: usize = 16;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry { pub player: String, pub name: String, pub wave: u32, pub kills: u32 }
 
+/// Off without a key, and on the test build at betthebase.com/dev (its runs aren't real scores).
 pub fn enabled() -> bool {
-    !KEY.is_empty()
+    !KEY.is_empty() && !crate::gfx::dev()
 }
 
 /// A new publishable key (sb_publishable_...) goes in `apikey` only; a legacy anon key is a JWT ("eyJ...")
