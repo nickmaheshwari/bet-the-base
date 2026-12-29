@@ -1109,12 +1109,8 @@ impl Game {
             let hold = self.wave_live.then_some(&limits[..]); // a siege charges past it
             step_line(&mut self.units, &self.enemies, 1., dt, hold, &mut ours);
             let charge = if self.siege.is_some() && self.enemies.is_empty() { CHARGE } else { 1. };
-            let rough = if self.spell_on(HeroKind::Roosevelt) { 2. } else { 1. };
             for (u, x0) in self.units.iter_mut().zip(before) {
-                u.x = x0 + (u.x - x0) * charge * rough;
-                if rough > 1. {
-                    u.cd -= dt; // Charge!: strike twice as fast
-                }
+                u.x = x0 + (u.x - x0) * charge;
             }
         }
         let chiefs: Vec<f32> = self.enemies.iter().filter(|e| e.kind.look == Look::Warchief).map(|e| e.x).collect();
@@ -1533,6 +1529,20 @@ impl Game {
                 } else {
                     self.gold += 4 * count;
                     self.say(pos - vec2(0., 130.), format!("+{} from the rich", 4 * count), GOLD_C, 24.);
+                }
+            }
+            HeroKind::Roosevelt => {
+                // Carry a Big Stick: the six goblins nearest Teddy take a heavy blow and are knocked back up the road
+                let at = self.units.iter().find(|u| u.legend == Some(kind)).map_or(0., |u| u.x);
+                let end = self.track.len();
+                let mut near: Vec<(f32, u32)> = self.enemies.iter().map(|e| ((e.x - at).abs(), e.id)).collect();
+                near.sort_by(|a, b| a.0.total_cmp(&b.0));
+                for (_, id) in near.into_iter().take(6) {
+                    self.damage(Target::Id(id), heavy * 0.8 * force);
+                    if let Some(e) = self.enemies.iter_mut().find(|e| e.id == id) {
+                        e.x = (e.x + 60.).min(end - 1.);
+                        self.rings.push(Ring { pos: self.track.pos(e.x), r: 26., t: 0.45, color: rgb(205, 150, 90) });
+                    }
                 }
             }
             HeroKind::Musashi => {
@@ -2869,9 +2879,9 @@ impl Game {
                     let tc = if on { DARK } else { rgb(95, 75, 80) };
                     text_c(d.name, cx, y + 20., 14., tc);
                     // static icon: idle frame, no animation clock
-                    let (foot, scale) = if phone() { (101., 1.1) } else { (104., 1.) };
+                    let (foot, scale) = if phone() { (102., 1.3) } else { (106., 1.25) }; // big in their cards (user request)
                     draw_tower(i, [0, 0], vec2(cx, y + foot), 0., 0., 0., 0., scale, 0, false);
-                    text_c(d.blurb, cx, y + 134., 13., tc);
+                    text_c(d.blurb, cx, y + 140., 13., tc);
                     coin(r.x + 20., y + 155., 9.);
                     text_at(&cost.to_string(), r.x + 34., y + 163., 21., tc);
                     if !unlocked {

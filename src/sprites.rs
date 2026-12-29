@@ -23,6 +23,7 @@ pub enum Key {
     Blight(u8),        // the goblins' half: cell of the goblin prop sheet
     Legend(HeroKind),  // one frame per pose, in sheet order (`legend_frames` says which plays when)
     Terrain,
+    AutumnGround, // the Autumn style's own painted ground (autumn_ground.png, from autumn_terrain.jpeg)
     Landmarks,
     CasinoFloor,
     Chip(u8),     // chips_<i>: 1, 5, 10, 50, 100, then stacks of each
@@ -347,6 +348,7 @@ pub fn load() {
         (Key::Wasteland, ("goblin_ground", include_bytes!("../assets/map_stuff/goblin_ground.png")), 1.),
         (Key::Lava, ("lava_river", include_bytes!("../assets/map_stuff/lava_river.png")), 1.),
         (Key::Terrain, ("terrain", include_bytes!("../assets/map_stuff/terrain.png")), 1.),
+        (Key::AutumnGround, ("autumn_ground", include_bytes!("../assets/map_stuff/autumn_ground.png")), 1.),
         (Key::Landmarks, ("landmarks", include_bytes!("../assets/map_stuff/landmarks.png")), 1.),
         (Key::CasinoFloor, ("casino_floor", include_bytes!("../assets/map_stuff/casino_floor.png")), 1.),
 
@@ -447,11 +449,11 @@ pub fn load() {
         (Key::Unit(Look::Cannon, true), strip!("goblin_siege_tower"), 1.35),
         (Key::Unit(Look::Gunner, true), strip!("goblin_trooper"), 1.),
         (Key::Unit(Look::Riot, true), strip!("goblin_brute"), 1.1),
-        (Key::Unit(Look::Artillery, false), strip!("field_artillery"), 1.35),
+        (Key::Unit(Look::Artillery, false), strip!("field_artillery"), 1.2), // a bit smaller (user request)
         (Key::Unit(Look::Artillery, true), strip!("goblin_junker"), 1.35),
         (Key::Unit(Look::Flamethrower, false), strip!("flamethrower"), 1.),
         (Key::Unit(Look::Biplane, false), strip!("jet_fighter"), 1.25),
-        (Key::Unit(Look::Tank, false), strip!("tank"), 1.75),
+        (Key::Unit(Look::Tank, false), strip!("tank"), 1.35), // it looked far too big at 1.75 (user request)
         (Key::Unit(Look::Trooper, false), strip!("laser_trooper"), 1.),
         (Key::Unit(Look::Trooper, true), strip!("goblin_ray_gun_raider"), 1.),
         (Key::Unit(Look::CyberKnight, false), strip!("cyber_knight"), 1.),
@@ -743,6 +745,16 @@ pub fn draw_terrain(row: u8, tint: Color, offset: f32, flip_x: bool) {
         draw_texture_ex(&sh.tex, 0., 0., tint, DrawTextureParams {
             source: Some(source), dest_size: Some(vec2(W, FIELD_H)), flip_x, ..Default::default()
         });
+    });
+}
+
+/// The Autumn style's painted ground, a stretch of it (`offset` 0 to 1) filling the field.
+pub fn draw_autumn_ground(offset: f32, flip_x: bool) {
+    with_sheet(Key::AutumnGround, |sh, _| {
+        let (w, h) = (sh.tex.width(), sh.tex.height());
+        let sw = (h * W / FIELD_H).min(w); // as wide as the field's shape, so nothing stretches
+        let source = Rect::new((w - sw) * offset, 0., sw, h);
+        draw_texture_ex(&sh.tex, 0., 0., WHITE, DrawTextureParams { source: Some(source), dest_size: Some(vec2(W, FIELD_H)), flip_x, ..Default::default() });
     });
 }
 

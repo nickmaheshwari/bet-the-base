@@ -50,7 +50,7 @@ impl HeroKind {
             HeroKind::DocHolliday => ("Doc Holliday", "the gambler of the O.K. Corral", "Towers hit 10% harder", "O.K. Corral: 12 revolver shots at random goblins", 3),
             HeroKind::Musashi => ("Musashi", "Japan's greatest swordsman", "Melee troops have 25% more health", "Two Heavens: the 6 goblins nearest your troops are cut down", 3),
             HeroKind::ChingShih => ("Ching Shih", "the pirate queen", "Sharks and Whales hit 30% harder", "Pirate Fleet: cannon fire, and Sharks and Whales strike 3x as fast for 8s", 3),
-            HeroKind::Roosevelt => ("Roosevelt", "the Rough Rider", "Troops walk 25% faster", "Charge!: troops run and strike twice as fast for 7s", 4),
+            HeroKind::Roosevelt => ("Teddy Roosevelt", "the Rough Rider", "Troops walk 25% faster", "Carry a Big Stick: clubs the 6 goblins nearest him and knocks them back", 4),
             HeroKind::Capone => ("Al Capone", "Chicago's most famous gangster", "Slot Machines pay 50% more", "Protection Racket: every goblin on the road pays up", 4),
             HeroKind::Curie => ("Marie Curie", "the discoverer of radium", "Fire troops hit 30% harder", "Radiance: goblins take 30% more damage for 8s", 4),
             HeroKind::Earhart => ("Amelia Earhart", "the record-breaking aviator", "Meteors hit 50% harder", "Air Show: bombs fall along the road", 4),
@@ -108,7 +108,7 @@ impl HeroKind {
             HeroKind::Ramesses => 5.,
             HeroKind::Leonidas | HeroKind::Cleopatra => 6.,
             HeroKind::Joan | HeroKind::ChingShih | HeroKind::Curie => 8.,
-            HeroKind::Leonardo | HeroKind::Roosevelt => 7.,
+            HeroKind::Leonardo => 7.,
             _ => 0.,
         }
     }

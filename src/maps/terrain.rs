@@ -79,8 +79,16 @@ impl Style {
     }
 
     pub(super) fn draw_ground(&self) {
+        if self.autumn() {
+            return sprites::draw_autumn_ground(self.offset, self.flip);
+        }
         let row = self.main as u8 / 4;
         sprites::draw_terrain(row, self.tint, self.offset, self.flip);
+    }
+
+    /// The Autumn style (maples first): it has its own painted ground.
+    pub(super) fn autumn(&self) -> bool {
+        self.main == Landmark::Maple
     }
 
     pub(super) fn road_palette(&self, mut pal: Palette) -> Palette {

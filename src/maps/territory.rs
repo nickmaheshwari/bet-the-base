@@ -100,7 +100,8 @@ impl Track {
             } else if self.biome == Biome::Casino {
                 continue; // your half of the casino floor is simply clean
             } else {
-                match roll { r if r < 0.55 => Grass, r if r < 0.85 => Flower, _ => Clover }
+                // clover only grows in the forest: on sand or snow it looked out of place
+                match roll { r if r < 0.55 => Grass, r if r < 0.85 || self.biome != Biome::Forest => Flower, _ => Clover }
             };
             let r = if matches!(kind, Wilted | Mushroom) { 15. * size } else { 9. * size };
             if !self.in_lava(p, r + 8.) && self.open(p, r) {
@@ -123,12 +124,12 @@ impl Track {
 
     fn bake_territory(&self) -> Texture2D {
         let (w, h) = ((W / CELL) as usize, (FIELD_H / CELL) as usize);
-        // your half's (greenery, how strong): deserts and snow turn green in patches, the forest just gets lusher
+        // your half's (greenery, how strong): the forest gets a little lusher; deserts, snow and autumn keep their
+        // own ground (user request: the map should look like its name, and the green patches hid the sand and snow)
+        let autumn = self.style.as_ref().is_some_and(|s| s.autumn());
         let (green, much) = match self.biome {
-            Biome::Forest => (rgb(92, 178, 74), 0.3),
-            Biome::Desert => (rgb(122, 178, 84), 0.62),
-            Biome::Arctic => (rgb(128, 196, 128), 0.55),
-            Biome::Casino => (WHITE, 0.),
+            Biome::Forest if !autumn => (rgb(92, 178, 74), 0.3),
+            _ => (WHITE, 0.),
         };
         let mut image = Image::gen_image_color(w as u16, h as u16, BLANK);
         for i in 0..w * h {
