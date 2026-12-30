@@ -22,7 +22,8 @@ const sets = [
  ['Jester', 'jester', 'jester'],
  ['Gunslinger', 'gunslinger', 'gunslinger'],
  ['Mobster', 'mobster_tower', 'mobster'],
- ['Showgirl', 'showgirl_tower', 'showgirl']
+ ['Showgirl', 'showgirl_tower', 'showgirl'],
+ ['Whale', 'whale_tower', 'whale']
 ].filter(([, , folder]) => !process.env.PALETTE_ONLY || folder === process.env.PALETTE_ONLY)
 const out = process.env.PALETTE_OUT
 if (!out) throw Error('Set PALETTE_OUT to a local backup and review folder')
