@@ -174,6 +174,7 @@ pub static UNIQUES: [(usize, &Kind, u32, u32, usize, &str); 6] = [
     (RAM_K, &BATTERING_RAM, 30, 6, 2, "Smashes the casino door for 5x damage. Stop it before it gets there!"),
 ];
 const CANCEL_BACK: f32 = 0.8; // part of the price refunded when an order is cancelled
+const FLYBY: f32 = 40.; // our flyers go this far past the first and last goblin before turning round
 const CAMP_FRONT: f32 = 30.; // troops stop this far before the camp door
 const RUSH_R: f32 = 160.; // a short-range troop second in line pushes past the ranged one ahead when it's this close to the front
 const CAMP_REACH: f32 = 220.; // camp archers hit troops this close
@@ -243,13 +244,15 @@ pub struct Fighter {
     pub rallied: bool, // near a Warchief: faster and harder-hitting
     #[serde(default)]
     pub charge_t: f32, // Horde rider's opening gallop effect
+    #[serde(default)]
+    pub back: bool, // one of our flyers on its way back towards the casino (`patrol`)
 }
 
 impl Fighter {
     pub fn new(id: u32, kind: &'static Kind, x: f32) -> Self {
         Fighter {
             id, kind, x, hp: kind.hp, max_hp: kind.hp, dmg: kind.dmg, speed: kind.speed, size: kind.size, cd: 0., anim: 0., flash: 0.,
-            moving: true, slow: 0., slow_t: 0., boss: false, ability: 2., legend: None, burn_t: 0., burn_dps: 0., rallied: false, charge_t: 0.,
+            moving: true, slow: 0., slow_t: 0., boss: false, ability: 2., legend: None, burn_t: 0., burn_dps: 0., rallied: false, charge_t: 0., back: false,
         }
     }
 }
@@ -1146,6 +1149,7 @@ impl Game {
             (limits, press) = self.march_limits();
             let hold = self.wave_live.then_some(&limits[..]); // a siege charges past it
             step_line(&mut self.units, &self.enemies, 1., dt, hold, &mut ours);
+            self.patrol(&before);
             let charge = if self.siege.is_some() && self.enemies.is_empty() { CHARGE } else { 1. };
             for (u, x0) in self.units.iter_mut().zip(before) {
                 u.x = x0 + (u.x - x0) * charge;
@@ -1329,6 +1333,35 @@ impl Game {
         self.tracers.retain_mut(|r| { r.t -= dt; r.t > 0. });
     }
 
+    /// During a wave our flyers sweep back and forth over the goblins, bombing what's below: out to the last one
+    /// on the road, then back to the first (user request: they used to hover at the camp getting shot). With no
+    /// goblins out they circle above the Divide. `before` is where each troop stood before this step.
+    fn patrol(&mut self, before: &[f32]) {
+        let ground = self.enemies.iter().any(|e| !e.kind.look.flies());
+        let (mut first, mut last) = (f32::INFINITY, f32::NEG_INFINITY);
+        for e in self.enemies.iter().filter(|e| !ground || !e.kind.look.flies()) {
+            (first, last) = (first.min(e.x), last.max(e.x));
+        }
+        if self.enemies.is_empty() {
+            (first, last) = (self.hold_line(), self.hold_line());
+        }
+        let (near, far) = ((first - FLYBY).max(0.), (last + FLYBY).min(self.track.len() - CAMP_FRONT));
+        let live = self.wave_live;
+        for (u, x0) in self.units.iter_mut().zip(before).filter(|(u, _)| u.kind.look.flies()) {
+            if !live {
+                u.back = false; // a siege: straight at the camp
+                continue;
+            }
+            if *x0 >= far {
+                u.back = true;
+            } else if *x0 <= near {
+                u.back = false;
+            }
+            let step = (u.x - x0).abs();
+            u.x = x0 + if u.back { -step } else { step };
+        }
+    }
+
     /// During a siege, troops in reach of the camp hit it. Smashing it pays a bonus.
     fn storm_camp(&mut self) {
         if self.siege.is_none() || !self.enemies.is_empty() || self.camp_hp <= 0. {
@@ -1394,6 +1427,7 @@ impl Game {
             // teleport: walking back could still be underway when the next wave starts
             u.x = x;
             u.moving = false;
+            u.back = false;
             u.anim = (u.anim - dt).max(0.);
             u.flash = (u.flash - dt).max(0.);
         }
@@ -2614,7 +2648,7 @@ impl Game {
     fn draw_fighter(&self, f: &Fighter, enemy: bool, at: Option<Vec2>) {
         let p = at.unwrap_or_else(|| self.track.pos(f.x));
         let s = FIG * if f.boss { 1.5 } else { 1. };
-        let left = if !enemy && self.retreat && f.moving { !self.faces_left(f.x, false) } else { self.faces_left(f.x, enemy) };
+        let left = if !enemy && f.back { self.faces_left(f.x, true) } else if !enemy && self.retreat && f.moving { !self.faces_left(f.x, false) } else { self.faces_left(f.x, enemy) };
         if f.kind.look == Look::HordeRider && f.moving {
             let dir = if left { -1. } else { 1. };
             let charge = (f.charge_t / 1.2).clamp(0., 1.);
@@ -3514,6 +3548,41 @@ mod tests {
             g.update(0.02);
         }
         assert!(g.siege.is_some() && g.units[0].x > line, "they charge the camp once the wave is cleared");
+    }
+
+    #[test]
+    fn our_flyers_sweep_between_the_last_goblin_and_the_first() {
+        let mut g = Game::new(0, &Save::default());
+        g.start_wave();
+        g.queue.clear();
+        let line = g.hold_line();
+        g.spawn_troop(0, 4);
+        g.units[0].x = line - 100.;
+        for x in [line + 60., line + 260.] {
+            g.spawn_enemy(1, false);
+            let e = g.enemies.last_mut().unwrap();
+            (e.x, e.speed, e.hp, e.max_hp) = (x, 0., 1e6, 1e6);
+        }
+        let (mut turns, mut lo, mut hi) = (0, f32::INFINITY, 0f32);
+        for _ in 0..1500 {
+            let was = g.units[0].back;
+            g.update(0.02);
+            turns += (g.units[0].back != was) as u32;
+            if turns > 0 {
+                (lo, hi) = (lo.min(g.units[0].x), hi.max(g.units[0].x));
+            }
+        }
+        assert!(turns >= 3, "it keeps turning round ({turns})");
+        assert!((hi - (line + 260. + FLYBY)).abs() < 3. && (lo - (line + 60. - FLYBY)).abs() < 3., "it flies just past both ends ({lo} to {hi})");
+        assert!(g.enemies.iter().all(|e| e.hp < 1e6), "both goblins get bombed");
+
+        // wave cleared: it heads for the camp like everyone else
+        g.enemies.clear();
+        g.update(0.02);
+        assert!(g.siege.is_some());
+        let x = g.units[0].x;
+        g.update(0.02);
+        assert!(!g.units[0].back && g.units[0].x > x);
     }
 
     #[test]
