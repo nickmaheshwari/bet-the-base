@@ -115,7 +115,13 @@ const SHELF: usize = 3; // prize shelf slots
 const TOWER_GAP: f32 = 30.; // closest two towers can stand (centre to centre)
 const LEGEND_BOOST: (f32, f32) = (1.5, 1.75); // a legend's (health, damage) next to this era's heavy troop
 const QUEUE_MAX: usize = 6; // troops waiting to train
-const TRAIN_TIME: [f32; 6] = [1.0, 1.6, 3.0, 1.8, 2.2, 4.0]; // seconds to train each role (ranged, melee, cavalry, fire, flyer, tank)
+const TRAIN_TIME: [f32; 6] = [1.0, 1.6, 3.0, 1.8, 2.2, 4.0]; // seconds to train each role in the Stone Age (ranged, melee, cavalry, fire, flyer, tank)
+
+/// Seconds to train a troop: every era after the Stone Age adds one (user request).
+fn train_time(era: usize, slot: usize) -> f32 {
+    TRAIN_TIME[slot] + era as f32
+}
+
 const DRAG_HINT_WAVES: u32 = 3; // the drag-to-reorder tip shows for the first few breaks, then players know
 
 /// One shop card plus its gap. On a phone the shop has the whole bottom strip (the casino folds into a strip on
@@ -718,7 +724,7 @@ impl Game {
             return;
         };
         self.train_t += dt * if self.led_by(HeroKind::Lincoln) { 1. / 0.7 } else { 1. };
-        if self.train_t >= TRAIN_TIME[slot] {
+        if self.train_t >= train_time(era, slot) {
             self.train_t = 0.;
             self.training.remove(0);
             self.spawn_troop(era, slot);
@@ -855,7 +861,7 @@ impl Game {
             draw_rectangle_lines(r.x, r.y, r.w, r.h, 2., if hot { RED_C } else { alpha(CREAM, 0.4) });
             draw_figure(&KINDS[era][slot], r.x + r.w / 2., r.y + r.h - 8., 0.5, false, false, 0., 0., false, false);
             if i == 0 {
-                let f = (self.train_t / TRAIN_TIME[slot]).min(1.);
+                let f = (self.train_t / train_time(era, slot)).min(1.);
                 rrect(r.x + 4., r.y + r.h - 7., (r.w - 8.) * f, 4., 2., rgb(90, 200, 140));
             }
             if hot {
@@ -3833,6 +3839,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn later_eras_train_a_second_slower_each() {
+        for slot in 0..TRAIN_TIME.len() {
+            for era in 1..KINDS.len() {
+                assert!((train_time(era, slot) - train_time(era - 1, slot) - 1.).abs() < 1e-4);
+            }
+        }
+        assert_eq!((train_time(0, 0), train_time(5, 5)), (1., 9.));
     }
 
     #[test]
