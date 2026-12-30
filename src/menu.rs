@@ -8,8 +8,9 @@ use crate::save::{Save, PERKS};
 use crate::sprites;
 use macroquad::prelude::*;
 
-/// Shown on the title banner as "<STUDIO> PRESENTS" (the user's choice).
-pub const STUDIO: &str = "505 Games";
+/// Shown on the title banner as "<STUDIO> PRESENTS". Empty hides the banner: off until the studio LLC is
+/// official (user request).
+pub const STUDIO: &str = "";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Page { Title, Main, Resume, Maps, Perks, Settings, Leaders, Replace(usize) }
@@ -196,24 +197,26 @@ impl Menu {
             draw_texture_ex(&tex, 0., 0., WHITE, DrawTextureParams { dest_size: Some(vec2(W, H)), ..Default::default() });
         }
         // ribbon banner
-        let (bw, by) = (480., 28.);
-        let bx = W / 2. - bw / 2.;
-        for side in [-1., 1.] {
-            let ex = W / 2. + side * (bw / 2. - 6.);
-            let tail = [vec2(ex, by + 6.), vec2(ex + side * 60., by + 6.), vec2(ex + side * 42., by + 28.), vec2(ex + side * 60., by + 50.), vec2(ex, by + 50.)];
-            for i in 0..tail.len() {
-                let (a, b) = (tail[i], tail[(i + 1) % tail.len()]);
-                draw_line(a.x, a.y, b.x, b.y, 5., INK);
+        if !STUDIO.is_empty() {
+            let (bw, by) = (480., 28.);
+            let bx = W / 2. - bw / 2.;
+            for side in [-1., 1.] {
+                let ex = W / 2. + side * (bw / 2. - 6.);
+                let tail = [vec2(ex, by + 6.), vec2(ex + side * 60., by + 6.), vec2(ex + side * 42., by + 28.), vec2(ex + side * 60., by + 50.), vec2(ex, by + 50.)];
+                for i in 0..tail.len() {
+                    let (a, b) = (tail[i], tail[(i + 1) % tail.len()]);
+                    draw_line(a.x, a.y, b.x, b.y, 5., INK);
+                }
+                draw_triangle(tail[0], tail[1], tail[2], rgb(140, 25, 45));
+                draw_triangle(tail[0], tail[2], tail[4], rgb(140, 25, 45));
+                draw_triangle(tail[2], tail[3], tail[4], rgb(140, 25, 45));
             }
-            draw_triangle(tail[0], tail[1], tail[2], rgb(140, 25, 45));
-            draw_triangle(tail[0], tail[2], tail[4], rgb(140, 25, 45));
-            draw_triangle(tail[2], tail[3], tail[4], rgb(140, 25, 45));
+            panel(bx, by, bw, 44., 6., rgb(200, 40, 60));
+            draw_line(bx + 8., by + 6., bx + bw - 8., by + 6., 2., alpha(GOLD_C, 0.8));
+            draw_line(bx + 8., by + 38., bx + bw - 8., by + 38., 2., alpha(GOLD_C, 0.8));
+            let presents = format!("{}  PRESENTS", STUDIO.to_uppercase());
+            title_c(&presents, W / 2., by + 31., 22., CREAM);
         }
-        panel(bx, by, bw, 44., 6., rgb(200, 40, 60));
-        draw_line(bx + 8., by + 6., bx + bw - 8., by + 6., 2., alpha(GOLD_C, 0.8));
-        draw_line(bx + 8., by + 38., bx + bw - 8., by + 38., 2., alpha(GOLD_C, 0.8));
-        let presents = format!("{}  PRESENTS", STUDIO.to_uppercase());
-        title_c(&presents, W / 2., by + 31., 22., CREAM);
 
         // the art has the logo painted in, so the prompt sits above it, over the lava
         let pulse = 0.5 + 0.5 * (t * 2.2).sin();
