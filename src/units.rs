@@ -20,6 +20,7 @@ pub enum Look {
     // tanks: huge health and little damage; they hold the line and batter the camp
     Mammoth, Elephant, Ram, WarWagon, Titan,
     Thief, Saboteur, Troll, TrollBoss, BatRider, Warchief, BatteringRam, // goblin-only creatures (never troops)
+    HordeRider, // Genghis Khan's summoned mounted archers
 }
 
 impl Look {
@@ -54,6 +55,19 @@ pub struct Kind {
 /// as two clubs do from each other. They fight with their middles 14 + 6 + 14 = 34 apart, so 102 for a
 /// slinger (12) and a club (14).
 pub const LONG: f32 = 3. * 34. - 12. - 14.;
+
+/// Fast, lightly armoured cavalry summoned by Horde rather than bought in the shop
+pub static HORDE_RIDER: Kind = Kind {
+    name: "Khan's Horse Archer", look: Look::HordeRider, shot: Shot::Arrow, cost: 0,
+    hp: 220., dmg: 24., range: LONG, cooldown: 0.95, speed: 64., size: 22., color: rgb(65, 95, 125),
+};
+
+/// Keep the cavalry relevant in later eras without borrowing siege-unit health or splash damage
+pub fn horde_rider_scale(era: usize) -> (f32, f32) {
+    let ranged = &KINDS[era][0];
+    let base = &KINDS[2][0];
+    (KINDS[era][1].hp / KINDS[2][1].hp, (ranged.dmg / ranged.cooldown) / (base.dmg / base.cooldown))
+}
 
 /// Each era's six troops, one per role: ranged, melee, cavalry/siege, fire, flyer, tank.
 #[rustfmt::skip]

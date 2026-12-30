@@ -13,7 +13,7 @@ pub(super) mod unit_kind {
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<&'static Kind, D::Error> {
         let name = String::deserialize(d)?;
         let name = if name == "Biplane" { "Jet Fighter".to_owned() } else { name }; // renamed after saves held it
-        KINDS.iter().flatten().chain([&THIEF, &SABOTEUR, &LEGEND, &TROLL, &TROLL_BOSS, &BAT_RIDER, &WARCHIEF, &BATTERING_RAM])
+        KINDS.iter().flatten().chain([&THIEF, &SABOTEUR, &LEGEND, &TROLL, &TROLL_BOSS, &BAT_RIDER, &WARCHIEF, &BATTERING_RAM, &HORDE_RIDER])
             .find(|k| k.name == name).ok_or_else(|| serde::de::Error::custom("unknown unit"))
     }
 }
@@ -49,6 +49,7 @@ impl Game {
         if g.age > LAST_AGE || g.hp <= 0. || ![1, 2, 3, 5].contains(&g.speed)
             || g.queue.iter().any(|&(i, _)| (3..THIEF_K).contains(&i) || i > RAM_K)
             || g.training.iter().any(|&(era, i, _)| era > LAST_AGE || i >= KINDS[era].len())
+            || g.horde_queue.iter().any(|&(era, delay)| era > LAST_AGE || !delay.is_finite() || delay < 0.)
             || g.towers.iter().any(|t| t.def >= TOWERS.len() || t.mode >= MODES.len() || t.tiers.iter().any(|&v| v > 3))
             || !g.casino.valid_checkpoint()
         {
@@ -88,6 +89,56 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn horde_riders_and_pending_entrances_survive_reload() {
+        let mut save = Save::default();
+        let mut g = Game::new(0, &save);
+        g.age = 2;
+        g.legend_power(HeroKind::Genghis, g.track.start());
+        assert_eq!(g.horde_queue.len(), 4);
+        g.update_horde(0.01);
+        assert_eq!((g.units.len(), g.horde_queue.len()), (1, 3));
+        assert!(std::ptr::eq(g.units[0].kind, &HORDE_RIDER));
+        assert_eq!(g.units[0].charge_t, 1.2);
+        save.run = Some(serde_json::to_string(&g).unwrap());
+        let mut loaded = Game::resume(&save).unwrap();
+        assert_eq!(loaded.horde_queue, g.horde_queue);
+        assert_eq!(loaded.next_id, g.next_id);
+        assert_eq!(loaded.units[0].hp, g.units[0].hp);
+        assert_eq!(loaded.units[0].dmg, g.units[0].dmg);
+        assert_eq!(loaded.units[0].charge_t, g.units[0].charge_t);
+        assert!(std::ptr::eq(loaded.units[0].kind, &HORDE_RIDER));
+        loaded.update_horde(1.4);
+        assert!(loaded.horde_queue.is_empty());
+        assert_eq!(loaded.units.len(), 4);
+        assert!(loaded.units.iter().all(|u| std::ptr::eq(u.kind, &HORDE_RIDER)));
+        assert_eq!(horde_rider_scale(2), (1., 1.));
+        let (hp, dmg) = horde_rider_scale(LAST_AGE);
+        assert!(hp >= 1. && dmg >= 1.);
+        let mut future = Game::new(0, &save);
+        future.age = LAST_AGE;
+        future.legend_power(HeroKind::Genghis, future.track.start());
+        assert_eq!(future.horde_queue.len(), 6);
+    }
+
+    #[test]
+    fn horde_fields_default_in_old_saves_and_bad_entrances_are_rejected() {
+        let mut save = Save::default();
+        let mut g = Game::new(0, &save);
+        g.spawn_troop(0, 0);
+        let mut data = serde_json::to_value(&g).unwrap();
+        data.as_object_mut().unwrap().remove("horde_queue");
+        data["units"][0].as_object_mut().unwrap().remove("charge_t");
+        save.run = Some(data.to_string());
+        let loaded = Game::resume(&save).unwrap();
+        assert!(loaded.horde_queue.is_empty());
+        assert_eq!(loaded.units[0].charge_t, 0.);
+        assert!(std::ptr::eq(loaded.units[0].kind, &KINDS[0][0]));
+        data["horde_queue"] = serde_json::json!([[LAST_AGE + 1, 0.2]]);
+        save.run = Some(data.to_string());
+        assert!(Game::resume(&save).is_none());
+    }
 
     #[test]
     fn live_wave_and_upgrades_survive_a_reload() {

@@ -8,7 +8,7 @@ use crate::maps::{draw_prop, Biome, Prop, PropKind, Track, MAPS, ROAD_W};
 use crate::save::{chips_for, Boosts, Save};
 use crate::sprites;
 use crate::towers::{self, draw_tower, farm_roll, sprite_frame, Fire, Tower, CARD_SHARK, CROUPIER, GUNSLINGER, JESTER, LADY_LUCK, MOBSTER, MODES, ORACLE, PIT_BOSS, POP, ROBO_DEALER, SHOWGIRL, TOWERS};
-use crate::units::{draw_fallen, draw_figure, Kind, Look, Shot, BATTERING_RAM, BAT_RIDER, KINDS, LEGEND, SABOTEUR, THIEF, TROLL, TROLL_BOSS, WARCHIEF};
+use crate::units::{draw_fallen, draw_figure, horde_rider_scale, Kind, Look, Shot, BATTERING_RAM, BAT_RIDER, HORDE_RIDER, KINDS, LEGEND, SABOTEUR, THIEF, TROLL, TROLL_BOSS, WARCHIEF};
 use macroquad::camera::Camera;
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -241,13 +241,15 @@ pub struct Fighter {
     pub burn_dps: f32,
     #[serde(default)]
     pub rallied: bool, // near a Warchief: faster and harder-hitting
+    #[serde(default)]
+    pub charge_t: f32, // Horde rider's opening gallop effect
 }
 
 impl Fighter {
     pub fn new(id: u32, kind: &'static Kind, x: f32) -> Self {
         Fighter {
             id, kind, x, hp: kind.hp, max_hp: kind.hp, dmg: kind.dmg, speed: kind.speed, size: kind.size, cd: 0., anim: 0., flash: 0.,
-            moving: true, slow: 0., slow_t: 0., boss: false, ability: 2., legend: None, burn_t: 0., burn_dps: 0., rallied: false,
+            moving: true, slow: 0., slow_t: 0., boss: false, ability: 2., legend: None, burn_t: 0., burn_dps: 0., rallied: false, charge_t: 0.,
         }
     }
 }
@@ -362,6 +364,7 @@ fn troop_desc(look: Look) -> &'static str {
         Look::Spear => "Throws javelins from range. Cheap and effective.",
         Look::Hoplite => "Shield-and-spear wall that soaks up punishment.",
         Look::Chariot => "Charging chariot that hits hard and moves fast.",
+        Look::HordeRider => "Khan's fast mounted archer. Light armour, quick arrows and a charging entrance.",
         Look::Archer => "Steady ranged damage from a longbow.",
         Look::Knight => "Armored swordsman who anchors the front line.",
         Look::Catapult => "Slow siege engine. Its boulders splash a whole group.",
@@ -534,6 +537,7 @@ pub struct Game {
     aiming: bool,       // a meteor is waiting for a spot on the road
     training: Vec<(usize, usize, i32)>, // queued troops: (era, slot, gold paid)
     train_t: f32,
+    horde_queue: Vec<(usize, f32)>, // summoned rider's era and seconds until its entrance
     camp_hp: f32,
     camp_max: f32,
     camp_cd: f32,          // camp archers' reload
@@ -590,7 +594,7 @@ impl Game {
         Game {
             map, track: Track::new(&MAPS[map], map as u64 + 1), b, gold: b.start_gold, xp: 0, age: 0, hp: CASINO_HP[0] * b.hp_mul, time: 0.,
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
-            towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(),
+            towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(), horde_queue: vec![],
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, fast_forward: false, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
             training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, tour_t: 0., tour_guided: false, art_for: None, drag: None, auto_start: false, new_hero: false, scroll: 0., scroll_to: 0., swipe: None, tap: None,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
@@ -706,6 +710,10 @@ impl Game {
 
     fn spawn_troop(&mut self, era: usize, i: usize) {
         let k = &KINDS[era][i];
+        self.spawn_kind(k, 1., 1.);
+    }
+
+    fn spawn_kind(&mut self, k: &'static Kind, hp_ratio: f32, dmg_ratio: f32) {
         {
             self.next_id += 1;
             let mut f = Fighter::new(self.next_id, k, 0.);
@@ -733,11 +741,30 @@ impl Game {
                     (hp_k, dmg_k, speed_k) = (hp_k * hp, dmg_k * dmg, speed_k * speed);
                 }
             }
-            f.max_hp *= self.b.troop_mul * TROOP_BUFF.0 * vet * hp_k;
+            f.max_hp *= self.b.troop_mul * TROOP_BUFF.0 * vet * hp_k * hp_ratio;
             f.hp = f.max_hp;
-            f.dmg *= self.b.troop_mul * TROOP_BUFF.1 * vet * dmg_k;
+            f.dmg *= self.b.troop_mul * TROOP_BUFF.1 * vet * dmg_k * dmg_ratio;
             f.speed *= speed_k;
+            if k.look == Look::HordeRider {
+                f.charge_t = 1.2;
+            }
             self.units.push(f);
+        }
+    }
+
+    /// Riders enter one at a time so the power reads as a charging column
+    fn update_horde(&mut self, dt: f32) {
+        let mut i = 0;
+        while i < self.horde_queue.len() {
+            self.horde_queue[i].1 -= dt;
+            if self.horde_queue[i].1 <= 0. {
+                let (era, _) = self.horde_queue.remove(i);
+                let (hp, dmg) = horde_rider_scale(era);
+                self.spawn_kind(&HORDE_RIDER, hp, dmg);
+                self.rings.push(Ring { pos: self.track.start(), r: 22., t: 0.35, color: rgb(195, 160, 95) });
+            } else {
+                i += 1;
+            }
         }
     }
 
@@ -1066,6 +1093,10 @@ impl Game {
 
     fn update(&mut self, dt: f32) {
         self.time += dt;
+        self.update_horde(dt);
+        for u in &mut self.units {
+            u.charge_t = (u.charge_t - dt).max(0.);
+        }
         self.hp = self.hp.min(self.max_hp()); // Nova's extra health goes when she does
         if self.wave_live {
             self.spawn_t -= dt;
@@ -1582,9 +1613,10 @@ impl Game {
                 }
             }
             HeroKind::Genghis => {
-                for _ in 0..(2 + level as usize / 2).min(5) {
-                    self.spawn_troop(self.age, 2);
+                for i in 0..(3 + level as usize / 2).min(6) {
+                    self.horde_queue.push((self.age, i as f32 * 0.45));
                 }
+                sfx::play(Sfx::Hooves);
             }
             _ => {} // the rest are timed effects checked where they apply
         }
@@ -2575,6 +2607,20 @@ impl Game {
     fn draw_fighter(&self, f: &Fighter, enemy: bool, at: Option<Vec2>) {
         let p = at.unwrap_or_else(|| self.track.pos(f.x));
         let s = FIG * if f.boss { 1.5 } else { 1. };
+        let left = if !enemy && self.retreat && f.moving { !self.faces_left(f.x, false) } else { self.faces_left(f.x, enemy) };
+        if f.kind.look == Look::HordeRider && f.moving {
+            let dir = if left { -1. } else { 1. };
+            let charge = (f.charge_t / 1.2).clamp(0., 1.);
+            for k in 0..3 {
+                let t = (self.time * 8. + f.id as f32 * 0.19 + k as f32 * 0.31).fract();
+                draw_ellipse(p.x - dir * (14. + t * 25.), p.y + 4. + t * 3., 2. + t * 3., 1. + t * 1.4, 0., alpha(rgb(190, 155, 100), (1. - t) * (0.18 + charge * 0.22)));
+            }
+            if charge > 0. {
+                for y in [13., 20.] {
+                    draw_line(p.x - dir * 32., p.y - y, p.x - dir * 16., p.y - y, 1.5, alpha(GOLD_C, charge * 0.55));
+                }
+            }
+        }
         shadow(p.x, p.y + 4., f.size * 0.9, 5.);
         if f.slow_t > 0. {
             draw_ellipse(p.x, p.y + 4., f.size + 4., 8., 0., alpha(rgb(160, 215, 245), 0.7));
@@ -2593,7 +2639,6 @@ impl Game {
         // the walk cycle keeps pace with the unit, so a slow mammoth doesn't shuffle its legs like a sprinter
         let walk = if f.moving { (self.time + f.id as f32 * 0.37) * (f.speed / 45.).clamp(0.6, 1.3) } else { 0. };
         let windup = !f.moving && f.cd > 0. && f.cd < 0.35;
-        let left = if !enemy && self.retreat && f.moving { !self.faces_left(f.x, false) } else { self.faces_left(f.x, enemy) };
         if let Some(k) = f.legend {
             // a golden glow marks a legend; it uses its own animated strip (or its sticker figure)
             let glow = 0.5 + 0.5 * (self.clock * 4.).sin();

@@ -43,7 +43,7 @@ impl HeroKind {
             HeroKind::Joan => ("Joan of Arc", "the Maid of Orleans", "Troops hit 20% harder", "Miracle: heals all troops, who hit 50% harder for 8s", 2),
             HeroKind::Leonardo => ("Da Vinci", "the Renaissance master", "Towers and upgrades cost 15% less", "War Machines: towers fire 2.5x as fast for 7s", 2),
             HeroKind::MansaMusa => ("Mansa Musa", "the emperor of Mali", "Troops cost 20% less", "Golden Hajj: a shower of gold", 2),
-            HeroKind::Genghis => ("Genghis Khan", "the founder of the Mongol Empire", "Troops walk 20% faster and hit 10% harder", "Horde: horsemen ride out to fight", 2),
+            HeroKind::Genghis => ("Genghis Khan", "the founder of the Mongol Empire", "Troops walk 20% faster and hit 10% harder", "Horde: calls 4-6 mounted archers in a galloping wave", 2),
             HeroKind::RobinHood => ("Robin Hood", "the outlaw of Sherwood Forest", "Ranged troops hit 20% harder", "Rob the Rich: every goblin is hit and pays gold", 2),
             HeroKind::Napoleon => ("Napoleon", "the emperor of the French", "Ranged troops hit 25% harder", "Grand Battery: cannonballs rain on the goblins", 3),
             HeroKind::Lincoln => ("Lincoln", "the 16th US president", "Troops train 30% faster", "Call to Arms: free volunteers march out", 3),

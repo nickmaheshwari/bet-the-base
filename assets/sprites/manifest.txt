@@ -223,3 +223,4 @@ spades_cards_12 1
 logo_final 1
 armstrong 10
 lincoln 10
+horde_rider 10

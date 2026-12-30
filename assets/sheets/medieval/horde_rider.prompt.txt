@@ -1,0 +1,23 @@
+Generated with the built-in ImageGen tool
+Style references: legends/medieval/genghis_khan.jpeg and medieval/armoured_horse.jpeg
+Game strip: assets/sprites/horde_rider.png, ten 200x128 frames
+Frames 0-3 gallop, 4 idle, 5 bow windup, 6 release, 7 hurt, 8-9 defeat
+Shared cell origin and scale preserve the gallop motion without per-frame recentering
+Colors matched to the Genghis Khan and Armoured Horse sprite palettes, with alpha preserved
+
+Use case: stylized-concept. Asset: a production TEN-FRAME mounted-archer troop sprite sheet for Genghis Khan's Horde ability in a friendly painted cartoon casino tower-defense game.
+Image1 supplies the game's Genghis Khan BLUE/GOLD/FUR Mongol costume palette and cartoon face style. Image2 supplies the game's SIDE-ON HORSE AND RIDER proportions and thick outlined illustration style, NOT its heavy plate armor or lance.
+Draw ONE consistent original HORDE HORSE ARCHER in ten different animation poses: cheerful but battle-ready adult Mongol cavalry soldier with simple black oval eyes, fur-trimmed rounded blue helmet, short dark moustache, navy-blue lamellar/leather tunic with warm gold edging, brown boots, compact quiver. He rides ONE sturdy chestnut horse with dark mane/tail, leather bridle, blue-and-gold saddlecloth and plain brown tack. LIGHT cavalry, not the armored knight, not Genghis himself. A small triangular navy-and-gold clan pennant attached behind saddle is visible but stays below helmet height. Rider holds a curved wooden recurve BOW; two hands correctly grip the bow and draw the arrow. No sword, gun or lance.
+Exactly FIVE equal COLUMNS by TWO equal ROWS, ten full distinct complete poses, no extra panels. Character faces RIGHT in all living poses, whole horse shown side-on. All drawings same rider head size, horse torso size, helmet height and ground baseline. Consistent equipment, four horse legs and one horse tail only. Wide TRANSPARENT GUTTERS and at least 8 percent margin around each figure/effect so no frame touches a neighbour. Do not include projectile trails extending out of a cell.
+Frames row major:
+0 gallop contact, front hoof forward/rear legs driving;
+1 gallop compression with knees gathering;
+2 gallop suspension with all four hooves briefly lifted, body stays level;
+3 gallop extension, front and rear legs stretching, same horse torso scale;
+4 calm idle horse standing, rider bow at rest across body;
+5 windup: rider aims recurve bow to the right and draws nocked arrow, horse feet stable;
+6 release: rider lets the string go, bow flexes forward, one SHORT arrow just leaving bow, keep horse body in same location;
+7 hurt: horse briefly flinches/rider winces but all anatomy/equipment remains;
+8 falling defeated: horse kneels down and rider slumps, no gore;
+9 defeated: horse and rider lying resting on their side at ground level, eyes closed, no gore, no dramatic scattered props.
+Exactly ten frames. Every frame independent in its cell. No big dust clouds, no floor or shadows, no banner lettering. GENUINE TRANSPARENT ALPHA background, no white/gray/magenta/checkerboard backdrop. Same clean dark brown outlines, simple cel shading and muted medieval palette as reference images. No photorealism, no 3D model, no neon, no elaborate microdetail, no blood.

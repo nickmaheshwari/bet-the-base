@@ -563,6 +563,7 @@ pub fn load() {
         (Key::Unit(Look::Wizard, false), strip!("fire_wizard"), 1.),
         (Key::Unit(Look::Wyvern, false), strip!("kite_flyer"), 1.25),
         (Key::Unit(Look::Ram, false), strip!("armoured_horse"), 1.75),
+        (Key::Unit(Look::HordeRider, false), strip!("horde_rider"), 1.35),
         (Key::Unit(Look::Musketeer, false), strip!("musketeer"), 1.),
         (Key::Unit(Look::Swashbuckler, false), strip!("swashbuckler"), 1.),
         (Key::Unit(Look::Cannon, false), strip!("cannon"), 1.35),

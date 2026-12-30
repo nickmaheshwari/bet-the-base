@@ -608,7 +608,7 @@ pub fn troop_voice(look: Look) -> Sfx {
         Mammoth => Sfx::MammothCall,
         Elephant => Sfx::Trumpet,
         Pterodactyl | Griffin => Sfx::Wings,
-        Chariot | Ram => Sfx::Hooves, // Ram is the Armoured War Horse
+        Chariot | Ram | HordeRider => Sfx::Hooves, // Ram is the Armoured War Horse
         Firestarter | Naphtha | Wizard | FireLancer | Flamethrower | Balloon => Sfx::Ignite,
         Catapult | WarWagon => Sfx::Creak,
         Cannon | Artillery => Sfx::Clank,
