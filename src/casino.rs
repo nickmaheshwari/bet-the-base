@@ -104,15 +104,6 @@ pub const CHIPS: [(i32, Color); 7] = [
     (1, rgb(240, 236, 228)),
 ];
 
-/// How many of each chip make up `bet`, fewest chips first (largest denominations).
-pub fn chips_for_bet(mut bet: i32) -> Vec<(usize, Color)> {
-    CHIPS.iter().filter_map(|&(v, c)| {
-        let n = bet / v;
-        bet %= v;
-        (n > 0).then_some((n as usize, c))
-    }).collect()
-}
-
 /// The four chip denominations offered for betting: the largest you can afford and the three below it.
 pub fn chip_row(gold: i32) -> Vec<(i32, Color)> {
     let mut up: Vec<(i32, Color)> = CHIPS.iter().rev().copied().collect(); // smallest first
@@ -685,23 +676,6 @@ impl Casino {
 
         self.heat_bar(Rect::new(l.rx, Y0 + 16., l.rw, 28.));
 
-        // the bet as poker chips, one stack per denomination
-        for (i, (n, c)) in chips_for_bet(self.bet).into_iter().enumerate() {
-            let x = l.rx + 13. + i as f32 * 25.;
-            let art = CHIPS.iter().find(|ch| ch.1 == c).and_then(|ch| chip_art(ch.0));
-            for k in 0..n.min(6) {
-                let y = Y0 + 80. - k as f32 * 5.;
-                if art.is_some_and(|a| sprites::draw_icon(a, vec2(x, y - 4.), 23., WHITE)) {
-                    continue;
-                }
-                draw_ellipse(x, y, 12.5, 6., 0., rgb(235, 225, 210)); // light rim so dark chips read on the red panel
-                draw_ellipse(x, y, 11., 5., 0., INK);
-                draw_ellipse(x, y - 1., 9.5, 4., 0., c);
-                for d in [-6., 0., 6.] {
-                    draw_rectangle(x + d - 1.2, y - 3.6, 2.4, 2.4, if c.r + c.g + c.b > 2.5 { rgb(200, 60, 60) } else { CREAM }); // edge stripes
-                }
-            }
-        }
         // the big roulette board takes chips of any size (only the table's total has to reach the minimum),
         // so there the chip buttons pick the chip you place instead of adding to a bet
         let board = self.big && self.tab == Tab::Roulette;
@@ -1286,8 +1260,6 @@ mod tests {
         assert_eq!(chip_row(250).iter().map(|c| c.0).collect::<Vec<_>>(), vec![5, 10, 50, 100]);
         assert_eq!(chip_row(3).iter().map(|c| c.0).collect::<Vec<_>>(), vec![1, 5, 10, 50]);
         assert_eq!(chip_row(99_999).iter().map(|c| c.0).collect::<Vec<_>>(), vec![50, 100, 500, 1000]);
-        assert_eq!(chips_for_bet(3).iter().map(|c| c.0).collect::<Vec<_>>(), vec![3]);
-        assert_eq!(chips_for_bet(1665).iter().map(|c| c.0).collect::<Vec<_>>(), vec![1; 6], "1000+500+100+50+10+5");
         assert_eq!(slot_prize([2, 2, 1]), None);
         assert!(prize_chance(5, 5000, 0.) < 0.3, "minimum bets rarely drop prizes");
         assert_eq!(min_bet(100), 10);
