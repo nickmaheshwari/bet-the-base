@@ -88,8 +88,8 @@ pub static UNLOCKS: [Unlock; 37] = [
     u(Vip(HeroKind::ChingShih), "Pirate Queen", "Reach wave 30 on a Hard or Expert map", Feat(Feat::PirateQueen)),
     u(Vip(HeroKind::Musashi), "Undefeated", "Clear waves 1-20 without a goblin reaching the casino", Feat(Feat::Undefeated)),
     u(Vip(HeroKind::Bonnie), "The Big Score", "Win 10,000 gold from the casino in one run", Run(Stat::CasinoWon, 10_000)),
-    u(Vip(HeroKind::Earhart), "Ace Pilot", "Kill 100 Bat Riders", Life(Life::Bats, 100)),
-    u(Vip(HeroKind::Curie), "Breakthrough", "Unlock every tower", Towers(15)),
+    u(Vip(HeroKind::Florence), "Lady with the Lamp", "Summon 25 VIPs", Life(Life::Summons, 25)),
+    u(Vip(HeroKind::Oppenheimer), "Breakthrough", "Unlock every tower", Towers(15)),
     u(Vip(HeroKind::Dealer9), "Million Hands", "Play 1,000 bets", Life(Life::Bets, 1_000)),
     u(Vip(HeroKind::Luna), "Moonshot", "Win a single bet of 50,000+ gold", Feat(Feat::Moonshot)),
     u(Vip(HeroKind::Raman), "Endgame", "Reach wave 75 on any map", Run(Stat::Wave, 75)),
@@ -263,6 +263,23 @@ impl Unlock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacement_vips_use_permanent_progress_at_their_goal_boundaries() {
+        let unlocked = std::collections::BTreeSet::new();
+        let mut life = [0; LIVES];
+        let run = Run::default();
+        let florence = unlock_for(Item::Vip(HeroKind::Florence)).unwrap();
+        life[Life::Summons as usize] = 24;
+        assert!(!florence.done(&Progress { unlocked: &unlocked, life: &life, run: &run }));
+        life[Life::Summons as usize] = 25;
+        assert!(florence.done(&Progress { unlocked: &unlocked, life: &life, run: &run }));
+        let oppenheimer = unlock_for(Item::Vip(HeroKind::Oppenheimer)).unwrap();
+        let mut towers: std::collections::BTreeSet<_> = UNLOCKS.iter().filter(|u| matches!(u.item, Item::Tower(_))).map(|u| u.item.id()).collect();
+        assert!(oppenheimer.done(&Progress { unlocked: &towers, life: &life, run: &run }));
+        towers.pop_first();
+        assert!(!oppenheimer.done(&Progress { unlocked: &towers, life: &life, run: &run }));
+    }
 
     #[test]
     fn every_item_unlocks_once_and_the_kit_is_free() {

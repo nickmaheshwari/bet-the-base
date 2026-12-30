@@ -22,6 +22,7 @@ pub enum Key {
     Lava,              // the river between the halves, running top to bottom
     Blight(u8),        // the goblins' half: cell of the goblin prop sheet
     Legend(HeroKind),  // one frame per pose, in sheet order (`legend_frames` says which plays when)
+    CriticalMass,
     Terrain,
     AutumnGround, // the Autumn style's own painted ground (autumn_ground.png, from autumn_terrain.jpeg)
     Landmarks,
@@ -422,8 +423,9 @@ pub fn load() {
         (Key::Legend(HeroKind::ChingShih), strip!("ching_shih"), 1.15),
         (Key::Legend(HeroKind::Roosevelt), strip!("teddy"), 1.15),
         (Key::Legend(HeroKind::Capone), strip!("al_capone"), 1.15),
-        (Key::Legend(HeroKind::Curie), strip!("marie_curie"), 1.15),
-        (Key::Legend(HeroKind::Earhart), strip!("amelia_airheart"), 1.35),
+        (Key::Legend(HeroKind::Oppenheimer), strip!("oppenheimer"), 1.15),
+        (Key::CriticalMass, strip!("critical_mass"), 1.),
+        (Key::Legend(HeroKind::Florence), strip!("florence_nightingale"), 1.15),
         (Key::Legend(HeroKind::Bonnie), strip!("bonnie_parker"), 1.15),
         (Key::Legend(HeroKind::Nova), strip!("nova"), 1.15),
         (Key::Legend(HeroKind::Lucky), strip!("lucky_sato"), 1.15),
@@ -698,7 +700,7 @@ pub fn loaded() -> (usize, f32) {
 }
 
 #[derive(Clone, Copy)]
-pub enum Pose { Walk(f32), Idle, Windup, Release, Hurt }
+pub enum Pose { Walk(f32), Idle, Windup, Release, FollowThrough, Hurt, Power }
 
 const GOBLIN_TINT: Color = Color::new(0.68, 0.95, 0.55, 1.);
 
@@ -764,9 +766,9 @@ pub fn draw(look: Look, x: f32, gy: f32, height: f32, enemy: bool, left: bool, p
         };
         let frame = match pose {
             Pose::Walk(phase) => walk[phase.max(0.) as usize % walk.len()] as f32,
-            Pose::Idle => 4.,
+            Pose::Idle | Pose::Power => 4.,
             Pose::Windup => 5.,
-            Pose::Release => 6.,
+            Pose::Release | Pose::FollowThrough => 6.,
             Pose::Hurt => 7.,
         };
         let mut color = if tinted { GOBLIN_TINT } else { WHITE };
@@ -828,7 +830,15 @@ fn legend_frames(kind: HeroKind, frames: usize) -> (usize, &'static [usize], usi
     }
 }
 
-/// Draws a legend walking the road (feet at (x, gy)). Returns false when it has no strip yet.
+/// Draws the falling bomb or one of the seven painted blast frames
+pub fn draw_critical_mass(x: f32, gy: f32, height: f32, elapsed: Option<f32>) -> bool {
+    with_sheet(Key::CriticalMass, |sh, _| {
+        let frame = elapsed.map_or(0., |t| 1. + (t / 1.4 * 7.).floor().min(6.));
+        blit(sh, frame, x, gy, height, false, WHITE, 0.);
+    }).is_some()
+}
+
+/// Draws a legend walking the road with its feet at (x, gy)
 pub fn draw_legend(kind: HeroKind, x: f32, gy: f32, height: f32, left: bool, pose: Pose, color: Color) -> bool {
     with_sheet(Key::Legend(kind), |sh, _| {
         let (idle, walk, windup, attack, hurt) = legend_frames(kind, sh.frames as usize);
@@ -838,7 +848,9 @@ pub fn draw_legend(kind: HeroKind, x: f32, gy: f32, height: f32, left: bool, pos
             Pose::Idle => (idle, 0.),
             Pose::Windup => (windup, 0.),
             Pose::Release => (attack, 0.),
+            Pose::FollowThrough => (7.min(sh.frames as usize - 1), 0.),
             Pose::Hurt => (hurt, 0.),
+            Pose::Power => (9.min(sh.frames as usize - 1), 0.),
         };
         blit(sh, frame as f32, x, gy - bob, height, left, color, 0.);
     })
@@ -1014,7 +1026,7 @@ mod tests {
         let manifest = include_str!("../assets/sprites/manifest.txt");
         let frames = |name: &str| manifest.lines().find_map(|l| l.strip_prefix(&format!("{name} "))).and_then(|f| f.trim().parse::<usize>().ok()).unwrap();
         for (kind, strip) in [(HeroKind::Otzi, "otzi"), (HeroKind::Gilgamesh, "gilgamesh"), (HeroKind::Joan, "joan"), (HeroKind::Ramesses, "ramses"), (HeroKind::Kubaba, "kubaba"),
-            (HeroKind::Leonidas, "leonidas"), (HeroKind::Leonardo, "leonardo"), (HeroKind::Lincoln, "abe_lincoln"), (HeroKind::Earhart, "amelia_airheart"), (HeroKind::Nova, "nova")] {
+            (HeroKind::Leonidas, "leonidas"), (HeroKind::Leonardo, "leonardo"), (HeroKind::Lincoln, "abe_lincoln"), (HeroKind::Oppenheimer, "oppenheimer"), (HeroKind::Florence, "florence_nightingale"), (HeroKind::Nova, "nova")] {
             let n = frames(strip);
             let (idle, walk, windup, attack, hurt) = legend_frames(kind, n);
             assert!(walk.len() > 1, "{strip} ({n} frames) has a real walk loop");

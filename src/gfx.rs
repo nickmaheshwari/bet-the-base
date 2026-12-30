@@ -350,11 +350,20 @@ pub fn title_c(t: &str, cx: f32, y: f32, size: f32, c: Color) {
 
 /// Greedy word wrap to `max_w` pixels at `size`.
 pub fn wrap(t: &str, max_w: f32, size: f32) -> Vec<String> {
+    wrap_measured(t, max_w, |line| text_w(line, size))
+}
+
+/// Word wrap using the display font's own width
+pub fn wrap_title(t: &str, max_w: f32, size: f32) -> Vec<String> {
+    wrap_measured(t, max_w, |line| title_w(line, size))
+}
+
+fn wrap_measured(t: &str, max_w: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
     let mut lines = vec![];
     let mut cur = String::new();
     for word in t.split_whitespace() {
         let next = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
-        if !cur.is_empty() && text_w(&next, size) > max_w {
+        if !cur.is_empty() && width(&next) > max_w {
             lines.push(std::mem::replace(&mut cur, word.to_string()));
         } else {
             cur = next;

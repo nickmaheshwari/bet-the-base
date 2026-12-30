@@ -104,8 +104,8 @@ Musashi       | Undefeated: clear waves 1-20 without a goblin reaching the casin
 Modern (starts: Teddy Roosevelt, Al Capone)
 VIP           | Challenge
 Bonnie Parker | The Big Score: win 10,000 gold from the casino in one run
-Amelia Earhart| Ace Pilot: kill 100 Bat Riders
-Marie Curie   | Breakthrough: unlock every tower
+Florence Nightingale | Lady with the Lamp: summon 25 VIPs across all runs
+Oppenheimer   | Breakthrough: unlock every tower
 
 Future (starts: Nova Okafor, Lucky Sato)
 VIP           | Challenge

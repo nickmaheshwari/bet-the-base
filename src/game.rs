@@ -9,7 +9,7 @@ use crate::save::{chips_for, Boosts, Save};
 use crate::sprites;
 use crate::towers::{self, draw_tower, farm_roll, sprite_frame, Fire, Tower, CARD_SHARK, CROUPIER, GUNSLINGER, JESTER, LADY_LUCK, MOBSTER, MODES, ORACLE, PIT_BOSS, POP, ROBO_DEALER, SHOWGIRL, TOWERS};
 use crate::unlocks::{self, Feat, Item, Life, UNLOCKS};
-use crate::units::{draw_fallen, draw_figure, horde_rider_scale, Kind, Look, Shot, BATTERING_RAM, BAT_RIDER, HORDE_RIDER, KINDS, LEGEND, SABOTEUR, THIEF, TROLL, TROLL_BOSS, WARCHIEF};
+use crate::units::{draw_fallen, draw_figure, horde_rider_scale, Kind, Look, Shot, BATTERING_RAM, BAT_RIDER, BOMB_LEGEND, HORDE_RIDER, KINDS, LEGEND, SABOTEUR, THIEF, TROLL, TROLL_BOSS, WARCHIEF};
 use macroquad::camera::Camera;
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -186,8 +186,7 @@ fn unique_count(u: &(usize, &Kind, u32, u32, usize, &str), w: u32) -> usize {
     if w < u.2 { 0 } else { (1 + ((w - u.2) / u.3) as usize).min(u.4) }
 }
 
-/// `BTB_RECORD` gameplay clips for ads: (map name, our age, wave, VIP sent). Never Amelia Earhart or Marie Curie
-/// (user request: they're being replaced).
+/// `BTB_RECORD` gameplay clips for ads: (map name, our age, wave, VIP sent).
 pub const CLIPS: [(&str, usize, u32, HeroKind); 5] = [
     ("Coyote Switch", 0, 6, HeroKind::Otzi),
     ("Blossom Arches", 2, 22, HeroKind::Genghis),
@@ -304,13 +303,15 @@ pub struct Fighter {
     pub rallied: bool, // near a Warchief: faster and harder-hitting
     #[serde(default)]
     pub charge_t: f32, // Horde rider's opening gallop effect
+    #[serde(default)]
+    pub power_t: f32, // time left in a replacement VIP's special pose
 }
 
 impl Fighter {
     pub fn new(id: u32, kind: &'static Kind, x: f32) -> Self {
         Fighter {
             id, kind, x, hp: kind.hp, max_hp: kind.hp, dmg: kind.dmg, speed: kind.speed, size: kind.size, cd: 0., anim: 0., flash: 0.,
-            moving: true, slow: 0., slow_t: 0., boss: false, ability: 2., legend: None, burn_t: 0., burn_dps: 0., rallied: false, charge_t: 0.,
+            moving: true, slow: 0., slow_t: 0., boss: false, ability: 2., legend: None, burn_t: 0., burn_dps: 0., rallied: false, charge_t: 0., power_t: 0.,
         }
     }
 }
@@ -375,13 +376,14 @@ fn step_line(army: &mut [Fighter], foes: &[Fighter], dir: f32, dt: f32, hold: Op
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
-enum PLook { Rock, Arrow, Javelin, Boulder, Bullet, Shell, Laser, Plasma, Card, Dice, Fire, Bomb }
+enum PLook { Rock, Arrow, Javelin, Boulder, Bullet, Shell, Laser, Plasma, Card, Dice, Fire, Bomb, AtomBomb, LegendBomb }
 
 #[derive(Serialize, Deserialize)]
 struct Proj { pos: Vec2, vel: Vec2, t: f32, grav: f32, look: PLook, target: Target, dmg: f32, splash: f32, spin: f32, tower: bool } // tower shots can't hurt Thieves
 struct Pop { pos: Vec2, t: f32, color: Color }
 struct FloatText { pos: Vec2, text: String, t: f32, color: Color, size: f32 }
 struct Ring { pos: Vec2, r: f32, t: f32, color: Color }
+struct Blast { pos: Vec2, t: f32 }
 struct Tracer { a: Vec2, b: Vec2, t: f32 }
 struct FlyCoin { from: Vec2, t: f32 }
 struct Spark { pos: Vec2, vel: Vec2, t: f32 }
@@ -525,21 +527,29 @@ fn info_badge(c: Vec2, active: bool) {
     title_c("i", c.x, c.y + 6., 17., if active { DARK } else { CREAM });
 }
 
-/// Tooltip above a shop card: name, wrapped description, gold stats line.
+/// Tooltip above a shop card with wrapped description and unlock requirement
 fn info_tooltip(card: Rect, title: &str, desc: &str, stats: &str) {
-    // wide enough for the title and the stats line (legends' are long), within the screen
-    let w = (title_w(title, 20.) + 30.).max(title_w(stats, 16.) + 30.).clamp(280., W - 16.);
+    let w = (title_w(title, 20.) + 30.).max(title_w(stats, 16.) + 30.).clamp(280., 420.);
+    let titles = wrap_title(title, w - 28., 20.);
     let lines = wrap(desc, w - 28., 15.);
-    let h = 66. + lines.len() as f32 * 18.;
+    let stats_lines = wrap_title(stats, w - 28., 16.);
+    let (title_leading, leading, stats_leading) = if phone() { (28., 22., 24.) } else { (24., 18., 20.) };
+    let desc_y = 46. + titles.len().saturating_sub(1) as f32 * title_leading;
+    let stats_y = desc_y + lines.len() as f32 * leading + 8.;
+    let h = stats_y + stats_lines.len().saturating_sub(1) as f32 * stats_leading + 14.;
     let x = (card.x + card.w / 2. - w / 2.).clamp(8., W - w - 8.);
-    let y = card.y - h - 10.;
+    let y = (card.y - h - 10.).max(HUD_BOTTOM + 10.);
     rrect(x + 3., y + 5., w, h, 12., Color::new(0., 0., 0., 0.35));
     panel(x, y, w, h, 12., CREAM);
-    title_at(title, x + 14., y + 26., 20., DARK);
-    for (k, l) in lines.iter().enumerate() {
-        text_at(l, x + 14., y + 46. + k as f32 * 18., 15., rgb(110, 80, 90));
+    for (k, line) in titles.iter().enumerate() {
+        title_at(line, x + 14., y + 26. + k as f32 * title_leading, 20., DARK);
     }
-    title_at(stats, x + 14., y + h - 12., 16., rgb(190, 120, 20));
+    for (k, l) in lines.iter().enumerate() {
+        text_at(l, x + 14., y + desc_y + k as f32 * leading, 15., rgb(110, 80, 90));
+    }
+    for (k, line) in stats_lines.iter().enumerate() {
+        title_at(line, x + 14., y + stats_y + k as f32 * stats_leading, 16., rgb(190, 120, 20));
+    }
     draw_triangle(vec2(card.x + card.w / 2. - 8., y + h), vec2(card.x + card.w / 2. + 8., y + h), vec2(card.x + card.w / 2., y + h + 8.), CREAM);
 }
 
@@ -575,6 +585,8 @@ pub struct Game {
     texts: Vec<FloatText>,
     #[serde(skip)]
     rings: Vec<Ring>,
+    #[serde(skip)]
+    blasts: Vec<Blast>,
     #[serde(skip)]
     tracers: Vec<Tracer>,
     next_id: u32,
@@ -636,8 +648,6 @@ pub struct Game {
     #[serde(default)]
     summons: u32, // VIPs summoned with points this run (each costs more)
     #[serde(skip)]
-    tip: Option<(Rect, String, String, String)>, // a shop card's (i) tooltip, drawn last
-    #[serde(skip)]
     toasts: Vec<(String, String, f32)>, // "NEW TOWER UNLOCKED" banners: (title, line, seconds shown)
     #[serde(skip)]
     scroll: f32, // how far the Towers / Legends card row is scrolled, in pixels (it eases towards `scroll_to`)
@@ -670,9 +680,9 @@ impl Game {
         Game {
             map, track: Track::new(&MAPS[map], map as u64 + 1), b, gold: b.start_gold, xp: 0, age: 0, hp: CASINO_HP[0] * b.hp_mul, time: 0.,
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
-            towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(), horde_queue: vec![],
+            towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], blasts: vec![], tracers: vec![], next_id: 0, casino: Casino::new(), horde_queue: vec![],
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, fast_forward: false, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
-            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, tour_t: 0., tour_guided: false, art_for: None, drag: None, auto_start: false, new_hero: false, feats: unlocks::Run::default(), unlocked: save.unlocked.clone(), life: save.life, vip_points: 0, summons: 0, tip: None, toasts: vec![], scroll: 0., scroll_to: 0., swipe: None, tap: None,
+            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, tour_t: 0., tour_guided: false, art_for: None, drag: None, auto_start: false, new_hero: false, feats: unlocks::Run::default(), unlocked: save.unlocked.clone(), life: save.life, vip_points: 0, summons: 0, toasts: vec![], scroll: 0., scroll_to: 0., swipe: None, tap: None,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
             save_timer: 0.,
         }
@@ -796,7 +806,7 @@ impl Game {
             let mut f = Fighter::new(self.next_id, k, 0.);
             let vet = troop_scale(self.wave);
             let melee = k.shot == Shot::Melee;
-            let fire = k.shot == Shot::Fire;
+            let explosive = matches!(k.shot, Shot::Boulder | Shot::Shell | Shot::Bomb | Shot::Plasma);
             // (legend, applies to this troop, health, damage, speed)
             let boosts = [
                 (HeroKind::Gilgamesh, true, 1.2, 1., 1.),
@@ -808,7 +818,7 @@ impl Game {
                 (HeroKind::Leonidas, melee, 1., 1.3, 1.),
                 (HeroKind::Napoleon, !melee, 1., 1.25, 1.),
                 (HeroKind::RobinHood, !melee, 1., 1.2, 1.),
-                (HeroKind::Curie, fire, 1., 1.3, 1.),
+                (HeroKind::Oppenheimer, explosive, 1., 1.25, 1.),
                 (HeroKind::Genghis, true, 1., 1.1, 1.2),
                 (HeroKind::Roosevelt, true, 1., 1., 1.25),
             ];
@@ -884,7 +894,7 @@ impl Game {
             self.prizes.remove(i);
         }
         self.aiming = false;
-        let dmg = self.heavy_hp() * 2. * if self.led_by(HeroKind::Earhart) { 1.5 } else { 1. };
+        let dmg = self.heavy_hp() * 2.;
         let ids: Vec<u32> = self.enemies.iter().filter(|e| self.track.pos(e.x).distance(at) <= METEOR_R + e.size).map(|e| e.id).collect();
         for id in ids {
             self.damage(Target::Id(id), dmg);
@@ -1065,6 +1075,10 @@ impl Game {
         if self.led_by(HeroKind::Cleopatra) {
             self.hp = (self.hp + self.max_hp() * 0.05).min(self.max_hp());
         }
+        if self.led_by(HeroKind::Florence) {
+            self.hp = (self.hp + self.max_hp() * 0.08).min(self.max_hp());
+            self.rings.push(Ring { pos: self.track.start(), r: 85., t: 0.8, color: rgb(130, 230, 175) });
+        }
         self.gold += bonus;
         let msg = if interest > 0 { format!("Wave {w} cleared! +{bonus} (incl. {interest} interest)") } else { format!("Wave {w} cleared! +{bonus}") };
         if !self.units.is_empty() && !self.retreat && self.camp_hp > 0. {
@@ -1145,9 +1159,8 @@ impl Game {
     fn damage(&mut self, t: Target, dmg: f32) {
         let Target::Id(id) = t;
         let oracle = self.enemies.iter().find(|e| e.id == id).is_some_and(|e| self.in_aura(ORACLE, self.track.pos(e.x)));
-        let radiant = self.spell_on(HeroKind::Curie) && self.enemies.iter().any(|e| e.id == id); // Radiance
         if let Some(f) = self.units.iter_mut().chain(self.enemies.iter_mut()).find(|f| f.id == id) {
-            f.hp -= dmg * if oracle { 1.2 } else { 1. } * if radiant { 1.3 } else { 1. };
+            f.hp -= dmg * if oracle { 1.2 } else { 1. };
             f.flash = 0.08;
         }
     }
@@ -1188,6 +1201,7 @@ impl Game {
         self.update_horde(dt);
         for u in &mut self.units {
             u.charge_t = (u.charge_t - dt).max(0.);
+            u.power_t = (u.power_t - dt).max(0.);
         }
         self.hp = self.hp.min(self.max_hp()); // Nova's extra health goes when she does
         if self.wave_live {
@@ -1316,7 +1330,7 @@ impl Game {
                 Shot::Laser => (0.07, 0., PLook::Laser, 0.),
                 Shot::Plasma => (0.45, 120., PLook::Plasma, 45.),
                 Shot::Fire => (0.3, 0., PLook::Fire, 0.),
-                Shot::Bomb => (0.35, 500., PLook::Bomb, 30.),
+                Shot::Bomb => (0.35, 500., if std::ptr::eq(a.kind, &BOMB_LEGEND) { PLook::LegendBomb } else { PLook::Bomb }, 30.),
             };
             let from = self.track.pos(a.from) - vec2(0., 22.);
             let to = self.track.pos(a.to) - vec2(0., 18.);
@@ -1333,11 +1347,11 @@ impl Game {
             p.pos += p.vel * dt;
             p.spin += dt * 14.;
             if p.t <= 0. {
-                landed.push((p.target, p.dmg, p.pos, p.splash, p.tower));
+                landed.push((p.target, p.dmg, p.pos, p.splash, p.tower, p.look));
             }
             p.t > 0.
         });
-        for (target, dmg, pos, splash, tower) in landed {
+        for (target, dmg, pos, splash, tower, look) in landed {
             self.spark(pos, 3);
             if splash > 0. {
                 let ground = pos + vec2(0., 16.);
@@ -1348,6 +1362,12 @@ impl Game {
                     self.damage(Target::Id(id), dmg);
                 }
                 self.rings.push(Ring { pos: ground, r: splash, t: 0.3, color: rgb(240, 225, 190) });
+                if look == PLook::AtomBomb {
+                    self.blasts.push(Blast { pos: ground, t: 0. });
+                    self.rings.push(Ring { pos: ground, r: splash * 1.2, t: 0.4, color: rgb(255, 155, 60) });
+                    self.spark(ground, 28);
+                    self.shake = self.shake.max(0.65);
+                }
                 sfx::play(Sfx::Boom);
             } else {
                 self.damage(target, dmg);
@@ -1415,6 +1435,7 @@ impl Game {
         self.pops.retain_mut(|p| { p.t -= dt; p.t > 0. });
         self.texts.retain_mut(|t| { t.t -= dt; t.t > 0. });
         self.rings.retain_mut(|r| { r.t -= dt; r.t > 0. });
+        self.blasts.retain_mut(|b| { b.t += dt; b.t < 1.4 });
         self.corpses.retain_mut(|c| { c.t += dt; c.t < sprites::CORPSE_TIME });
         self.tracers.retain_mut(|r| { r.t -= dt; r.t > 0. });
     }
@@ -1584,6 +1605,11 @@ impl Game {
     /// A legend's power, over the whole map at once; it fires as the legend marches out of `pos`.
     fn legend_power(&mut self, kind: HeroKind, pos: Vec2) {
         sfx::play(Sfx::Legend);
+        if matches!(kind, HeroKind::Oppenheimer | HeroKind::Florence) {
+            for u in self.units.iter_mut().filter(|u| u.legend == Some(kind) && u.hp > 0.) {
+                u.power_t = 1.2;
+            }
+        }
         let level = self.age as u32 + 1; // powers grow with your era
         let force = heroes::strength(level);
         let heavy = self.heavy_hp();
@@ -1599,7 +1625,31 @@ impl Game {
             HeroKind::Nova => self.strike_toughest(pos, 5, heavy * 2. * force, rgb(255, 160, 80)),
             HeroKind::Napoleon => self.barrage(pos, (7 + level as usize).min(14), PLook::Shell, heavy * 0.25 * force, 40., 400.),
             HeroKind::Amanirenas => self.barrage(pos, (8 + 2 * level as usize).min(18), PLook::Arrow, heavy * 0.3 * force, 0., 250.),
-            HeroKind::Earhart => self.barrage(pos, (8 + level as usize).min(14), PLook::Bomb, heavy * 0.25 * force, 30., 500.),
+            HeroKind::Oppenheimer => {
+                let radius = 180.;
+                let ground = all.iter().max_by_key(|(_, p)| all.iter().filter(|(_, q)| p.distance(*q) <= radius).count())
+                    .map_or_else(|| self.track.pos(self.track.front), |(_, p)| *p);
+                let to = ground - vec2(0., 16.);
+                let from = to - vec2(0., 340.);
+                self.projs.push(Proj { pos: from, vel: ballistic(from, to, 1.05, 280.), t: 1.05, grav: 280., look: PLook::AtomBomb, target: Target::Id(0), dmg: heavy * 3. * force, splash: radius, spin: 0., tower: false });
+                self.rings.push(Ring { pos: ground, r: radius, t: 1.05, color: rgb(245, 155, 75) });
+            }
+            HeroKind::Florence => {
+                let color = rgb(130, 230, 175);
+                let mut patients = vec![];
+                for u in self.units.iter_mut().filter(|u| u.hp > 0.) {
+                    u.hp = u.max_hp;
+                    u.burn_t = 0.;
+                    u.burn_dps = 0.;
+                    u.slow = 0.;
+                    u.slow_t = 0.;
+                    patients.push(self.track.pos(u.x));
+                }
+                for p in patients {
+                    self.rings.push(Ring { pos: p, r: 38., t: 0.9, color });
+                    self.say(p - vec2(0., 55.), "+".into(), color, 32.);
+                }
+            }
             HeroKind::ChingShih => self.barrage(pos, 5, PLook::Shell, heavy * 0.25 * force, 40., 400.), // plus 8s of fast Sharks and Whales
             HeroKind::Capone => {
                 let take = count * (10 + self.wave as i32);
@@ -1814,7 +1864,7 @@ impl Game {
             if !sprites::draw_legend(HEROES[i], cx, y + 132., 110., false, sprites::Pose::Idle, WHITE) {
                 heroes::draw(HEROES[i], vec2(cx, y + 126.), 1., 0., 1.5, false);
             }
-            title_c(a.name, cx, y + 160., 20., DARK);
+            title_c(HEROES[i].card_name(), cx, y + 160., 20., DARK);
             // who they were, then what they do (each block starts under however many lines the last took)
             let who = wrap(HEROES[i].blurb(), cw - 20., 13.);
             for (n, line) in who.iter().enumerate() {
@@ -1995,7 +2045,7 @@ impl Game {
         let heavy = &KINDS[self.age][2];
         let vet = troop_scale(self.wave) * self.b.troop_mul;
         self.next_id += 1;
-        let mut f = Fighter::new(self.next_id, &LEGEND, 0.);
+        let mut f = Fighter::new(self.next_id, if kind == HeroKind::Oppenheimer { &BOMB_LEGEND } else { &LEGEND }, 0.);
         f.max_hp = heavy.hp * TROOP_BUFF.0 * vet * LEGEND_BOOST.0;
         f.hp = f.max_hp;
         f.dmg = heavy.dmg * TROOP_BUFF.1 * vet * LEGEND_BOOST.1;
@@ -2346,19 +2396,21 @@ impl Game {
             self.field_input(m, over_popup || over_shelf || over_queue || over_controls);
         }
         prof::zone("hud", || self.draw_hud(m, live));
-        if !self.casino.covers_shop() {
+        let shop_info = if !self.casino.covers_shop() {
             let sm = if self.casino.big { vec2(-10000., -10000.) } else { m }; // no clicks on the shop the casino is sliding over
-            prof::zone("shop", || self.draw_shop(sm, live));
-        }
+            prof::zone("shop", || self.draw_shop(sm, live))
+        } else { None };
         let open = live && self.tutorial.is_none(); // no stray Space-bar spins during the tour
         prof::zone("casino", || self.casino.ui(&mut self.gold, m, if live { dt } else { 0. }, open));
         if let Some(p) = self.casino.take_prize() {
             self.award(p);
         }
-        if let Some((r, title, desc, stats)) = self.tip.take() {
-            info_tooltip(r, &title, &desc, &stats);
-        }
         self.draw_fly_coins();
+        if !self.casino.big {
+            if let Some((r, title, desc, stats)) = shop_info {
+                info_tooltip(r, &title, &desc, &stats);
+            }
+        }
         if self.over.is_none() && !self.paused {
             if let Some(i) = self.ask_deploy {
                 self.deploy_choice(i, m);
@@ -2728,6 +2780,12 @@ impl Game {
                     blob(p.pos.x, p.pos.y, 4.5, rgb(45, 42, 50));
                     draw_circle(p.pos.x + 2., p.pos.y - 4., 1.6, rgb(255, 200, 80));
                 }
+                PLook::AtomBomb => {
+                    sprites::draw_critical_mass(p.pos.x, p.pos.y + 26., 60., None);
+                }
+                PLook::LegendBomb => {
+                    sprites::draw_critical_mass(p.pos.x, p.pos.y + 11., 26., None);
+                }
                 PLook::Card => {
                     draw_rectangle_ex(p.pos.x, p.pos.y, 10., 14., DrawRectangleParams { offset: vec2(0.5, 0.5), rotation: p.spin, color: INK });
                     draw_rectangle_ex(p.pos.x, p.pos.y, 7., 11., DrawRectangleParams { offset: vec2(0.5, 0.5), rotation: p.spin, color: CREAM });
@@ -2744,9 +2802,12 @@ impl Game {
             draw_line(t.a.x, t.a.y, t.b.x, t.b.y, 3., alpha(rgb(255, 225, 120), t.t / 0.15));
         }
         for r in &self.rings {
-            let k = 1. - r.t / 0.4;
+            let k = (1. - r.t / 0.4).clamp(0., 1.);
             draw_circle(r.pos.x, r.pos.y, r.r * (0.3 + 0.7 * k), alpha(r.color, 0.12 * (1. - k)));
             draw_circle_lines(r.pos.x, r.pos.y, r.r * (0.3 + 0.7 * k), 3., alpha(r.color, 0.8 * (1. - k)));
+        }
+        for b in &self.blasts {
+            sprites::draw_critical_mass(b.pos.x, b.pos.y + 12., 220., Some(b.t));
         }
         for p in &self.pops {
             let k = 1. - p.t / 0.4;
@@ -2867,7 +2928,7 @@ impl Game {
         if f.rallied {
             draw_ellipse_lines(p.x, p.y + 4., f.size + 3., 7., 0., 2., alpha(rgb(230, 70, 50), 0.8));
         }
-        let flies = f.kind.look.flies() || f.legend == Some(HeroKind::Earhart); // Earhart flies her plane above the road
+        let flies = f.kind.look.flies();
         let p = if flies { p - vec2(0., 34. + (self.time * 3. + f.id as f32).sin() * 3.) } else { p };
         if f.burn_t > 0. {
             for k in 0..3 {
@@ -2882,8 +2943,12 @@ impl Game {
             // a golden glow marks a legend; it uses its own animated strip (or its sticker figure)
             let glow = 0.5 + 0.5 * (self.clock * 4.).sin();
             draw_ellipse(p.x, p.y + 4., 20., 7., 0., alpha(GOLD_C, 0.35 + 0.2 * glow));
-            let pose = if f.anim > 0.15 {
+            let pose = if f.power_t > 0. {
+                sprites::Pose::Power
+            } else if f.anim > 0.15 {
                 sprites::Pose::Release
+            } else if f.anim > 0. && matches!(k, HeroKind::Oppenheimer | HeroKind::Florence) {
+                sprites::Pose::FollowThrough
             } else if windup {
                 sprites::Pose::Windup
             } else if f.flash > 0. {
@@ -3100,7 +3165,7 @@ impl Game {
         }
     }
 
-    fn draw_shop(&mut self, m: Vec2, live: bool) {
+    fn draw_shop(&mut self, m: Vec2, live: bool) -> Option<(Rect, String, String, String)> {
         draw_rectangle(0., FIELD_H, W, H - FIELD_H, PANEL_BG);
         draw_rectangle(0., FIELD_H, W, 4., rgb(205, 170, 95));
         let pulse = 1. + self.gold_pulse * 1.2;
@@ -3241,8 +3306,9 @@ impl Game {
                         self.tap = Some(i); // sent on release, so swiping the row never sends one by accident
                     }
                     let (cx, y) = (r.x + r.w / 2., r.y + lift);
-                    let size = (14. * ((r.w - 10.) / text_w(a.name, 14.)).min(1.)).floor(); // long names shrink to fit the card
-                    text_c(a.name, cx, y + 20., size, if open { DARK } else { CREAM });
+                    let name = kind.card_name();
+                    let size = (14. * ((r.w - 10.) / text_w(name, 14.)).min(1.)).floor(); // long names shrink to fit the card
+                    text_c(name, cx, y + 20., size, if open { DARK } else { CREAM });
                     // the legend's own sprite (black silhouette until you have one), or its figure if it has no strip
                     draw_ellipse(cx, y + 121., 24., 7., 0., alpha(INK, 0.25));
                     let lit = open || offered;
@@ -3291,8 +3357,8 @@ impl Game {
         let shown = hover_info.or(self.info.filter(|i| i.0 == self.tab));
         if let (Some((tab, i)), Some(r)) = (shown, info_rect) {
             let (title, desc, stats) = self.card_info(tab, i);
-            self.tip = Some((r, title, desc, stats)); // drawn after the casino panel, so it sits on top
-        }
+            Some((r, title, desc, stats))
+        } else { None }
     }
 
     fn set_tab(&mut self, tab: ShopTab) {
@@ -3601,6 +3667,91 @@ mod sim;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn florence_restores_living_troops_and_heals_the_casino_each_wave() {
+        let mut g = Game::new(0, &Save::everything());
+        g.age = 4;
+        g.wave = 35;
+        let i = HEROES.iter().position(|&h| h == HeroKind::Florence).unwrap();
+        g.legends[i] = 1;
+        g.send_legend(i);
+        g.spawn_troop(4, 0);
+        g.spawn_troop(4, 1);
+        for u in &mut g.units {
+            u.hp = u.max_hp * 0.25;
+            u.burn_t = 4.;
+            u.burn_dps = 12.;
+            u.slow = 0.5;
+            u.slow_t = 3.;
+        }
+        g.units[2].hp = 0.;
+        g.legend_power(HeroKind::Florence, g.track.start());
+        for u in &g.units[..2] {
+            assert_eq!(u.hp, u.max_hp);
+            assert_eq!((u.burn_t, u.burn_dps, u.slow, u.slow_t), (0., 0., 0., 0.));
+        }
+        assert_eq!(g.units[2].hp, 0., "fallen troops are not revived");
+        assert!(g.units[0].power_t > 0.);
+        g.hp = g.max_hp() * 0.5;
+        let before = g.hp;
+        for _ in 0..3 { g.end_wave(); }
+        assert!((g.hp - before - g.max_hp() * 0.24).abs() < 0.01);
+        g.hp = g.max_hp() - 1.;
+        g.end_wave();
+        assert_eq!(g.hp, g.max_hp());
+        g.units.retain(|u| u.legend != Some(HeroKind::Florence));
+        g.hp -= 100.;
+        let before = g.hp;
+        g.end_wave();
+        assert_eq!(g.hp, before, "the passive ends when Florence leaves the road");
+    }
+
+    #[test]
+    fn oppenheimer_drops_one_bomb_on_a_cluster_without_hitting_our_troops() {
+        let mut g = Game::new(0, &Save::everything());
+        g.age = 4;
+        g.wave = 35;
+        g.retreat = true;
+        for x in [300., 315., 330., g.track.len() - 100.] {
+            g.spawn_enemy(0, false);
+            let e = g.enemies.last_mut().unwrap();
+            e.x = x;
+            e.hp = 1000.;
+            e.max_hp = e.hp;
+            e.speed = 0.;
+        }
+        g.spawn_troop(4, 1);
+        let hp = g.units[0].hp;
+        g.legend_power(HeroKind::Oppenheimer, g.track.start());
+        assert_eq!(g.projs.len(), 1);
+        assert!(g.projs[0].look == PLook::AtomBomb);
+        assert!(g.enemies.iter().all(|e| e.hp == 1000.));
+        for _ in 0..20 { g.update(0.02); }
+        let mut save = Save::everything();
+        save.run = Some(serde_json::to_string(&g).unwrap());
+        let mut g = Game::resume(&save).unwrap();
+        assert!(g.projs[0].look == PLook::AtomBomb);
+        for _ in 0..45 { g.update(0.02); }
+        assert_eq!(g.kills, 3);
+        assert_eq!(g.enemies.len(), 1);
+        assert_eq!(g.enemies[0].hp, 1000.);
+        assert_eq!(g.units[0].hp, hp);
+        assert_eq!(g.blasts.len(), 1);
+        let i = HEROES.iter().position(|&h| h == HeroKind::Oppenheimer).unwrap();
+        g.legends[i] = 1;
+        g.send_legend(i);
+        assert!(std::ptr::eq(g.units.last().unwrap().kind, &BOMB_LEGEND));
+        let mut control = Game::new(0, &Save::everything());
+        control.age = g.age;
+        control.wave = g.wave;
+        for role in [0, 2, 3] {
+            control.spawn_troop(4, role);
+            g.spawn_troop(4, role);
+            let ratio = g.units.last().unwrap().dmg / control.units.last().unwrap().dmg;
+            assert!((ratio - if role == 2 { 1.25 } else { 1. }).abs() < 0.001);
+        }
+    }
 
     #[test]
     fn melee_stops_at_enemy_and_attacks() {
@@ -4179,23 +4330,27 @@ mod tests {
                 g.update(0.02);
             }
             g.spawn_troop(0, 1);
+            if h == HeroKind::Florence { g.units[0].hp *= 0.5; }
+            let (patient, wounded_hp) = (g.units[0].id, g.units[0].hp);
             let (goblins, health, gold) = (g.enemies.len(), g.enemies.iter().map(|e| e.hp).sum::<f32>(), g.gold);
             assert!(goblins > 0, "goblins are out");
             g.legend_power(h, g.track.start());
+            let instant = g.enemies.iter().map(|e| e.hp).sum::<f32>() < health
+                || g.units.iter().any(|u| u.id == patient && u.hp > wounded_hp);
             for _ in 0..60 {
                 g.update(0.02);
             }
             let after = g.enemies.iter().map(|e| e.hp).sum::<f32>();
-            let did = after < health || g.gold > gold || g.spell.is_some() || g.prizes.contains(&Prize::Upgrade) || g.units.len() > 1 || g.enemies.iter().any(|e| e.slow_t > 0.);
+            let did = instant || after < health || g.gold > gold || g.spell.is_some() || g.prizes.contains(&Prize::Upgrade) || g.units.len() > 1 || g.enemies.iter().any(|e| e.slow_t > 0.)
+                || g.units.iter().any(|u| u.id == patient && u.hp > wounded_hp);
             assert!(did, "{h:?}'s ability did something");
         }
     }
 
     #[test]
-    fn ad_clips_use_real_maps_and_skip_the_vips_being_replaced() {
-        for &(map, _, _, vip) in &CLIPS {
+    fn ad_clips_use_real_maps() {
+        for &(map, ..) in &CLIPS {
             assert!(MAPS.iter().any(|m| m.name == map), "{map}");
-            assert!(!matches!(vip, HeroKind::Earhart | HeroKind::Curie));
         }
     }
 

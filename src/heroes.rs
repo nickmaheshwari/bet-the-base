@@ -12,7 +12,11 @@ pub enum HeroKind {
     Leonidas, Ramesses, Hammurabi, SunTzu, Amanirenas,
     Joan, Leonardo, MansaMusa, Genghis, RobinHood,
     Napoleon, Lincoln, DocHolliday, Musashi, ChingShih,
-    Roosevelt, Capone, Curie, Earhart, Bonnie,
+    Roosevelt, Capone,
+    #[serde(alias = "Curie")]
+    Oppenheimer,
+    #[serde(alias = "Earhart")]
+    Florence, Bonnie,
     Nova, Lucky, Raman, Dealer9, Luna, // the Future: original characters
 }
 
@@ -22,12 +26,17 @@ pub const HEROES: [HeroKind; 30] = [
     HeroKind::Leonidas, HeroKind::Ramesses, HeroKind::Hammurabi, HeroKind::SunTzu, HeroKind::Amanirenas,
     HeroKind::Joan, HeroKind::Leonardo, HeroKind::MansaMusa, HeroKind::Genghis, HeroKind::RobinHood,
     HeroKind::Napoleon, HeroKind::Lincoln, HeroKind::DocHolliday, HeroKind::Musashi, HeroKind::ChingShih,
-    HeroKind::Roosevelt, HeroKind::Capone, HeroKind::Curie, HeroKind::Earhart, HeroKind::Bonnie,
+    HeroKind::Roosevelt, HeroKind::Capone, HeroKind::Oppenheimer, HeroKind::Florence, HeroKind::Bonnie,
     HeroKind::Nova, HeroKind::Lucky, HeroKind::Raman, HeroKind::Dealer9, HeroKind::Luna,
 ];
 pub struct About { pub name: &'static str, pub who: &'static str, pub bonus: &'static str, pub power: &'static str, pub age: usize }
 
 impl HeroKind {
+    /// Short label for a card, with the full name kept in its info tooltip
+    pub fn card_name(self) -> &'static str {
+        if self == HeroKind::Florence { "Nightingale" } else { self.about().name }
+    }
+
     pub fn about(self) -> About {
         let (name, who, bonus, power, age) = match self {
             HeroKind::Otzi => ("Otzi", "the Iceman of the Alps", "Towers hit 15% harder", "Ice Age: freezes every goblin", 0),
@@ -52,8 +61,8 @@ impl HeroKind {
             HeroKind::ChingShih => ("Ching Shih", "the pirate queen", "Sharks and Whales hit 30% harder", "Pirate Fleet: cannon fire, and Sharks and Whales strike 3x as fast for 8s", 3),
             HeroKind::Roosevelt => ("Teddy Roosevelt", "the Rough Rider", "Troops walk 25% faster", "Carry a Big Stick: clubs the 6 goblins nearest him and knocks them back", 4),
             HeroKind::Capone => ("Al Capone", "Chicago's most famous gangster", "Slot Machines pay 50% more", "Protection Racket: every goblin on the road pays up", 4),
-            HeroKind::Curie => ("Marie Curie", "the discoverer of radium", "Fire troops hit 30% harder", "Radiance: goblins take 30% more damage for 8s", 4),
-            HeroKind::Earhart => ("Amelia Earhart", "the record-breaking aviator", "Meteors hit 50% harder", "Air Show: bombs fall along the road", 4),
+            HeroKind::Oppenheimer => ("Oppenheimer", "the physicist behind the atomic age", "Explosive troops hit 25% harder", "Critical Mass: a huge bomb strikes the densest goblin group", 4),
+            HeroKind::Florence => ("Florence Nightingale", "the Lady with the Lamp", "Your casino heals 8% after each wave", "Field Hospital: fully heals living troops and clears burns and slows", 4),
             HeroKind::Bonnie => ("Bonnie Parker", "the outlaw of Bonnie and Clyde", "Towers cost 10% less", "Hold-Up: every goblin stops and pays up", 4),
             HeroKind::Nova => ("Nova Okafor", "the first mayor of Mars", "Your casino has 25% more health", "Orbital Strike: beams hit the 5 toughest goblins", 5),
             HeroKind::Lucky => ("Lucky Sato", "the cyborg card sharp", "Towers hit 10% harder and fire 10% faster", "Card Storm: 20 cards fly at random goblins", 5),
@@ -89,8 +98,8 @@ impl HeroKind {
             HeroKind::ChingShih => "A pirate queen who led 70,000 pirates, then retired to run a gambling house.",
             HeroKind::Roosevelt => "A cowboy, soldier and explorer who became the 26th US president.",
             HeroKind::Capone => "The gangster who ran 1920s Chicago until he was caught for unpaid taxes.",
-            HeroKind::Curie => "The scientist who discovered radium and won two Nobel Prizes.",
-            HeroKind::Earhart => "The first woman to fly solo across the Atlantic Ocean.",
+            HeroKind::Oppenheimer => "The physicist who led the Manhattan Project at Los Alamos.",
+            HeroKind::Florence => "The Lady with the Lamp, whose work transformed nursing and hospital care.",
             HeroKind::Bonnie => "Half of Bonnie and Clyde, the outlaw duo who robbed their way across 1930s America.",
             HeroKind::Nova => "The first mayor of humanity's colony on Mars.",
             HeroKind::Lucky => "A card sharp with a robot arm who has never lost a hand.",
@@ -107,7 +116,7 @@ impl HeroKind {
             HeroKind::Gilgamesh => 10.,
             HeroKind::Ramesses => 5.,
             HeroKind::Leonidas | HeroKind::Cleopatra => 6.,
-            HeroKind::Joan | HeroKind::ChingShih | HeroKind::Curie => 8.,
+            HeroKind::Joan | HeroKind::ChingShih => 8.,
             HeroKind::Leonardo => 7.,
             _ => 0.,
         }

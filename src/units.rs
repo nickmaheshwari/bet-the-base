@@ -126,6 +126,7 @@ pub static KINDS: [[Kind; 6]; 6] = [
 /// Thieves can't be hit by towers. Saboteurs knock nearby towers out for a few seconds.
 /// Base stats for legends walking the road (their health and damage are set from the current era when sent).
 pub static LEGEND: Kind = Kind { name: "Legend", look: Look::Knight, shot: Shot::Melee, cost: 0, hp: 1., dmg: 1., range: 10., cooldown: 0.9, speed: 46., size: 15., color: rgb(240, 190, 50) };
+pub static BOMB_LEGEND: Kind = Kind { name: "Bomb Legend", look: Look::Knight, shot: Shot::Bomb, cost: 0, hp: 1., dmg: 1., range: LONG, cooldown: 1.35, speed: 46., size: 15., color: rgb(240, 190, 50) };
 pub static THIEF: Kind = Kind { name: "Thief", look: Look::Thief, shot: Shot::Melee, cost: 0, hp: 70., dmg: 8., range: 6., cooldown: 0.8, speed: 58., size: 12., color: rgb(55, 50, 70) };
 pub static TROLL: Kind = Kind { name: "Troll", look: Look::Troll, shot: Shot::Melee, cost: 0, hp: 420., dmg: 16., range: 8., cooldown: 1.4, speed: 24., size: 26., color: rgb(110, 130, 95) };
 /// The armoured Troll that leads boss waves from wave 20 (same stats as a Troll; bosses get their own multiplier).
