@@ -167,13 +167,15 @@ const RALLY: f32 = 1.3; // ... making them this much faster and harder-hitting
 /// (wave code, kind, first wave, one more every N waves, most per wave, first-appearance warning).
 pub static UNIQUES: [(usize, &Kind, u32, u32, usize, &str); 6] = [
     (THIEF_K, &THIEF, THIEF_WAVE, 3, 6, "Immune to towers! Only troops can stop them."),
-    (BAT_K, &BAT_RIDER, 15, 4, 4, "Fly over your troops! Only towers and ranged troops can hit them."),
+    (BAT_K, &BAT_RIDER, 15, 4, 4, "Fly over your troops! Only towers, flyers and ranged troops can hit them."),
     (SABOTEUR_K, &SABOTEUR, SABOTEUR_WAVE, 5, 4, "Knock nearby towers out for 5s. Kill them fast!"),
     (TROLL_K, &TROLL, 20, 5, 3, "Huge and slow. Soaks up an enormous beating."),
     (WARCHIEF_K, &WARCHIEF, 26, 8, 2, "Rallies nearby goblins: faster and harder-hitting. Kill it first!"),
     (RAM_K, &BATTERING_RAM, 30, 6, 2, "Smashes the casino door for 5x damage. Stop it before it gets there!"),
 ];
 const CANCEL_BACK: f32 = 0.8; // part of the price refunded when an order is cancelled
+const DOGFIGHT: f32 = 46.; // two flyers this close stop and fight
+const CHASE: f32 = 1.6; // our flyers speed up to catch an enemy flyer (goblin ones are a little faster than them)
 const FLYBY: f32 = 40.; // our flyers go this far past the first and last goblin before turning round
 const CAMP_FRONT: f32 = 30.; // troops stop this far before the camp door
 const RUSH_R: f32 = 160.; // a short-range troop second in line pushes past the ranged one ahead when it's this close to the front
@@ -245,6 +247,8 @@ pub struct Fighter {
     #[serde(default)]
     pub charge_t: f32, // Horde rider's opening gallop effect
     #[serde(default)]
+    pub foe: Option<u32>, // the enemy flyer this flyer is after, or (for a goblin) held up by (`dogfights`)
+    #[serde(default)]
     pub back: bool, // one of our flyers on its way back towards the casino (`patrol`)
 }
 
@@ -252,7 +256,7 @@ impl Fighter {
     pub fn new(id: u32, kind: &'static Kind, x: f32) -> Self {
         Fighter {
             id, kind, x, hp: kind.hp, max_hp: kind.hp, dmg: kind.dmg, speed: kind.speed, size: kind.size, cd: 0., anim: 0., flash: 0.,
-            moving: true, slow: 0., slow_t: 0., boss: false, ability: 2., legend: None, burn_t: 0., burn_dps: 0., rallied: false, charge_t: 0., back: false,
+            moving: true, slow: 0., slow_t: 0., boss: false, ability: 2., legend: None, burn_t: 0., burn_dps: 0., rallied: false, charge_t: 0., foe: None, back: false,
         }
     }
 }
@@ -265,7 +269,7 @@ pub struct Attack { pub from: f32, pub to: f32, pub dmg: f32, pub kind: &'static
 /// Moves one army along the lane. `dir` is +1 for troops (marching away from the casino), -1 for goblins.
 /// Army order is spawn order, so army[i-1] is always directly ahead of army[i].
 /// Flyers break the queue: they pass over everything, bomb what's below them, block nobody, and only
-/// ranged attackers can hit them.
+/// ranged attackers can hit them. Two flyers in a dogfight (`Fighter::foe`) hover and hit each other instead.
 pub fn step_side(army: &mut [Fighter], foes: &[Fighter], dir: f32, dt: f32, out: &mut Vec<Attack>) {
     step_line(army, foes, dir, dt, None, out);
 }
@@ -292,7 +296,11 @@ fn step_line(army: &mut [Fighter], foes: &[Fighter], dir: f32, dt: f32, hold: Op
             _ => f32::INFINITY,
         };
         let reach = |e: &Fighter| ((e.x - dir * e.size) - front) * dir;
-        let target = if flies {
+        let rival = f.foe.and_then(|id| foes.iter().find(|e| e.id == id)).filter(|e| (e.x - f.x).abs() <= DOGFIGHT);
+        let locked = rival.is_some();
+        let target = if locked {
+            rival
+        } else if flies {
             foes.iter().filter(|e| (e.x - f.x).abs() <= f.kind.range + e.size).min_by(|a, b| (a.x - f.x).abs().total_cmp(&(b.x - f.x).abs()))
         } else if f.kind.shot == Shot::Melee {
             foe.filter(|e| reach(e) <= f.kind.range)
@@ -308,7 +316,7 @@ fn step_line(army: &mut [Fighter], foes: &[Fighter], dir: f32, dt: f32, hold: Op
         let room = (gap - GAP).min(to_hold);
         f.moving = flies || (target.is_none() && room > 0.01);
         let rally = if f.rallied { RALLY } else { 1. };
-        if f.moving {
+        if f.moving && !locked {
             let slow = if f.slow_t > 0. { 1. - f.slow } else { 1. };
             // close the gap at most: behind a slower unit, walk at its pace instead of stop-starting every frame
             f.x += dir * (f.speed * slow * rally * dt).min(room);
@@ -391,7 +399,7 @@ fn troop_desc(look: Look) -> &'static str {
         Look::FireLancer => "An early gunpowder fire lance: a short blast of flame that burns a pack.",
         Look::Flamethrower => "Sprays fire into the front of the pack. Burning spreads.",
         Look::PlasmaTrooper => "Plasma bolts that ignite whatever they hit.",
-        Look::Pterodactyl => "Flies over the fight dropping rocks. Only ranged goblins can hit it.",
+        Look::Pterodactyl => "Drops rocks on goblins and stops enemy flyers. Melee can't reach it.",
         Look::Griffin => "Soars over the line to strike the goblins at the back.",
         Look::Wyvern => "A soldier on a war kite who drops firepots on the back of the wave and the camp.",
         Look::Balloon => "Drifts over the battle dropping bombs. Fragile but untouchable by melee.",
@@ -1143,6 +1151,7 @@ impl Game {
         if self.retreat {
             self.march_home(dt);
         } else {
+            self.dogfights();
             let before: Vec<f32> = self.units.iter().map(|u| u.x).collect();
             self.rush();
             let limits;
@@ -1236,9 +1245,13 @@ impl Game {
                 Shot::Fire => (0.3, 0., PLook::Fire, 0.),
                 Shot::Bomb => (0.35, 500., PLook::Bomb, 30.),
             };
-            let from = self.track.pos(a.from) - vec2(0., 22.);
-            let to = self.track.pos(a.to) - vec2(0., 18.);
-            let splash = if splashy { splash } else { 0. };
+            let Target::Id(id) = a.target;
+            let air = a.kind.look.flies() && self.units.iter().chain(&self.enemies).any(|f| f.id == id && f.kind.look.flies());
+            // flyer against flyer: thrown straight across, up where they fly
+            let (t, grav, from_up, to_up) = if air { (0.25, 0., 48., 48.) } else { (t, grav, 22., 18.) };
+            let from = self.track.pos(a.from) - vec2(0., from_up);
+            let to = self.track.pos(a.to) - vec2(0., to_up);
+            let splash = if splashy && !air { splash } else { 0. };
             self.projs.push(Proj { pos: from, vel: ballistic(from, to, t, grav), t, grav, look, target: a.target, dmg: a.dmg, splash, spin: 0., tower: false });
         }
 
@@ -1333,9 +1346,39 @@ impl Game {
         self.tracers.retain_mut(|r| { r.t -= dt; r.t > 0. });
     }
 
+    /// Pairs our flyers with enemy flyers, one each, the goblin nearest the casino first (user request: ours should
+    /// stop theirs). A goblin flyer is held up, neither bombing nor flying on, once its opponent reaches it.
+    fn dogfights(&mut self) {
+        let busy = |u: &Fighter, e: &Fighter| (u.x - e.x).abs() <= DOGFIGHT;
+        for i in 0..self.units.len() {
+            // a fight under way goes on until one of them falls
+            let u = &self.units[i];
+            let on = u.foe.is_some_and(|id| self.enemies.iter().any(|e| e.id == id && e.foe == Some(u.id) && busy(u, e)));
+            if !on {
+                self.units[i].foe = None;
+            }
+        }
+        let mut theirs: Vec<usize> = (0..self.enemies.len()).filter(|&i| self.enemies[i].kind.look.flies()).collect();
+        theirs.sort_by(|&a, &b| self.enemies[a].x.total_cmp(&self.enemies[b].x));
+        for i in theirs {
+            let e = &mut self.enemies[i];
+            if self.units.iter().any(|u| u.foe == Some(e.id)) {
+                continue;
+            }
+            e.foe = None;
+            let free = self.units.iter_mut().filter(|u| u.kind.look.flies() && u.foe.is_none());
+            if let Some(u) = free.min_by(|a, b| (a.x - e.x).abs().total_cmp(&(b.x - e.x).abs())) {
+                u.foe = Some(e.id);
+                if busy(u, e) {
+                    e.foe = Some(u.id);
+                }
+            }
+        }
+    }
+
     /// During a wave our flyers sweep back and forth over the goblins, bombing what's below: out to the last one
     /// on the road, then back to the first (user request: they used to hover at the camp getting shot). With no
-    /// goblins out they circle above the Divide. `before` is where each troop stood before this step.
+    /// goblins out they circle above the Divide, and a flyer with an enemy flyer to stop goes after that first. `before` is where each troop stood before this step.
     fn patrol(&mut self, before: &[f32]) {
         let ground = self.enemies.iter().any(|e| !e.kind.look.flies());
         let (mut first, mut last) = (f32::INFINITY, f32::NEG_INFINITY);
@@ -1350,6 +1393,12 @@ impl Game {
         for (u, x0) in self.units.iter_mut().zip(before).filter(|(u, _)| u.kind.look.flies()) {
             if !live {
                 u.back = false; // a siege: straight at the camp
+                continue;
+            }
+            if let Some(e) = u.foe.and_then(|id| self.enemies.iter().find(|e| e.id == id)) {
+                u.back = e.x < *x0;
+                let step = (u.x - x0).abs() * CHASE;
+                u.x = x0 + (e.x - x0).clamp(-step, step);
                 continue;
             }
             if *x0 >= far {
@@ -3586,6 +3635,39 @@ mod tests {
     }
 
     #[test]
+    fn our_flyers_catch_and_hold_enemy_flyers() {
+        let mut g = Game::new(0, &Save::default());
+        g.start_wave();
+        g.queue.clear();
+        let line = g.hold_line();
+        g.spawn_troop(0, 4);
+        g.units[0].x = line + 200.;
+        for x in [line + 100., line + 400.] {
+            g.spawn_enemy(BAT_K, false); // the first is already past our flyer
+            g.enemies.last_mut().unwrap().x = x;
+        }
+        for f in g.enemies.iter_mut().chain(&mut g.units) {
+            (f.hp, f.max_hp) = (1e6, 1e6);
+        }
+        for _ in 0..300 {
+            g.update(0.02);
+        }
+        let (hp, x) = (g.enemies[0].hp, g.enemies[0].x);
+        assert!((g.units[0].x - x).abs() <= DOGFIGHT && hp < 1e6, "our flyer caught the one nearest the casino");
+        assert!(g.units[0].hp < 1e6, "which fights back");
+        for _ in 0..100 {
+            g.update(0.02);
+        }
+        assert_eq!(g.enemies[0].x, x, "it can't fly on");
+        assert!(g.enemies[1].x < x, "the other one gets past: one flyer stops one");
+        g.enemies.remove(0);
+        for _ in 0..300 {
+            g.update(0.02);
+        }
+        assert!(g.enemies.is_empty() || g.enemies[0].foe == Some(g.units[0].id), "then it goes after the other");
+    }
+
+    #[test]
     fn flyers_ignore_the_hold_line() {
         let mut units = vec![Fighter::new(1, &KINDS[0][4], 400.), Fighter::new(2, &KINDS[0][1], 400.)];
         step_line(&mut units, &[], 1., 0.1, Some(&[400., 400.]), &mut vec![]);
@@ -3800,9 +3882,9 @@ mod tests {
             g.enemies.iter().position(|e| e.id == id).unwrap()
         };
         assert_eq!(shot(&mut g, "First"), 0, "First ignores who can fly");
-        assert_eq!(shot(&mut g, "Flying first"), 3, "the front flyer, though the ground goblins are ahead");
+        assert_eq!(shot(&mut g, "Flying"), 3, "the front flyer, though the ground goblins are ahead");
         g.enemies.truncate(2);
-        assert_eq!(shot(&mut g, "Flying first"), 0, "with no flyers it works like First");
+        assert_eq!(shot(&mut g, "Flying"), 0, "with no flyers it works like First");
     }
 
     #[test]
