@@ -477,18 +477,7 @@ fn synth(s: Sfx) -> Vec<f32> {
             add(&mut b, 0., 0.25, |t| sine(70. - 30. * t, t) * env(t, 0.003, 0.09) + hush(&mut n, &mut lp, 0.03) * env(t, 0.002, 0.05) * 0.8);
         }
         Sfx::Throw => return pcm(include_bytes!("../assets/sfx/throw_swish.wav")),
-        Sfx::Twang => {
-            // a plucked bowstring (Karplus-Strong)
-            b = buffer(0.3);
-            let p = (SR / 196.) as usize;
-            let mut line: Vec<f32> = (0..p).map(|_| n.next()).collect();
-            for (i, s) in b.iter_mut().enumerate() {
-                let (j, k) = (i % p, (i + 1) % p);
-                let out = line[j];
-                line[j] = 0.996 * 0.5 * (line[j] + line[k]);
-                *s = out * 0.5;
-            }
-        }
+        Sfx::Twang => return pcm(include_bytes!("../assets/sfx/arrow.wav")), // the user's bow shot
         Sfx::Whoosh => return pcm(include_bytes!("../assets/sfx/fire_whoosh.wav")),
         Sfx::Bang => {
             b = buffer(0.15);
@@ -615,6 +604,7 @@ pub fn troop_voice(look: Look) -> Sfx {
         Biplane | Tank | Mech | Titan | Jetpack => Sfx::Engine,
         Trooper | CyberKnight | PlasmaTrooper => Sfx::PowerUp,
         Slinger => Sfx::Sling,
+        Archer => Sfx::Twang,
         _ => Sfx::Hup,
     }
 }

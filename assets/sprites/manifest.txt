@@ -47,6 +47,7 @@ griffen_rider 10
 gunner 10
 gunslinger 8
 high_roller_tower 8
+horde_rider 10
 human_knights 10
 jester 8
 jet_fighter 10
@@ -223,4 +224,3 @@ spades_cards_12 1
 logo_final 1
 armstrong 10
 lincoln 10
-horde_rider 10
