@@ -635,7 +635,7 @@ pub fn tower_voice(name: &str) -> Sfx {
         "Slot Machine" | "Lady Luck" => Sfx::Win,
         "Cold Deck" => Sfx::Frost,
         "High Roller" => Sfx::HighRoller,
-        "Roulette" => Sfx::Roulette,
+        "Roulette Wheel" => Sfx::Roulette,
         "Pit Boss" => Sfx::Grunt,
         "Card Shark" => Sfx::Splash,
         "Croupier" => Sfx::Chip,

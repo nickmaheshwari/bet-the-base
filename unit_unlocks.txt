@@ -45,7 +45,7 @@ Slot Machine | Casino   | Win at the slots in every line pattern in a single run
 Card Shark   | Casino   | Natural Born Shark: get a natural blackjack
 Lady Luck    | Casino   | Lucky Streak: win 5 bets in a row (any game)
 Cold Deck    | Casino   | Ice Cold: lose 3 blackjack hands in a row
-Roulette     | Casino   | Wheel of Fortune: win 3 roulette spins in a row
+Roulette Wheel | Casino | Wheel of Fortune: win 3 roulette spins in a row
 High Roller  | Casino   | Big Spender: win a single bet of 1,000+ gold
 Pit Boss     | Casino   | House Rules: finish a run with more gold won from the casino than lost
 Oracle       | Casino   | Called It: win a straight-up number on roulette

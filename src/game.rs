@@ -66,20 +66,10 @@ fn troop_order(age: usize) -> Vec<usize> {
     order
 }
 
-/// Tower indices in shop order: by the era they unlock in, then by price.
+/// Tower indices in shop order (user-chosen): Card Dealer, Dice Cannon, Card Shark, Lady Luck, Cold Deck, Pit Boss,
+/// Roulette Wheel, High Roller, Slot Machine, Oracle, Croupier, Showgirl, Jester, Whale, Gunslinger, Mobster, Robo-Dealer.
 fn tower_order() -> Vec<usize> {
-    let mut order: Vec<usize> = (0..TOWERS.len()).collect();
-    order.sort_by_key(|&i| (TOWERS[i].unlock, TOWERS[i].cost));
-    order
-}
-
-impl Game {
-    /// The Towers tab's cards: unlocked towers first, each group in shop order.
-    fn tower_cards(&self) -> Vec<usize> {
-        let mut order = tower_order();
-        order.sort_by_key(|&i| !self.has(Item::Tower(i))); // stable
-        order
-    }
+    vec![0, 1, CARD_SHARK, LADY_LUCK, 3, PIT_BOSS, 5, 4, 2, ORACLE, CROUPIER, SHOWGIRL, JESTER, towers::WHALE, GUNSLINGER, MOBSTER, ROBO_DEALER]
 }
 
 /// Compact number for tight labels: 9500, 41k, 175k, 1.1M.
@@ -2239,7 +2229,7 @@ impl Game {
                 match self.tab {
                     ShopTab::Troops => self.buy_troop(troop_order(self.age)[i]),
                     ShopTab::Towers => {
-                        if let Some(&t) = self.tower_cards().get(self.first_card() + i) {
+                        if let Some(&t) = tower_order().get(self.first_card() + i) {
                             self.choose_tower(t); // the card in that slot of the page you're on
                         }
                     }
@@ -3124,7 +3114,7 @@ impl Game {
                 let page_m = m;
                 let m = self.scroll_row(m, TOWERS.len());
                 clip(Some(card_row()));
-                for (slot, &i) in self.tower_cards().iter().enumerate() {
+                for (slot, &i) in tower_order().iter().enumerate() {
                     let d = &TOWERS[i];
                     let cost = self.tower_price(d.cost);
                     let r = card_rect(slot, self.scroll);
@@ -3142,7 +3132,7 @@ impl Game {
                     }
                     let (cx, y) = (r.x + r.w / 2., r.y + lift);
                     let tc = if on { DARK } else { rgb(95, 75, 80) };
-                    text_c(d.name, cx, y + 20., 14., tc);
+                    text_c(d.name, cx, y + 20., (14. * ((r.w - 10.) / text_w(d.name, 14.)).min(1.)).floor(), tc);
                     // static icon: idle frame, no animation clock
                     let (foot, scale) = if phone() { (102., 1.3) } else { (106., 1.25) }; // big in their cards (user request)
                     sprites::silhouette(!unlocked);
@@ -4078,10 +4068,10 @@ mod tests {
     }
 
     #[test]
-    fn tower_shop_is_sorted_by_era_then_price() {
-        let keys: Vec<(usize, i32)> = tower_order().iter().map(|&i| (TOWERS[i].unlock, TOWERS[i].cost)).collect();
-        assert!(keys.windows(2).all(|w| w[0] <= w[1]), "{keys:?}");
-        assert_eq!(tower_order().len(), TOWERS.len());
+    fn tower_shop_has_every_tower_once() {
+        let mut order = tower_order();
+        order.sort();
+        assert_eq!(order, (0..TOWERS.len()).collect::<Vec<_>>());
     }
 
     #[test]

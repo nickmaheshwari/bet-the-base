@@ -54,6 +54,7 @@ pub struct TowerDef {
     pub splash: f32,
     pub slow: f32,
     pub income: i32,
+    #[cfg_attr(not(test), allow(dead_code))] // only the balance bot still reads it: unlocked towers ignore eras
     pub unlock: usize, // age index
     pub path_names: [&'static str; 2],
     pub paths: [[Up; 3]; 2],
@@ -121,7 +122,7 @@ pub static TOWERS: [TowerDef; 17] = [
         ],
     },
     TowerDef {
-        name: "Roulette", blurb: "Area damage", cost: 700, fire: Fire::Pulse, range: 92., cooldown: 1.5, dmg: 32., splash: 0., slow: 0., income: 0, unlock: 0,
+        name: "Roulette Wheel", blurb: "Area damage", cost: 700, fire: Fire::Pulse, range: 92., cooldown: 1.5, dmg: 32., splash: 0., slow: 0., income: 0, unlock: 0,
         path_names: ["Red Hot", "Spin Cycle"],
         paths: [
             [Up { name: "Red Hot", cost: 650, dmg: 22., ..NO }, Up { name: "Double Zero", cost: 1500, dmg: 45., ..NO }, Up { name: "Wheel of Fate", cost: 5200, dmg: 140., ..NO }],
