@@ -102,6 +102,8 @@ pub fn bounty(base_hp: f32, w: u32, boss: bool) -> i32 {
 pub const BOSS_HP: f32 = 4.8; // boss health multiplier
 pub const BOSS_BOUNTY: f32 = 4.; // boss gold (and XP) multiplier
 const BOSS_DMG: f32 = 2.5;
+/// Flying goblins have 25% less health (user request); their gold and damage don't change.
+const GOBLIN_FLYER_HP: f32 = 0.75;
 pub const BOUNTY_PER_HP: f32 = 0.13;
 pub const BOUNTY_GROWTH: f32 = 0.01;
 pub const CLEAR_BONUS: (i32, i32) = (25, 4); // wave-clear gold = .0 + .1 * wave
@@ -1080,7 +1082,8 @@ impl Game {
         self.next_id += 1;
         let mut f = Fighter::new(self.next_id, k, self.track.len());
         let boss_k = if boss { 1. } else { 0. };
-        f.max_hp = k.hp * era * hp_scale(w) * m.hp_mul * (1. + (BOSS_HP - 1.) * boss_k);
+        let flyer = if k.look.flies() { GOBLIN_FLYER_HP } else { 1. };
+        f.max_hp = k.hp * era * hp_scale(w) * m.hp_mul * (1. + (BOSS_HP - 1.) * boss_k) * flyer;
         f.hp = f.max_hp;
         f.dmg = k.dmg * era.sqrt() * (1. + 0.03 * w as f32) * (1. + (BOSS_DMG - 1.) * boss_k);
         f.speed = k.speed * m.speed_mul * (1. - 0.3 * boss_k);
@@ -3507,6 +3510,18 @@ mod tests {
             g.update(0.02);
         }
         assert!(g.siege.is_some() && g.units[0].x > line, "they charge the camp once the wave is cleared");
+    }
+
+    #[test]
+    fn flying_goblins_have_a_quarter_less_health() {
+        let mut g = Game::new(0, &Save::default());
+        g.wave = 15;
+        let full = |k: &Kind| k.hp * era_mul(goblin_age(15)) * hp_scale(15) * MAPS[0].hp_mul;
+        for (code, kind, share) in [(BAT_K, &BAT_RIDER, 0.75), (SABOTEUR_K, &SABOTEUR, 1.)] {
+            g.spawn_enemy(code, false);
+            let hp = g.enemies.last().unwrap().max_hp;
+            assert!((hp / full(kind) - share).abs() < 1e-3, "{} has {hp} health", kind.name);
+        }
     }
 
     #[test]
