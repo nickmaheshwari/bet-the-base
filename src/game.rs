@@ -465,14 +465,13 @@ fn troop_desc(look: Look) -> &'static str {
     }
 }
 
-/// Dark veil + padlock + the unlock's name over a shop card that isn't unlocked yet (the (i) says how).
+/// A padlock over a locked card's silhouette, and the unlock's name where the price goes (the (i) says how).
 fn locked_overlay(r: Rect, y: f32, name: &str) {
     let cx = r.x + r.w / 2.;
-    rrect(r.x, y, r.w, r.h, 10., Color::new(0.12, 0.06, 0.1, 0.68));
     draw_circle_lines(cx, y + 80., 8., 3., CREAM);
     panel(cx - 11., y + 80., 22., 18., 3., GOLD_C);
-    text_c("Unlock with", cx, y + 122., 13., CREAM);
-    text_c(name, cx, y + 138., (15. * ((r.w - 8.) / text_w(name, 15.)).min(1.)).floor(), GOLD_C);
+    text_c("Unlock with", cx, y + 146., 13., DARK);
+    text_c(name, cx, y + 164., (15. * ((r.w - 8.) / text_w(name, 15.)).min(1.)).floor(), rgb(150, 30, 50));
 }
 
 /// Shelf icon for a casino prize.
@@ -3100,11 +3099,14 @@ impl Game {
                     // (a phone's wider cards have room for bigger figures)
                     let (big, room): (f32, f32) = if phone() { (1.9, 112.) } else { (1.55, 100.) }; // as big as the towers (user request)
                     let fig = big.min(room / (56. * sprites::unit_scale(k.look)));
+                    sprites::silhouette(!unlocked);
                     draw_figure(k, cx, y + 124., fig, false, false, 0., 0., false, false);
-                    coin(r.x + 20., y + 155., 9.);
-                    text_at(&cost.to_string(), r.x + 34., y + 163., 21., tc);
+                    sprites::silhouette(false);
                     if let Some(u) = unlocks::unlock_for(Item::Role(i)).filter(|_| !unlocked) {
                         locked_overlay(r, y, u.name);
+                    } else {
+                        coin(r.x + 20., y + 155., 9.);
+                        text_at(&cost.to_string(), r.x + 34., y + 163., 21., tc);
                     }
                     info_badge(badge + vec2(0., lift), over_badge || self.info == Some((ShopTab::Troops, i)));
                     if over_badge {
@@ -3141,12 +3143,15 @@ impl Game {
                     text_c(d.name, cx, y + 20., 14., tc);
                     // static icon: idle frame, no animation clock
                     let (foot, scale) = if phone() { (102., 1.3) } else { (106., 1.25) }; // big in their cards (user request)
+                    sprites::silhouette(!unlocked);
                     draw_tower(i, [0, 0], vec2(cx, y + foot), 0., 0., 0., 0., scale, 0, false);
-                    text_c(d.blurb, cx, y + 140., 13., tc);
-                    coin(r.x + 20., y + 155., 9.);
-                    text_at(&cost.to_string(), r.x + 34., y + 163., 21., tc);
+                    sprites::silhouette(false);
                     if let Some(u) = unlocks::unlock_for(Item::Tower(i)).filter(|_| !unlocked) {
                         locked_overlay(r, y, u.name);
+                    } else {
+                        text_c(d.blurb, cx, y + 140., 13., tc);
+                        coin(r.x + 20., y + 155., 9.);
+                        text_at(&cost.to_string(), r.x + 34., y + 163., 21., tc);
                     }
                     info_badge(badge + vec2(0., lift), over_badge || self.info == Some((ShopTab::Towers, i)));
                     if over_badge {

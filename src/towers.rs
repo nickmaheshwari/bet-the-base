@@ -339,10 +339,12 @@ pub fn draw_tower(def: usize, tiers: [usize; 2], p: Vec2, aim: f32, anim: f32, s
         pips(tiers, x, y, s);
         return;
     }
-    shadow(x + 2., y + 6. * s, 20. * s, 7. * s);
-    draw_ellipse(x, y + 3. * s, 19. * s, 10. * s, 0., INK);
-    draw_ellipse(x, y + 1. * s, 16.5 * s, 8. * s, 0., shade(pad_color(tiers[0] + tiers[1]), 0.8));
-    draw_ellipse(x, y - 1. * s, 16.5 * s, 7.5 * s, 0., pad_color(tiers[0] + tiers[1]));
+    if !sprites::silhouetted() { // a locked card's silhouette has no pad
+        shadow(x + 2., y + 6. * s, 20. * s, 7. * s);
+        draw_ellipse(x, y + 3. * s, 19. * s, 10. * s, 0., INK);
+        draw_ellipse(x, y + 1. * s, 16.5 * s, 8. * s, 0., shade(pad_color(tiers[0] + tiers[1]), 0.8));
+        draw_ellipse(x, y - 1. * s, 16.5 * s, 7.5 * s, 0., pad_color(tiers[0] + tiers[1]));
+    }
     let accent = if tiers[0] + tiers[1] >= 4 { rgb(250, 205, 60) } else { CREAM };
     let flip = aim.cos() < 0. && TOWERS[def].fire != Fire::Farm;
     let tint = if gray { Color::new(0.6, 0.6, 0.65, 0.85) } else { WHITE };

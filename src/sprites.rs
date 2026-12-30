@@ -716,8 +716,22 @@ fn with_sheet<R>(key: Key, f: impl FnOnce(&Sheet, bool) -> R) -> Option<R> {
     })
 }
 
+thread_local! {
+    static SILHOUETTE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While on, painted art draws as a dark silhouette (locked shop cards).
+pub fn silhouette(on: bool) {
+    SILHOUETTE.with(|s| s.set(on));
+}
+
+pub fn silhouetted() -> bool {
+    SILHOUETTE.with(|s| s.get())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn blit(sh: &Sheet, frame: f32, x: f32, gy: f32, height: f32, flip: bool, color: Color, rotation: f32) {
+    let color = if silhouetted() { Color::new(0.1, 0.05, 0.08, color.a) } else { color };
     let (fw, fh) = (sh.tex.width() / sh.frames, sh.tex.height());
     let frame = frame.min(sh.frames - 1.);
     let h = height * sh.scale;
