@@ -26,7 +26,7 @@ On 22 routes, rivers, lakes, oasis pools and icy inlets shape your defenses. Bui
 | H / S / D / X | Blackjack hit / stand / double / split |
 | B | All in |
 
-Blackjack automatically stands on 21. Split an opening pair of the same rank, or any two face cards (J, Q, K), once for a second equal bet. Play the highlighted hand first. Split aces get one extra card each. A split 21 pays even money, and an opening blackjack pays 3 to 2.
+Blackjack automatically stands on 21. Split an opening pair of the same rank, or any two face cards (J, Q, K) for a second equal bet, and split again if you get another pair (up to four hands from each one dealt, three on the small table). Play the highlighted hand first. Split aces get one extra card each. A split 21 pays even money, and an opening blackjack pays 3 to 2.
 
 ## Saving a run
 

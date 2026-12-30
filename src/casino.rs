@@ -80,6 +80,8 @@ const WHEEL: [u32; 37] = [
     7, 28, 12, 35, 3, 26,
 ];
 const RANKS: [&str; 13] = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+const MAX_SPLIT: usize = 4; // hands one dealt hand can become by splitting and splitting again (the usual casino limit)
+const HAND_GAP: f32 = 32.; // between two hands dealt; the halves of a split stand much closer
 const CARD_W: f32 = 42.; // the painted cards are ~0.66 as wide as tall
 const CARD_H: f32 = 64.;
 
@@ -216,9 +218,23 @@ struct Hand {
     stake: i32,
     #[serde(default)]
     split: bool, // came from a split, so 21 on two cards pays even money
+    #[serde(default)]
+    seat: usize, // which dealt hand it is: both halves of a split share it, and stand together
 }
 
+/// Whose move it is, for a hand on the table: this one's, another's, or nobody's in particular.
+#[derive(Clone, Copy, PartialEq)]
+enum Turn { Now, Waiting, Plain }
+
+/// How to draw a hand: where, how big, and `natural` = when its blackjack landed.
+struct HandLook { x: f32, dy: f32, k: f32, label: String, state: Turn, natural: Option<f32>, dealer: bool, hide: bool }
+
 impl Hand {
+    /// When a dealt blackjack finishes landing on the table (21s made after a split aren't blackjacks).
+    fn natural_at(&self) -> Option<f32> {
+        (!self.split && self.cards.len() == 2 && self.value() == 21).then(|| self.cards[1].born + 0.3)
+    }
+
     fn value(&self) -> i32 {
         hand_value(&ranks(&self.cards))
     }
@@ -253,12 +269,33 @@ fn pips(rank: u8) -> &'static [(f32, f32)] {
     }
 }
 
+/// A soft light around a rounded box, fading to nothing `reach` pixels out.
+fn halo(b: Rect, r: f32, reach: f32, c: Color) {
+    let mut vertices = vec![];
+    for (ox, oy, a0) in [(b.right() - r, b.y + r, -PI / 2.), (b.right() - r, b.bottom() - r, 0.), (b.x + r, b.bottom() - r, PI / 2.), (b.x + r, b.y + r, PI)] {
+        for k in 0..=8 {
+            let a = a0 + k as f32 / 8. * PI / 2.;
+            for (r, c) in [(r, c), (r + reach, alpha(c, 0.))] {
+                vertices.push(Vertex::new(ox + a.cos() * r, oy + a.sin() * r, 0., 0., 0., c));
+            }
+        }
+    }
+    let n = vertices.len() as u16;
+    let indices = (0..n).step_by(2).flat_map(|i| [i, i + 1, (i + 2) % n, i + 1, (i + 3) % n, (i + 2) % n]).collect();
+    draw_mesh(&Mesh { vertices, indices, texture: None });
+}
+
+/// The shadow under a card, or under a whole hand lying down: one shape, so overlaps and corners don't show.
+fn card_shadow(x: f32, y: f32, w: f32, h: f32) {
+    let c = Color::new(0., 0., 0., 0.4);
+    rrect_grad(x + 2., y + 4., w, h, 6., c, c);
+}
+
 /// Draws a playing card centered at (cx, cy). `sx` squashes it horizontally for the flip animation.
 /// A card centred on (cx, cy), `k` times the usual size; `sx` squashes it sideways while it flips.
 fn draw_card(cx: f32, cy: f32, c: Card, face_up: bool, sx: f32, k: f32) {
     let (w, h) = (CARD_W * k * sx.max(0.02), CARD_H * k);
     let (x, y) = (cx - w / 2., cy - h / 2.);
-    rrect(x + 2., y + 4., w, h, 6., Color::new(0., 0., 0., 0.3));
     if !face_up {
         panel(x, y, w, h, 6., rgb(190, 40, 58));
         if sx > 0.3 {
@@ -476,7 +513,7 @@ impl Casino {
     }
 
     pub fn valid_checkpoint(&self) -> bool {
-        self.turn <= self.hands.len() && self.hands.len() <= 6 && (1..=3).contains(&self.seats)
+        self.turn <= self.hands.len() && self.hands.len() <= 3 * MAX_SPLIT && (1..=3).contains(&self.seats)
             && (self.hands.is_empty() || self.dealer.len() >= 2)
             && self.hands.iter().all(|h| h.cards.len() >= 2 && h.stake > 0)
             && self.hands.get(self.turn).is_none_or(|h| h.value() < 21 && self.settle.is_none())
@@ -563,6 +600,19 @@ impl Casino {
         let prev = self.clock - dt;
         if self.hands.iter().flat_map(|h| &h.cards).chain(&self.dealer).any(|c| c.born >= prev && c.born < self.clock) {
             sfx::play(Sfx::Card);
+        }
+        // a blackjack goes off the moment its second card lands: bells and a fountain of coins
+        for i in 0..self.hands.len() {
+            if self.hands[i].natural_at().is_some_and(|t| t >= prev && t < self.clock) {
+                sfx::play(Sfx::BigWin);
+                self.flash = 1.;
+                let (x, w) = self.hand_slots().1[i];
+                for _ in 0..36 {
+                    let a = rand::gen_range(-PI * 0.9, -PI * 0.1);
+                    let v = rand::gen_range(160., 400.);
+                    self.coins.push(Coin { pos: vec2(x + w.min(100.) / 2., Y0 + 120.), vel: vec2(a.cos() * v, a.sin() * v), t: rand::gen_range(1., 1.8), spin: rand::gen_range(0., TAU) });
+                }
+            }
         }
         self.flash = (self.flash - dt).max(0.);
         self.flash_warn = (self.flash_warn - dt).max(0.);
@@ -1038,32 +1088,89 @@ impl Casino {
         gloss(cx + ba.cos() * br, cy + ba.sin() * br, 4. * z, WHITE);
     }
 
-    /// Draws `hand` from `x0`, its cards fanned over at most `span` pixels.
-    #[allow(clippy::too_many_arguments)]
-    fn draw_hand(&self, hand: &[Card], x0: f32, span: f32, label: &str, active: bool, dealer: bool, hide_hole: bool) {
+    /// Draws a hand: its label, then its cards, each `sp` card sizes past the one before (see `fan_step`).
+    fn draw_hand(&self, hand: &[Card], look: HandLook, sp: f32) {
         let l = self.lay();
-        let shown = if hide_hole && hand.len() > 1 { &hand[..1] } else { hand };
+        let HandLook { x, dy, k, dealer, hide, state, .. } = look;
+        let shown = if hide && hand.len() > 1 { &hand[..1] } else { hand };
         let visible: Vec<u8> = shown.iter().filter(|c| self.clock >= c.born + 0.15).map(|c| c.rank).collect();
-        text_at(label, x0, Y0 + 66., 18., if active { GOLD_C } else { CREAM });
-        if !visible.is_empty() {
-            text_at(&hand_value(&visible).to_string(), x0 + text_w(label, 18.) + 8., Y0 + 66., 20., GOLD_C);
+        let value = if visible.is_empty() { String::new() } else { hand_value(&visible).to_string() };
+        let y = Y0 + 66. + dy;
+        let lw = if look.label.is_empty() { 0. } else { text_w(&look.label, 18.) + 8. }; // where the total starts
+        let pulse = 0.5 + 0.5 * (self.clock * 5.).sin();
+        let (w, h) = (CARD_W * k, CARD_H * k);
+        let top = Y0 + dy + if self.big { 77.5 } else { 80. };
+        let fan = w + sp * k * hand.len().saturating_sub(1) as f32;
+        let (ink, number) = match state {
+            Turn::Now => (DARK, DARK),
+            Turn::Waiting => (alpha(CREAM, 0.7), alpha(GOLD_C, 0.75)),
+            Turn::Plain => (CREAM, GOLD_C),
+        };
+        if state == Turn::Now {
+            // the hand being played: a gold name tag, and a glow that comes up once its cards are down (user request)
+            rrect(x - 5., y - 15., lw + text_w(&value, 20.) + 10., 20., 8., mix(GOLD_C, WHITE, 0.35 * pulse));
+            let last = hand.iter().map(|c| c.born).fold(0., f32::max);
+            let lit = ((self.clock - last - 0.3) / 0.2).clamp(0., 1.);
+            let (edge, gold) = (Rect::new(x - 3., top - 3., fan + 6., h + 6.), mix(GOLD_C, WHITE, 0.25 * pulse));
+            halo(edge, 9., 10., alpha(gold, lit * (0.45 + 0.35 * pulse)));
+            rrect_grad(edge.x, edge.y, edge.w, edge.h, 9., alpha(gold, lit), alpha(gold, lit));
         }
-        let k = self.card_k();
-        let sp = if hand.len() > 1 { (span / (hand.len() - 1) as f32).min(50. * k) } else { 0. };
+        let party = look.natural.map(|at| self.clock - at).filter(|&t| t >= 0.);
+        let mid = vec2(x + fan / 2., top + h / 2.);
+        if party.is_some() {
+            // a blackjack: gold rays turn behind the cards
+            for i in 0..10 {
+                let (a, r) = (self.clock * 0.9 + i as f32 * PI / 5., h * 0.72);
+                draw_triangle(mid, mid + vec2(a.cos(), a.sin()) * r, mid + vec2((a + 0.3).cos(), (a + 0.3).sin()) * r, alpha(GOLD_C, 0.45 + 0.2 * pulse));
+            }
+        }
+        text_at(&look.label, x, y, 18., ink);
+        text_at(&value, x + lw, y, 20., number);
         let shoe = vec2(l.rx - 10., Y0 + 40.);
+        let down = hand.iter().filter(|c| self.clock >= c.born + 0.3).count();
+        if down > 0 && state != Turn::Now {
+            card_shadow(x, top, w + sp * k * (down - 1) as f32, h);
+        }
         for (i, c) in hand.iter().enumerate() {
             if self.clock < c.born {
                 continue;
             }
-            let dest = vec2(x0 + CARD_W * k / 2. + i as f32 * sp, Y0 + if self.big { 124. } else { 112. });
+            let mut dest = vec2(x + w / 2. + i as f32 * sp * k, top + h / 2.);
+            if let Some(t) = party {
+                dest.y -= (t * 9. - i as f32 * 1.2).sin().max(0.) * (2. + 12. * (-t * 0.9).exp()); // the cards hop, then settle
+            }
             let p = shoe.lerp(dest, ease_out((self.clock - c.born) / 0.3));
-            if i == 1 && hide_hole {
+            if self.clock < c.born + 0.3 {
+                card_shadow(p.x - w / 2., p.y - h / 2., w, h);
+            }
+            if i == 1 && hide {
                 draw_card(p.x, p.y, *c, false, 1., k);
             } else if dealer && i == 1 && self.clock < self.reveal_at + 0.3 {
                 let f = ((self.clock - self.reveal_at) / 0.3).clamp(0., 1.);
                 draw_card(p.x, p.y, *c, f > 0.5, (f * PI).cos().abs(), k);
             } else {
                 draw_card(p.x, p.y, *c, true, 1., k);
+            }
+            if state == Turn::Waiting && party.is_none() {
+                let shade = Color::new(0.02, 0.12, 0.08, 0.38);
+                rrect_grad(p.x - w / 2., p.y - h / 2., w, h, 6., shade, shade);
+            }
+        }
+        if let Some(t) = party {
+            // a ribbon snaps open across the cards, with sparkles around it
+            let open = ease_out(t / 0.25);
+            let (rw, ry) = (112. * open, top + h * 0.62);
+            rrect(mid.x - rw / 2. - 2., ry - 2., rw + 4., 26., 7., DARK);
+            rrect_grad(mid.x - rw / 2., ry, rw, 22., 6., mix(GOLD_C, WHITE, 0.2 + 0.6 * pulse), GOLD_C);
+            if open > 0.9 {
+                title_c("BLACKJACK!", mid.x, ry + 17., 18., rgb(150, 20, 40));
+            }
+            for i in 0..7 {
+                let a = i as f32 * TAU / 7. + self.clock * 0.4;
+                let at = mid + vec2(a.cos() * 58., a.sin() * h * 0.52);
+                let s = 5. * (self.clock * 4. + i as f32 * 2.1).sin().max(0.);
+                draw_line(at.x - s, at.y, at.x + s, at.y, 2., WHITE);
+                draw_line(at.x, at.y - s, at.x, at.y + s, 2., WHITE);
             }
         }
     }
@@ -1081,30 +1188,29 @@ impl Casino {
         if n <= 1 {
             text_c("BLACKJACK PAYS 3 TO 2", if self.big { l.cx + l.cw / 2. } else { l.cx + 138. }, Y0 + 66., if self.big { 14. } else { 11. }, alpha(GOLD_C, 0.5));
         }
-        // the player's hands share the table left of the dealer, each fanned within its own slot
-        let card_w = CARD_W * self.card_k();
-        let (dealer_x, hw) = self.hand_slots(n);
-        let span = (hw - card_w - 10.).min(if self.big { 266. } else { 140. });
+        // the player's hands share the table left of the dealer; the halves of a split stand close together
+        let (dealer_x, slots) = self.hand_slots();
+        let sp = self.fan_step();
         for (i, hand) in self.hands.iter().enumerate() {
-            let x = l.cx + 10. + i as f32 * hw;
-            let label = if n == 1 { "You".to_string() } else { format!("Hand {}", i + 1) };
-            if n > 1 && i == self.turn {
-                rrect(x - 2., Y0 + 71., hw - 12., 3., 1., GOLD_C);
-            }
-            self.draw_hand(&hand.cards, x, span, &label, i == self.turn, false, false);
+            // split hands show just their total (user request: no 1A / 1B tags): standing together says the rest
+            let label = if n == 1 { "You".to_string() } else if hand.split { String::new() } else { format!("Hand {}", hand.seat + 1) };
+            let state = if n == 1 || !playing { Turn::Plain } else if i == self.turn { Turn::Now } else if hand.natural_at().is_some() { Turn::Plain } else { Turn::Waiting };
+            let look = HandLook { x: slots[i].0, dy: self.drop(i), k: self.hand_k(i), label, state, natural: hand.natural_at(), dealer: false, hide: false };
+            self.draw_hand(&hand.cards, look, sp);
         }
-        let dealer_span = (l.cx + l.cw - dealer_x - card_w - 12.).min(if self.big { 266. } else { 140. });
-        self.draw_hand(&self.dealer, dealer_x, dealer_span, "Dealer", false, true, hide);
+        self.draw_hand(&self.dealer, HandLook { x: dealer_x, dy: 0., k: self.card_k(), label: "Dealer".into(), state: Turn::Plain, natural: None, dealer: true, hide }, sp);
         if self.hands.is_empty() {
             text_c("Deal to start a hand", l.cx + l.cw / 2., Y0 + if self.big { 124. } else { 110. }, 18., alpha(CREAM, 0.7));
         }
 
         let can_double = open && self.can_double(*gold);
-        let can_split = open && self.can_split(*gold);
+        // Split only shows up when it can be used, once the cards that allow it have landed
+        let landed = self.hands.get(self.turn).is_some_and(|h| h.cards.iter().all(|c| self.clock >= c.born + 0.3));
+        let can_split = open && landed && self.can_split(*gold);
         let dr = if self.big { Rect::new(l.cx, Y0 + 190., 260., 24.) } else { Rect::new(l.cx, Y0 + 158., (l.cw - 8.) / 2., 24.) };
         let sr = Rect::new(dr.right() + 8., dr.y, dr.w, dr.h);
         let double = button(dr, &format!("Double +{} (D)", self.bet), can_double, m, GOLD_C, DARK, 15.);
-        let pair = button(sr, &format!("Split +{} (X)", self.bet), can_split, m, GOLD_C, DARK, 15.);
+        let pair = can_split && button(sr, &format!("Split +{} (X)", self.bet), true, m, GOLD_C, DARK, 15.);
         // enlarged: play up to three hands at once, each with the bet
         let seats = if self.big { self.seats.clamp(1, 3) } else { 1 };
         if self.big {
@@ -1149,11 +1255,90 @@ impl Casino {
         self.hands.get(self.turn).is_some_and(|h| h.cards.len() == 2 && gold >= h.stake)
     }
 
-    /// Where the dealer's hand starts and how wide each of the player's `n` hands' slots is.
-    fn hand_slots(&self, n: usize) -> (f32, f32) {
+    /// Whether neighbouring hands `a` and `b` are halves of the same split.
+    fn paired(&self, a: usize, b: usize) -> bool {
+        let (a, b) = (&self.hands[a], &self.hands[b]);
+        a.split && b.split && a.seat == b.seat
+    }
+
+    /// How many hands of the same split stand before hand `i`.
+    fn nth(&self, i: usize) -> usize {
+        (0..i).rev().take_while(|&j| self.paired(j, j + 1)).count()
+    }
+
+    /// How many hands the split that hand `i` belongs to has become (1 = never split).
+    fn group(&self, i: usize) -> usize {
+        self.nth(i) + 1 + (i + 1..self.hands.len()).take_while(|&j| self.paired(j - 1, j)).count()
+    }
+
+    /// Where the dealer's hand starts, and where each of the player's hands starts and how wide it is.
+    /// Halves of a split make one tight cascade, with a clear gap to the next hand (user request: no box around them).
+    fn hand_slots(&self) -> (f32, Vec<(f32, f32)>) {
+        let n = self.hands.len();
+        let (dealer_x, gaps, room) = self.room();
+        // every hand gets the width its cards need at the shared step; hands that weren't split take some of what's
+        // left too, up to a comfortable width
+        let step = self.fan_step();
+        let mut slots: Vec<(f32, f32)> = (0..n).map(|i| (0., self.hand_k(i) * (CARD_W + step * (self.landed(&self.hands[i].cards) - 1.)))).collect();
+        let whole = self.hands.iter().filter(|h| !h.split).count().max(1);
+        let spare = (room - slots.iter().map(|s| s.1).sum::<f32>()).max(0.) / whole as f32;
+        let mut x = self.lay().cx;
+        for i in 0..n {
+            if !self.hands[i].split {
+                slots[i].1 += (130. * self.hand_k(i) - slots[i].1).clamp(0., spare);
+            }
+            x += gaps[i];
+            slots[i].0 = x;
+            x += slots[i].1;
+        }
+        (dealer_x, slots)
+    }
+
+    /// How many cards a hand has, counting one on its way in by how far it has come, so the hands beside it slide
+    /// over instead of jumping (a hand always has room for two).
+    fn landed(&self, cards: &[Card]) -> f32 {
+        cards.iter().map(|c| ((self.clock - c.born) / 0.3).clamp(0., 1.)).sum::<f32>().max(2.)
+    }
+
+    /// Where the dealer's hand starts, the gap before each of the player's hands, and the width left for them.
+    fn room(&self) -> (f32, Vec<f32>, f32) {
         let l = self.lay();
-        let dealer_x = if self.big { l.cx + l.cw * if n > 3 { 0.78 } else { 0.7 } } else { l.cx + if n >= 2 { 256. } else { 200. } };
-        (dealer_x, (dealer_x - l.cx - 10.) / n.max(1) as f32)
+        let n = self.hands.len();
+        let dealer_x = if self.big { l.cx + l.cw * if n > 3 { 0.83 } else { 0.7 } } else { l.cx + if n >= 2 { 256. } else { 200. } };
+        let gaps: Vec<f32> = (0..n).map(|i| if i == 0 { 10. } else if self.paired(i - 1, i) { 8. } else { HAND_GAP }).collect();
+        let room = dealer_x - l.cx - 14. - gaps.iter().sum::<f32>();
+        (dealer_x, gaps, room)
+    }
+
+    /// Card size for hand `i`: the more hands a split becomes, the smaller their cards (user request).
+    fn hand_k(&self, i: usize) -> f32 {
+        let base = |i: usize| self.card_k() * [1., 0.9, 0.84, 0.78][self.group(i).min(MAX_SPLIT) - 1];
+        // only a really crowded table squeezes them further
+        let need: f32 = (0..self.hands.len()).map(|j| base(j) * (CARD_W + 12. * (self.landed(&self.hands[j].cards) - 1.))).sum();
+        base(i) * (self.room().2 / need).clamp(0.7, 1.)
+    }
+
+    /// How far hand `i` sits below the first of its split: each one steps down to the right (user request), as far
+    /// as the table has room.
+    fn drop(&self, i: usize) -> f32 {
+        let (room, step) = if self.big { (100., 18.) } else { (68., 12.) };
+        let steps = self.group(i).max(2) - 1;
+        self.nth(i) as f32 * ((room - CARD_H * self.hand_k(i)) / steps as f32).min(step)
+    }
+
+    /// How far each card sits past the one under it, in card sizes: the same for every hand on the table and any
+    /// number of cards (user request). It only tightens, everywhere at once, when the hands would outgrow the table.
+    fn fan_step(&self) -> f32 {
+        let l = self.lay();
+        let (dealer_x, _, room) = self.room();
+        let (mut first, mut rest) = (0., 0.); // widths of the bottom cards, and of the ones fanned over them per step
+        for (i, h) in self.hands.iter().enumerate() {
+            first += CARD_W * self.hand_k(i);
+            rest += self.hand_k(i) * (self.landed(&h.cards) - 1.);
+        }
+        let mine = if rest > 0. { (room - first) / rest } else { 18. };
+        let dealer = ((l.cx + l.cw - dealer_x - 12.) / self.card_k() - CARD_W) / (self.landed(&self.dealer) - 1.);
+        mine.min(dealer).min(18.)
     }
 
     /// Card size: enlarged, the cards are bigger.
@@ -1168,22 +1353,22 @@ impl Casino {
         self.turn = 0;
         let (c, gap) = (self.clock, 0.15);
         let born = |round: usize, seat: usize| c + (round * (seats + 1) + seat) as f32 * gap; // the dealer is the last seat
-        self.hands = (0..seats).map(|s| Hand { cards: vec![deal(born(0, s)), deal(born(1, s))], stake: self.bet, split: false }).collect();
+        self.hands = (0..seats).map(|s| Hand { cards: vec![deal(born(0, s)), deal(born(1, s))], stake: self.bet, split: false, seat: s }).collect();
         self.dealer = vec![deal(born(0, seats)), deal(born(1, seats))];
         self.msg = "Your move".into();
         self.won = false;
         self.advance(false, born(2, 0) - c + 0.2);
     }
 
-    /// A pair can be split once on the compact table. Enlarged, every hand dealt can split once (so up to six
-    /// hands), and a split hand can split again while the table holds fewer than three.
+    /// Every hand dealt can split, and its halves can split again (user request), into up to `MAX_SPLIT` hands
+    /// (three on the small compact table).
     fn can_split(&self, gold: i32) -> bool {
         if !self.can_double(gold) {
             return false;
         }
         let hand = &self.hands[self.turn];
-        let room = if self.big { self.hands.len() < 3 || !hand.split } else { self.hands.len() < 2 };
-        room && splittable(hand.cards[0].rank, hand.cards[1].rank)
+        let most = if self.big { MAX_SPLIT } else { 3 };
+        self.group(self.turn) < most && splittable(hand.cards[0].rank, hand.cards[1].rank)
     }
 
     fn split(&mut self, gold: &mut i32, left: Card, right: Card) {
@@ -1195,8 +1380,8 @@ impl Casino {
         let pair = self.hands[t].cards.pop().unwrap();
         self.hands[t].cards.push(left);
         self.hands[t].split = true;
-        let stake = self.hands[t].stake;
-        self.hands.insert(t + 1, Hand { cards: vec![pair, right], stake, split: true });
+        let (stake, seat) = (self.hands[t].stake, self.hands[t].seat);
+        self.hands.insert(t + 1, Hand { cards: vec![pair, right], stake, split: true, seat });
         if pair.rank == 1 {
             self.turn += 2; // one card each on split aces
         }
@@ -1227,7 +1412,7 @@ impl Casino {
         while let Some(hand) = self.hands.get(self.turn) {
             if hand.value() < 21 {
                 if self.hands.len() > 1 {
-                    self.msg = format!("Play hand {}  ·  Bet {}", self.turn + 1, hand.stake);
+                    self.msg = format!("Play hand {}  ·  Bet {}", hand.seat + 1, hand.stake);
                 }
                 return;
             }
@@ -1236,7 +1421,7 @@ impl Casino {
 
         let natural = |h: &Hand| !h.split && h.cards.len() == 2 && h.value() == 21;
         let split = self.hands.iter().any(|h| h.split);
-        self.reveal_at = self.clock + delay;
+        self.reveal_at = self.clock + delay + if self.hands.len() == 1 && natural(&self.hands[0]) { 1. } else { 0. }; // time to enjoy it
         let mut t = self.reveal_at + 0.5;
         // the dealer only draws while some hand still stands against it (not bust, not a natural)
         if self.hands.iter().any(|h| h.value() <= 21 && !natural(h)) {
@@ -1247,7 +1432,7 @@ impl Casino {
         }
         let dealer = ranks(&self.dealer);
         let (mut stake, mut win) = (0, 0);
-        let (l, (_, hw)) = (self.lay(), self.hand_slots(self.hands.len()));
+        let (_, slots) = self.hand_slots();
         self.splash.clear();
         for (i, h) in self.hands.iter().enumerate() {
             let payout = blackjack_payout(&ranks(&h.cards), &dealer, h.stake, h.split);
@@ -1255,7 +1440,7 @@ impl Casino {
                 self.pending = Some(Prize::Upgrade);
             }
             // each winning hand bursts with its own gold
-            let at = vec2(l.cx + i as f32 * hw + hw / 2., Y0 + if self.big { 124. } else { 112. });
+            let at = vec2(slots[i].0 + slots[i].1 / 2., Y0 + if self.big { 124. } else { 112. });
             self.splash.push((at, payout - h.stake, h.stake));
             stake += h.stake;
             win += payout;
@@ -1360,9 +1545,56 @@ mod tests {
         let mut c = Casino::new();
         c.tab = Tab::Blackjack;
         c.bet = 10;
-        c.hands.push(Hand { cards: player.map(card).to_vec(), stake: 10, split: false });
+        c.hands.push(Hand { cards: player.map(card).to_vec(), stake: 10, split: false, seat: 0 });
         c.dealer = dealer.map(card).to_vec();
         c
+    }
+
+    #[test]
+    fn split_hands_stand_together_and_every_hand_fans_alike() {
+        let mut c = table([11, 12], [10, 8]);
+        (c.big, c.grow, c.clock) = (true, 1., 9.);
+        for seat in 1..3 {
+            c.hands.push(Hand { cards: vec![card(12), card(13)], stake: 10, split: false, seat });
+        }
+        let two = c.fan_step();
+        c.hands[1].cards.push(card(1));
+        assert_eq!(two, c.fan_step(), "a third card doesn't change the overlap");
+        c.hands[1].cards.pop();
+        let mut gold = 100;
+        c.split(&mut gold, card(5), card(6));
+        let seats = |c: &Casino| c.hands.iter().map(|h| h.seat).collect::<Vec<_>>();
+        assert_eq!(seats(&c), [0, 0, 1, 2]);
+        assert!(c.paired(0, 1) && !c.paired(1, 2) && !c.paired(2, 3));
+        c.turn = 2;
+        c.split(&mut gold, card(5), card(6));
+        c.turn = 4;
+        c.split(&mut gold, card(5), card(6));
+        assert_eq!(seats(&c), [0, 0, 1, 1, 2, 2]);
+        assert!(!c.paired(1, 2) && !c.paired(3, 4), "three groups");
+        for cards in 2..8 {
+            c.hands[3].cards.resize_with(cards, || card(2));
+            let (dealer_x, slots) = c.hand_slots();
+            let wide = (CARD_W + c.fan_step() * (cards - 1) as f32) * c.hand_k(3);
+            assert!(wide <= slots[3].1 + 0.01, "{cards} cards stay in their place");
+            assert!(c.drop(2) == 0. && c.drop(3) > 0. && c.hand_k(3) < c.card_k(), "the second half steps down, and both are smaller");
+            assert!(slots.windows(2).all(|s| s[0].0 + s[0].1 < s[1].0) && slots[5].0 + slots[5].1 < dealer_x);
+        }
+    }
+
+    #[test]
+    fn a_blackjack_goes_off_once_when_it_lands() {
+        let mut c = table([1, 13], [10, 9]);
+        let mut gold = 100;
+        assert_eq!(c.hands[0].natural_at(), Some(c.hands[0].cards[1].born + 0.3));
+        c.settle = None;
+        c.turn = 0;
+        for _ in 0..60 {
+            c.tick_round(&mut gold, 1. / 30., false);
+        }
+        assert_eq!(c.coins.len(), 36);
+        c.hands[0].split = true;
+        assert_eq!(c.hands[0].natural_at(), None, "a 21 after a split isn't a blackjack");
     }
 
     #[test]
@@ -1373,38 +1605,63 @@ mod tests {
                 assert_eq!(table([a, b], [10, 8]).can_split(100), a == b || faces, "{a} and {b}");
             }
         }
-        // enlarged: the second of two hands splits, and its new hand can split again only while there's room
+        let mut c = table([11, 13], [10, 8]);
+        let mut gold = 30;
+        c.split(&mut gold, card(5), card(6));
+        assert_eq!((gold, c.hands.len()), (20, 2));
+        assert_eq!((ranks(&c.hands[0].cards), ranks(&c.hands[1].cards)), (vec![11, 5], vec![13, 6]));
+
+        // enlarged: the second of two hands splits, and can split again
         let mut c = table([10, 8], [10, 8]);
         c.big = true;
-        c.hands.push(Hand { cards: vec![card(11), card(13)], stake: 10, split: false });
+        c.hands.push(Hand { cards: vec![card(11), card(13)], stake: 10, split: false, seat: 1 });
         let mut gold = 100;
         assert!(!c.can_split(gold));
         c.advance(true, 0.);
         c.split(&mut gold, card(12), card(6));
         assert_eq!((gold, c.hands.len(), c.turn), (90, 3, 1));
         assert_eq!((ranks(&c.hands[1].cards), ranks(&c.hands[2].cards)), (vec![11, 12], vec![13, 6]));
-        assert!(!c.can_split(gold), "a split hand can't split again with three on the table");
+        assert!(c.can_split(gold), "a split hand can split again");
+        assert!(!c.can_split(9), "if the bet is affordable");
 
-        // three hands dealt: each splits once, for six
+        // three hands dealt: each splits into four, for twelve
         let mut c = table([11, 12], [10, 8]);
         c.big = true;
-        for _ in 0..2 {
-            c.hands.push(Hand { cards: vec![card(12), card(13)], stake: 10, split: false });
+        for seat in 1..3 {
+            c.hands.push(Hand { cards: vec![card(12), card(13)], stake: 10, split: false, seat });
         }
-        let mut gold = 100;
+        let mut gold = 200;
         for hand in 0..3 {
-            assert_eq!(c.turn, hand * 2);
-            assert!(c.can_split(gold));
-            c.split(&mut gold, card(11), card(12));
-            assert!(!c.can_split(gold), "once each");
-            c.advance(true, 0.);
-            assert!(!c.can_split(gold), "nor the hand it made");
-            assert!(c.valid_checkpoint());
-            c.advance(true, 0.);
+            assert_eq!(c.turn, hand * MAX_SPLIT);
+            for _ in 1..MAX_SPLIT {
+                assert!(c.can_split(gold));
+                c.split(&mut gold, card(11), card(12));
+            }
+            for _ in 0..MAX_SPLIT {
+                assert!(!c.can_split(gold), "four hands is the limit");
+                assert!(c.valid_checkpoint());
+                c.advance(true, 0.);
+            }
         }
-        assert_eq!((c.hands.len(), gold), (6, 70));
+        assert_eq!((c.hands.len(), gold), (12, 110));
         let &(_, win, stake, _) = c.settle.as_ref().unwrap();
-        assert_eq!((win, stake), (120, 60), "six 20s beat an 18");
+        assert_eq!((win, stake), (240, 120), "twelve 20s beat an 18");
+        // all twelve fit on the table
+        (c.grow, c.clock) = (1., 99.);
+        c.hands[7].cards.resize_with(6, || card(2));
+        let (dealer_x, slots) = c.hand_slots();
+        assert!(slots.windows(2).all(|s| s[0].0 + s[0].1 < s[1].0) && slots[11].0 + slots[11].1 < dealer_x);
+        for i in 0..12 {
+            let fan = CARD_W + c.fan_step() * (c.hands[i].cards.len() - 1) as f32;
+            assert!(c.fan_step() > 4. && fan * c.hand_k(i) <= slots[i].1 + 0.01);
+            assert!(c.drop(i) + CARD_H * c.hand_k(i) <= 100.01, "no card hangs off the table");
+        }
+
+        // the small table stops at three
+        let mut c = table([8, 8], [10, 8]);
+        c.split(&mut gold, card(8), card(3));
+        c.split(&mut gold, card(8), card(3));
+        assert!(c.hands.len() == 3 && !c.can_split(gold));
     }
 
     #[test]
@@ -1456,13 +1713,13 @@ mod tests {
     fn three_hands_settle_each_on_their_own() {
         let mut c = table([1, 13], [10, 9]); // a natural, then 18 and a pair of 8s against the dealer's 19
         c.big = true;
-        c.hands.push(Hand { cards: vec![card(10), card(8)], stake: 10, split: false });
-        c.hands.push(Hand { cards: vec![card(8), card(8)], stake: 10, split: false });
+        c.hands.push(Hand { cards: vec![card(10), card(8)], stake: 10, split: false, seat: 1 });
+        c.hands.push(Hand { cards: vec![card(8), card(8)], stake: 10, split: false, seat: 2 });
         c.advance(false, 0.);
         assert_eq!(c.turn, 1, "the natural is done");
         c.advance(true, 0.);
         assert!(c.valid_checkpoint());
-        assert!(c.can_split(100), "each hand dealt can split once");
+        assert!(c.can_split(100), "each hand dealt can split");
         c.advance(true, 0.);
         let &(_, win, stake, _) = c.settle.as_ref().unwrap();
         assert_eq!((win, stake), (25, 30), "only the natural wins, at 3:2");
