@@ -32,6 +32,11 @@ pub const HEROES: [HeroKind; 30] = [
 pub struct About { pub name: &'static str, pub who: &'static str, pub bonus: &'static str, pub power: &'static str, pub age: usize }
 
 impl HeroKind {
+    /// Short label for a card, with the full name kept in its info tooltip
+    pub fn card_name(self) -> &'static str {
+        if self == HeroKind::Florence { "Nightingale" } else { self.about().name }
+    }
+
     pub fn about(self) -> About {
         let (name, who, bonus, power, age) = match self {
             HeroKind::Otzi => ("Otzi", "the Iceman of the Alps", "Towers hit 15% harder", "Ice Age: freezes every goblin", 0),

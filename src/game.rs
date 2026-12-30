@@ -517,21 +517,29 @@ fn info_badge(c: Vec2, active: bool) {
     title_c("i", c.x, c.y + 6., 17., if active { DARK } else { CREAM });
 }
 
-/// Tooltip above a shop card: name, wrapped description, gold stats line.
+/// Tooltip above a shop card with wrapped description and unlock requirement
 fn info_tooltip(card: Rect, title: &str, desc: &str, stats: &str) {
-    // wide enough for the title and the stats line (legends' are long), within the screen
-    let w = (title_w(title, 20.) + 30.).max(title_w(stats, 16.) + 30.).clamp(280., W - 16.);
+    let w = (title_w(title, 20.) + 30.).max(title_w(stats, 16.) + 30.).clamp(280., 420.);
+    let titles = wrap_title(title, w - 28., 20.);
     let lines = wrap(desc, w - 28., 15.);
-    let h = 66. + lines.len() as f32 * 18.;
+    let stats_lines = wrap_title(stats, w - 28., 16.);
+    let (title_leading, leading, stats_leading) = if phone() { (28., 22., 24.) } else { (24., 18., 20.) };
+    let desc_y = 46. + titles.len().saturating_sub(1) as f32 * title_leading;
+    let stats_y = desc_y + lines.len() as f32 * leading + 8.;
+    let h = stats_y + stats_lines.len().saturating_sub(1) as f32 * stats_leading + 14.;
     let x = (card.x + card.w / 2. - w / 2.).clamp(8., W - w - 8.);
-    let y = card.y - h - 10.;
+    let y = (card.y - h - 10.).max(HUD_BOTTOM + 10.);
     rrect(x + 3., y + 5., w, h, 12., Color::new(0., 0., 0., 0.35));
     panel(x, y, w, h, 12., CREAM);
-    title_at(title, x + 14., y + 26., 20., DARK);
-    for (k, l) in lines.iter().enumerate() {
-        text_at(l, x + 14., y + 46. + k as f32 * 18., 15., rgb(110, 80, 90));
+    for (k, line) in titles.iter().enumerate() {
+        title_at(line, x + 14., y + 26. + k as f32 * title_leading, 20., DARK);
     }
-    title_at(stats, x + 14., y + h - 12., 16., rgb(190, 120, 20));
+    for (k, l) in lines.iter().enumerate() {
+        text_at(l, x + 14., y + desc_y + k as f32 * leading, 15., rgb(110, 80, 90));
+    }
+    for (k, line) in stats_lines.iter().enumerate() {
+        title_at(line, x + 14., y + stats_y + k as f32 * stats_leading, 16., rgb(190, 120, 20));
+    }
     draw_triangle(vec2(card.x + card.w / 2. - 8., y + h), vec2(card.x + card.w / 2. + 8., y + h), vec2(card.x + card.w / 2., y + h + 8.), CREAM);
 }
 
@@ -1846,7 +1854,7 @@ impl Game {
             if !sprites::draw_legend(HEROES[i], cx, y + 132., 110., false, sprites::Pose::Idle, WHITE) {
                 heroes::draw(HEROES[i], vec2(cx, y + 126.), 1., 0., 1.5, false);
             }
-            title_c(a.name, cx, y + 160., 20., DARK);
+            title_c(HEROES[i].card_name(), cx, y + 160., 20., DARK);
             // who they were, then what they do (each block starts under however many lines the last took)
             let who = wrap(HEROES[i].blurb(), cw - 20., 13.);
             for (n, line) in who.iter().enumerate() {
@@ -2378,16 +2386,21 @@ impl Game {
             self.field_input(m, over_popup || over_shelf || over_queue || over_controls);
         }
         prof::zone("hud", || self.draw_hud(m, live));
-        if !self.casino.covers_shop() {
+        let shop_info = if !self.casino.covers_shop() {
             let sm = if self.casino.big { vec2(-10000., -10000.) } else { m }; // no clicks on the shop the casino is sliding over
-            prof::zone("shop", || self.draw_shop(sm, live));
-        }
+            prof::zone("shop", || self.draw_shop(sm, live))
+        } else { None };
         let open = live && self.tutorial.is_none(); // no stray Space-bar spins during the tour
         prof::zone("casino", || self.casino.ui(&mut self.gold, m, if live { dt } else { 0. }, open));
         if let Some(p) = self.casino.take_prize() {
             self.award(p);
         }
         self.draw_fly_coins();
+        if !self.casino.big {
+            if let Some((r, title, desc, stats)) = shop_info {
+                info_tooltip(r, &title, &desc, &stats);
+            }
+        }
         if self.over.is_none() && !self.paused {
             if let Some(i) = self.ask_deploy {
                 self.deploy_choice(i, m);
@@ -3098,7 +3111,7 @@ impl Game {
         }
     }
 
-    fn draw_shop(&mut self, m: Vec2, live: bool) {
+    fn draw_shop(&mut self, m: Vec2, live: bool) -> Option<(Rect, String, String, String)> {
         draw_rectangle(0., FIELD_H, W, H - FIELD_H, PANEL_BG);
         draw_rectangle(0., FIELD_H, W, 4., rgb(205, 170, 95));
         let pulse = 1. + self.gold_pulse * 1.2;
@@ -3239,8 +3252,9 @@ impl Game {
                         self.tap = Some(i); // sent on release, so swiping the row never sends one by accident
                     }
                     let (cx, y) = (r.x + r.w / 2., r.y + lift);
-                    let size = (14. * ((r.w - 10.) / text_w(a.name, 14.)).min(1.)).floor(); // long names shrink to fit the card
-                    text_c(a.name, cx, y + 20., size, if open { DARK } else { CREAM });
+                    let name = kind.card_name();
+                    let size = (14. * ((r.w - 10.) / text_w(name, 14.)).min(1.)).floor(); // long names shrink to fit the card
+                    text_c(name, cx, y + 20., size, if open { DARK } else { CREAM });
                     // the legend's own sprite (black silhouette until you have one), or its figure if it has no strip
                     draw_ellipse(cx, y + 121., 24., 7., 0., alpha(INK, 0.25));
                     let lit = open || offered;
@@ -3289,8 +3303,8 @@ impl Game {
         let shown = hover_info.or(self.info.filter(|i| i.0 == self.tab));
         if let (Some((tab, i)), Some(r)) = (shown, info_rect) {
             let (title, desc, stats) = self.card_info(tab, i);
-            info_tooltip(r, &title, &desc, &stats);
-        }
+            Some((r, title, desc, stats))
+        } else { None }
     }
 
     fn set_tab(&mut self, tab: ShopTab) {
