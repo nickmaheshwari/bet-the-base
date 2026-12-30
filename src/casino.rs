@@ -344,8 +344,8 @@ fn big_button(r: Rect, title: &str, sub: &str, on: bool, m: Vec2, pulse: f32) ->
     }
     let clicked = button(r, "", on, m, SPIN_RED, CREAM, 0.);
     let c = if on { CREAM } else { rgb(215, 200, 195) };
-    text_c(title, r.x + r.w / 2., r.y + r.h / 2. + 8., 40., c);
-    text_c(&no_keys(sub), r.x + r.w / 2., r.y + r.h / 2. + 28., 14., c);
+    text_c(title, r.x + r.w / 2., r.y + r.h / 2. + 5., 40., c);
+    text_c(&no_keys(sub), r.x + r.w / 2., r.y + r.h - 9., 14., c);
     clicked
 }
 
@@ -709,7 +709,7 @@ impl Casino {
         }
         text_r(&format!("min {}", min_bet(*gold)), l.rx + l.rw - 2., Y0 + 57., 12., alpha(CREAM, 0.6));
         let can_bet = idle && *gold >= self.bet;
-        let action = Rect::new(l.rx, Y0 + 128., l.rw, 84.);
+        let action = Rect::new(l.rx, Y0 + 128., l.rw, 67.); // SPIN / DEAL (user request: 20% shorter than it was)
         // while the panel slides, the table waits (the frame, tabs and bet column slide with it)
         if !sliding {
             match self.tab {
@@ -1093,7 +1093,7 @@ impl Casino {
         if !playing {
             let can_deal = can_bet && *gold >= self.bet * seats as i32;
             if self.settle.is_some() {
-                text_c("Dealer's turn", l.rx + l.rw / 2., action.y + 49., 22., CREAM);
+                text_c("Dealer's turn", l.rx + l.rw / 2., action.y + 41., 22., CREAM);
             } else if big_button(action, "DEAL", if seats > 1 { "Space bar  ·  bet per hand" } else { "Space bar  ·  3:2" }, can_deal, m, self.clock)
                 || (can_deal && is_key_pressed(KeyCode::Space))
             {
