@@ -101,6 +101,7 @@ marie_curie 10
 oppenheimer 10
 florence_nightingale 10
 critical_mass 8
+meteor_effect 12
 miyamoto_musashi 10
 napoleon 10
 nova 10

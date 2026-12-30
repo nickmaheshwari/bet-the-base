@@ -180,6 +180,8 @@ const CAMP_REACH: f32 = 220.; // camp archers hit troops this close
 const SIEGE_TIME: f32 = 30.; // seconds troops get to smash the camp after a wave
 const CHARGE: f32 = 3.; // troops run this much faster with nothing in their way during a siege
 const METEOR_R: f32 = 95.;
+const METEOR_FLIGHT: f32 = 0.65;
+const METEOR_IMPACT: f32 = 1.35;
 
 /// How many of goblin-only creature `u` (a row of `UNIQUES`) come in wave `w`.
 fn unique_count(u: &(usize, &Kind, u32, u32, usize, &str), w: u32) -> usize {
@@ -384,6 +386,8 @@ struct Pop { pos: Vec2, t: f32, color: Color }
 struct FloatText { pos: Vec2, text: String, t: f32, color: Color, size: f32 }
 struct Ring { pos: Vec2, r: f32, t: f32, color: Color }
 struct Blast { pos: Vec2, t: f32 }
+#[derive(Serialize, Deserialize)]
+struct Meteor { at: Vec2, t: f32, dmg: f32, hit: bool }
 struct Tracer { a: Vec2, b: Vec2, t: f32 }
 struct FlyCoin { from: Vec2, t: f32 }
 struct Spark { pos: Vec2, vel: Vec2, t: f32 }
@@ -579,6 +583,7 @@ pub struct Game {
     enemies: Vec<Fighter>,
     towers: Vec<Tower>,
     projs: Vec<Proj>,
+    meteors: Vec<Meteor>,
     #[serde(skip)]
     pops: Vec<Pop>,
     #[serde(skip)]
@@ -680,7 +685,7 @@ impl Game {
         Game {
             map, track: Track::new(&MAPS[map], map as u64 + 1), b, gold: b.start_gold, xp: 0, age: 0, hp: CASINO_HP[0] * b.hp_mul, time: 0.,
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
-            towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], blasts: vec![], tracers: vec![], next_id: 0, casino: Casino::new(), horde_queue: vec![],
+            towers: vec![], projs: vec![], meteors: vec![], pops: vec![], texts: vec![], rings: vec![], blasts: vec![], tracers: vec![], next_id: 0, casino: Casino::new(), horde_queue: vec![],
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, fast_forward: false, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
             training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, tour_t: 0., tour_guided: false, art_for: None, drag: None, auto_start: false, new_hero: false, feats: unlocks::Run::default(), unlocked: save.unlocked.clone(), life: save.life, vip_points: 0, summons: 0, toasts: vec![], scroll: 0., scroll_to: 0., swipe: None, tap: None,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
@@ -889,12 +894,32 @@ impl Game {
     }
 
     fn meteor(&mut self, at: Vec2) {
-        sfx::play(Sfx::Boom);
+        sfx::play(Sfx::Whoosh);
         if let Some(i) = self.prizes.iter().position(|&p| p == Prize::Meteor) {
             self.prizes.remove(i);
         }
         self.aiming = false;
-        let dmg = self.heavy_hp() * 2.;
+        self.meteors.push(Meteor { at, t: 0., dmg: self.heavy_hp() * 2., hit: false });
+    }
+
+    /// Resolve damage once, on contact, with the existing meteor radius and strength
+    fn update_meteors(&mut self, dt: f32) {
+        let mut impacts = vec![];
+        self.meteors.retain_mut(|m| {
+            m.t += dt;
+            if !m.hit && m.t >= METEOR_FLIGHT {
+                m.hit = true;
+                impacts.push((m.at, m.dmg));
+            }
+            m.t < METEOR_FLIGHT + METEOR_IMPACT
+        });
+        for (at, dmg) in impacts {
+            self.meteor_impact(at, dmg);
+        }
+    }
+
+    fn meteor_impact(&mut self, at: Vec2, dmg: f32) {
+        sfx::play(Sfx::Boom);
         let ids: Vec<u32> = self.enemies.iter().filter(|e| self.track.pos(e.x).distance(at) <= METEOR_R + e.size).map(|e| e.id).collect();
         for id in ids {
             self.damage(Target::Id(id), dmg);
@@ -1198,6 +1223,7 @@ impl Game {
 
     fn update(&mut self, dt: f32) {
         self.time += dt;
+        self.update_meteors(dt);
         self.update_horde(dt);
         for u in &mut self.units {
             u.charge_t = (u.charge_t - dt).max(0.);
@@ -2808,6 +2834,19 @@ impl Game {
         }
         for b in &self.blasts {
             sprites::draw_critical_mass(b.pos.x, b.pos.y + 12., 220., Some(b.t));
+        }
+        for m in &self.meteors {
+            if m.t < METEOR_FLIGHT {
+                let k = (m.t / METEOR_FLIGHT).clamp(0., 1.);
+                let p = m.at + vec2(-240., -380.) * (1. - k.powf(1.4));
+                draw_circle_lines(m.at.x, m.at.y, METEOR_R, 2., alpha(rgb(255, 170, 75), 0.2 + 0.3 * k));
+                sprites::draw_meteor(p, 112., (m.t * 20.) as usize % 4, true, 1.);
+            } else {
+                let elapsed = m.t - METEOR_FLIGHT;
+                let frame = 4 + ((elapsed / METEOR_IMPACT * 8.) as usize).min(7);
+                let fade = ((METEOR_IMPACT - elapsed) / 0.35).clamp(0., 1.);
+                sprites::draw_meteor(m.at, METEOR_R * 2.4, frame, false, fade);
+            }
         }
         for p in &self.pops {
             let k = 1. - p.t / 0.4;
