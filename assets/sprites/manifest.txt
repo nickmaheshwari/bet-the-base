@@ -98,6 +98,9 @@ lucky_sato 10
 luna_reyes 10
 mansa_musa 10
 marie_curie 10
+oppenheimer 10
+florence_nightingale 10
+critical_mass 8
 miyamoto_musashi 10
 napoleon 10
 nova 10

@@ -13,7 +13,7 @@ pub(super) mod unit_kind {
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<&'static Kind, D::Error> {
         let name = String::deserialize(d)?;
         let name = if name == "Biplane" { "Jet Fighter".to_owned() } else { name }; // renamed after saves held it
-        KINDS.iter().flatten().chain([&THIEF, &SABOTEUR, &LEGEND, &TROLL, &TROLL_BOSS, &BAT_RIDER, &WARCHIEF, &BATTERING_RAM, &HORDE_RIDER])
+        KINDS.iter().flatten().chain([&THIEF, &SABOTEUR, &LEGEND, &BOMB_LEGEND, &TROLL, &TROLL_BOSS, &BAT_RIDER, &WARCHIEF, &BATTERING_RAM, &HORDE_RIDER])
             .find(|k| k.name == name).ok_or_else(|| serde::de::Error::custom("unknown unit"))
     }
 }
@@ -29,7 +29,14 @@ pub(super) mod legends {
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[u8; HEROES.len()], D::Error> {
         // by name, so a saved run holding a legend that has since been retired still loads (without it)
         let counts = std::collections::HashMap::<String, u8>::deserialize(d)?;
-        Ok(HEROES.map(|hero| counts.get(&format!("{hero:?}")).copied().unwrap_or(0)))
+        Ok(HEROES.map(|hero| {
+            let old = match hero {
+                HeroKind::Oppenheimer => "Curie",
+                HeroKind::Florence => "Earhart",
+                _ => "",
+            };
+            counts.get(&format!("{hero:?}")).copied().unwrap_or(0).saturating_add(counts.get(old).copied().unwrap_or(0))
+        }))
     }
 }
 
@@ -58,6 +65,9 @@ impl Game {
         g.track = Track::new(map, g.map as u64 + 1);
         g.best_before = save.best[g.map];
         (g.unlocked, g.life) = (save.unlocked.clone(), save.life);
+        for u in g.units.iter_mut().filter(|u| u.legend == Some(HeroKind::Oppenheimer)) {
+            u.kind = &BOMB_LEGEND;
+        }
         g.sort_legends();
         g.casino.reopen();
         Some(g)
@@ -91,6 +101,36 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacement_vips_keep_old_unlocks_units_prizes_and_owned_counts() {
+        let mut save = Save::from_text("unlock=vip:Curie\nunlock=vip:Earhart\nlife3=25\n");
+        assert!(save.unlocked.contains("vip:Oppenheimer"));
+        assert!(save.unlocked.contains("vip:Florence"));
+        let mut g = Game::new(0, &save);
+        g.age = 4;
+        for hero in [HeroKind::Oppenheimer, HeroKind::Florence] {
+            let i = HEROES.iter().position(|&h| h == hero).unwrap();
+            g.legends[i] = 2;
+            g.send_legend(i);
+        }
+        let data = serde_json::to_string(&g).unwrap().replace("\"Oppenheimer\"", "\"Curie\"").replace("\"Florence\"", "\"Earhart\"").replace("\"Bomb Legend\"", "\"Legend\"");
+        save.run = Some(data);
+        let loaded = Game::resume(&save).unwrap();
+        assert!(loaded.has(Item::Vip(HeroKind::Oppenheimer)));
+        assert!(loaded.has(Item::Vip(HeroKind::Florence)));
+        assert_eq!(loaded.units[0].legend, Some(HeroKind::Oppenheimer));
+        assert!(std::ptr::eq(loaded.units[0].kind, &BOMB_LEGEND));
+        assert_eq!(loaded.units[1].legend, Some(HeroKind::Florence));
+        assert!(loaded.prizes.contains(&Prize::Power(HeroKind::Oppenheimer)));
+        assert!(loaded.prizes.contains(&Prize::Power(HeroKind::Florence)));
+        for hero in [HeroKind::Oppenheimer, HeroKind::Florence] {
+            let i = HEROES.iter().position(|&h| h == hero).unwrap();
+            assert_eq!(loaded.legends[i], 1);
+        }
+        save.run = Some(serde_json::to_string(&loaded).unwrap());
+        assert!(Game::resume(&save).is_some());
+    }
 
     #[test]
     fn horde_riders_and_pending_entrances_survive_reload() {

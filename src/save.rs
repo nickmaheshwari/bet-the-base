@@ -151,7 +151,11 @@ impl Save {
                 "player" => s.player = v.to_owned(),
                 "name" => s.name = crate::leaderboard::clean_name(v),
                 "run_v1" => s.run = Some(v.to_owned()),
-                "unlock" => _ = s.unlocked.insert(v.to_owned()),
+                "unlock" => _ = s.unlocked.insert(match v {
+                    "vip:Curie" => "vip:Oppenheimer",
+                    "vip:Earhart" => "vip:Florence",
+                    _ => v,
+                }.to_owned()),
                 _ => {
                     if let Some(i) = idx("volume").filter(|&i| i < s.volume.len()) {
                         s.volume[i] = v.parse::<u8>().unwrap_or(DEFAULT_VOLUME[i]).min(100);
