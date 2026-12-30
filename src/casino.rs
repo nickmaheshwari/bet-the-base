@@ -1192,8 +1192,8 @@ impl Casino {
         let (dealer_x, slots) = self.hand_slots();
         let sp = self.fan_step();
         for (i, hand) in self.hands.iter().enumerate() {
-            // split hands show just their total (user request: no 1A / 1B tags): standing together says the rest
-            let label = if n == 1 { "You".to_string() } else if hand.split { String::new() } else { format!("Hand {}", hand.seat + 1) };
+            // several hands show just their totals (user request: "Hand 2  12" read as two numbers)
+            let label = if n == 1 { "You".to_string() } else { String::new() };
             let state = if n == 1 || !playing { Turn::Plain } else if i == self.turn { Turn::Now } else if hand.natural_at().is_some() { Turn::Plain } else { Turn::Waiting };
             let look = HandLook { x: slots[i].0, dy: self.drop(i), k: self.hand_k(i), label, state, natural: hand.natural_at(), dealer: false, hide: false };
             self.draw_hand(&hand.cards, look, sp);
@@ -1412,7 +1412,7 @@ impl Casino {
         while let Some(hand) = self.hands.get(self.turn) {
             if hand.value() < 21 {
                 if self.hands.len() > 1 {
-                    self.msg = format!("Play hand {}  ·  Bet {}", hand.seat + 1, hand.stake);
+                    self.msg = format!("Your move  ·  Bet {}", hand.stake);
                 }
                 return;
             }
