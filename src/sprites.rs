@@ -839,12 +839,17 @@ pub fn draw_legend_corpse(kind: HeroKind, x: f32, gy: f32, height: f32, left: bo
 /// Draws tower `def` (frame per the tower layout above) standing at (x, gy). Returns false without a strip.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_tower(def: usize, tiers: [usize; 2], frame: usize, x: f32, gy: f32, height: f32, flip: bool, tint: Color) -> bool {
-    let draw = |sh: &Sheet, _| blit(sh, frame as f32, x, gy, height, flip, tint, 0.);
+    let (frame_dx, frame_dy) = alignment::tower_frame_alignment(def, tiers, frame);
+    let facing = if flip { -1. } else { 1. };
+    let draw = |sh: &Sheet, _| {
+        let unit = height * sh.scale / 128.;
+        blit(sh, frame as f32, x + frame_dx * unit * facing, gy + frame_dy * unit, height, flip, tint, 0.);
+    };
     let draw_upgrade = |sh: &Sheet, _| {
         let (scale, dx, dy) = alignment::tower_alignment(def, tiers);
         let unit = height * sh.scale / 128.;
-        let x = x + dx * unit * if flip { -1. } else { 1. };
-        blit(sh, frame as f32, x, gy + dy * unit, height * scale, flip, tint, 0.);
+        let x = x + (dx + frame_dx * scale) * unit * facing;
+        blit(sh, frame as f32, x, gy + (dy + frame_dy * scale) * unit, height * scale, flip, tint, 0.);
     };
     if tiers != [0, 0] && with_sheet(Key::TowerUpgrade(def, tiers), draw_upgrade).is_some() {
         return true;
