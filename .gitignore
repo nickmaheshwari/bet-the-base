@@ -2,3 +2,4 @@
 /dist
 # machine-specific linker path (see CLAUDE.md)
 /.cargo
+marketing/

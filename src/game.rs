@@ -186,6 +186,17 @@ fn unique_count(u: &(usize, &Kind, u32, u32, usize, &str), w: u32) -> usize {
     if w < u.2 { 0 } else { (1 + ((w - u.2) / u.3) as usize).min(u.4) }
 }
 
+/// `BTB_RECORD` gameplay clips for ads: (map name, our age, wave, VIP sent). Never Amelia Earhart or Marie Curie
+/// (user request: they're being replaced).
+pub const CLIPS: [(&str, usize, u32, HeroKind); 5] = [
+    ("Coyote Switch", 0, 6, HeroKind::Otzi),
+    ("Blossom Arches", 2, 22, HeroKind::Genghis),
+    ("Maple Rows", 3, 33, HeroKind::Napoleon),
+    ("Amethyst Coils", 4, 46, HeroKind::Roosevelt),
+    ("Frostbite Zigzag", 5, 66, HeroKind::Nova),
+];
+pub const CLIP_FRAMES: u32 = 240; // 8 seconds at 30 fps
+
 /// Special rounds (user request, like BTD's all-camo rounds): two waves in every ten made almost entirely of one
 /// goblin type, announced in the break before. (round, warning title, what's coming, earliest wave)
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -2553,6 +2564,50 @@ impl Game {
         }
     }
 
+    /// `BTB_RECORD` clip `clip` (`CLIPS`): sets up a busy game in that era with everything unlocked, towers placed
+    /// and a VIP sent, then keeps it going. Returns false once the clip has all its frames.
+    pub fn record_tick(&mut self, clip: usize, frame: u32) -> bool {
+        let (_, age, wave, vip) = CLIPS[clip];
+        if frame == 0 {
+            self.unlocked = UNLOCKS.iter().map(|u| u.item.id()).collect();
+            self.age = age;
+            self.wave = wave - 1;
+            self.hp = self.max_hp();
+            let mut placed = 0;
+            for (n, x) in (90..1240).step_by(95).enumerate() {
+                for y in (110..450).step_by(85) {
+                    let (p, def) = (vec2(x as f32 + (y % 2) as f32 * 30., y as f32), tower_order()[(n * 3 + y / 85) % 9]);
+                    if placed < 14 && self.tower_fits(def, p) {
+                        self.towers.push(Tower::new(p, def, rand::gen_range(0, 3)));
+                        placed += 1;
+                    }
+                }
+            }
+        }
+        // a few game seconds first so the road is busy, then real time
+        let steps = if frame == 0 { 400 } else { 1 };
+        for k in 0..steps {
+            self.hp = self.max_hp();
+            if !self.wave_live && self.siege.is_none() {
+                self.start_wave();
+            }
+            if self.units.len() < 14 && rand::gen_range(0, if frame == 0 { 12 } else { 45 }) == 0 {
+                self.gold = 1_000_000;
+                self.buy_troop(rand::gen_range(0, KINDS[self.age].len()));
+            }
+            self.gold = 3_450; // a believable bank on screen
+            if frame == 0 && k > 0 {
+                self.update(0.02);
+            }
+        }
+        if frame == 20 {
+            let i = HEROES.iter().position(|&h| h == vip).expect("a VIP");
+            self.legends[i] += 1;
+            self.send_legend(i);
+        }
+        frame < CLIP_FRAMES
+    }
+
     fn draw_fly_coins(&self) {
         for c in self.coins.iter().filter(|c| c.t >= 0.) {
             let t = ease_out(c.t);
@@ -4128,6 +4183,14 @@ mod tests {
             let after = g.enemies.iter().map(|e| e.hp).sum::<f32>();
             let did = after < health || g.gold > gold || g.spell.is_some() || g.prizes.contains(&Prize::Upgrade) || g.units.len() > 1 || g.enemies.iter().any(|e| e.slow_t > 0.);
             assert!(did, "{h:?}'s ability did something");
+        }
+    }
+
+    #[test]
+    fn ad_clips_use_real_maps_and_skip_the_vips_being_replaced() {
+        for &(map, _, _, vip) in &CLIPS {
+            assert!(MAPS.iter().any(|m| m.name == map), "{map}");
+            assert!(!matches!(vip, HeroKind::Earhart | HeroKind::Curie));
         }
     }
 
