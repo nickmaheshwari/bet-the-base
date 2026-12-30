@@ -26,7 +26,7 @@ const FELT: Color = rgb(28, 118, 72);
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 /// `Hero(i)` indexes `heroes::HEROES`; the casino emits `Hero(0)` and the game picks which hero it becomes.
 /// `Power(i)` is a sent legend's one-time ability waiting on the shelf (the game adds it, never the casino).
-pub enum Prize { Squad, Upgrade, Meteor, Hero(u8), Power(crate::heroes::HeroKind) }
+pub enum Prize { Squad, Upgrade, Meteor, Power(crate::heroes::HeroKind) }
 
 impl Prize {
     pub fn name(self) -> &'static str {
@@ -34,7 +34,6 @@ impl Prize {
             Prize::Squad => "FREE SQUAD!",
             Prize::Upgrade => "FREE UPGRADE!",
             Prize::Meteor => "METEOR!",
-            Prize::Hero(_) => "FREE VIP!",
             Prize::Power(_) => "VIP ABILITY READY!",
         }
     }
@@ -42,7 +41,7 @@ impl Prize {
 
 /// The prize a slot result can drop: 777 = meteor, bells = upgrade, goblins = hero, any other triple = squad.
 pub fn slot_prize(r: [usize; 3]) -> Option<Prize> {
-    (r[0] == r[1] && r[1] == r[2]).then_some(match r[0] { 0 => Prize::Meteor, 3 => Prize::Upgrade, 4 => Prize::Hero(0), _ => Prize::Squad })
+    (r[0] == r[1] && r[1] == r[2]).then_some(match r[0] { 0 => Prize::Meteor, 3 => Prize::Upgrade, STAR => return None, _ => Prize::Squad })
 }
 
 /// Chance a winning bet's prize actually drops: bigger bets (relative to the bank) and more heat win more often,
@@ -91,7 +90,7 @@ enum Tab { Slots, Blackjack, Roulette }
 pub enum Pick { Red, Black, Zero }
 
 /// Total return multiplier. Uniform reels -> ~93.6% RTP.
-const STAR: usize = 4; // the slot symbol whose triple brings a free VIP (1 in 125; VIP Points are the sure way)
+const STAR: usize = 4; // three stars return the bet (and count for the Showgirl's unlock)
 
 /// Poker chip denominations, largest first: (value, colour).
 pub const CHIPS: [(i32, Color); 7] = [
@@ -141,7 +140,7 @@ fn chip_button(r: Rect, value: i32, c: Color, on: bool, m: Vec2) -> bool {
 
 pub fn slot_payout(r: [usize; 3]) -> i32 {
     if r[0] == r[1] && r[1] == r[2] {
-        // three stars return the bet and always bring a legend (they get likelier over time, so no 8x)
+        // three stars just return the bet (VIPs only come from VIP Points, user request)
         if r[0] == 0 { 25 } else if r[0] == STAR { 1 } else { 8 }
     } else if r[0] == r[1] || r[1] == r[2] || r[0] == r[2] {
         1
@@ -498,12 +497,11 @@ impl Casino {
     fn pay(&mut self, gold: &mut i32, win: i32, bet: i32, prefix: &str) {
         let l = self.lay();
         // coins for a win, bells for a big one or a legend, a soft "aww" for a loss (a push stays quiet)
-        let legend = matches!(self.pending, Some(Prize::Hero(_)));
-        sfx::play(if legend || win >= bet * 5 { Sfx::BigWin } else if win > bet { Sfx::Win } else if win < bet { Sfx::Lose } else { Sfx::Chip });
+        sfx::play(if win >= bet * 5 { Sfx::BigWin } else if win > bet { Sfx::Win } else if win < bet { Sfx::Lose } else { Sfx::Chip });
         let bank = *gold + bet; // bank as it was before the stake
         let candidate = self.pending.take();
-        // three stars always bring a legend; other prizes need a win and some luck
-        let dropped = candidate.filter(|c| matches!(c, Prize::Hero(_)) || win > bet && rand::gen_range(0., 1.) < prize_chance(bet, bank, self.heat));
+        // prizes need a win and some luck
+        let dropped = candidate.filter(|_| win > bet && rand::gen_range(0., 1.) < prize_chance(bet, bank, self.heat));
         self.heat = heat_after(self.heat, bet, bank, win);
         self.cold_t = 0.;
         let note = std::mem::take(&mut self.note);
@@ -894,7 +892,7 @@ impl Casino {
             tri(vec2(x - d * 6., ly - 7.), vec2(x - d * 6., ly + 7.), vec2(x + d * 4., ly), GOLD_C);
         }
         panel(l.cx, Y0 + 160., l.cw, 20., 10., GOLD_C);
-        text_c("Pair 1x  ·  Triple 8x  ·  777 pays 25x  ·  3 stars: VIP", l.cx + l.cw / 2., Y0 + 175.5, 14., DARK);
+        text_c("Pair 1x  ·  Triple 8x  ·  777 pays 25x  ·  3 stars: bet back", l.cx + l.cw / 2., Y0 + 175.5, 14., DARK);
         if big_button(action, "SPIN", "Space bar", can_bet, m, self.clock) || (can_bet && is_key_pressed(KeyCode::Space)) {
             self.reels = [rand::gen_range(0, 5), rand::gen_range(0, 5), rand::gen_range(0, 5)];
             self.pending = slot_prize(self.reels);
@@ -1250,8 +1248,8 @@ mod tests {
         assert_eq!(slot_prize([0, 0, 0]), Some(Prize::Meteor));
         assert_eq!(slot_prize([3, 3, 3]), Some(Prize::Upgrade));
         assert_eq!(slot_prize([2, 2, 2]), Some(Prize::Squad));
-        assert_eq!(slot_prize([4, 4, 4]), Some(Prize::Hero(0)));
-        assert_eq!(slot_payout([4, 4, 4]), 1, "stars return the bet, the legend is the prize");
+        assert_eq!(slot_prize([4, 4, 4]), None, "VIPs only come from VIP Points");
+        assert_eq!(slot_payout([4, 4, 4]), 1, "stars return the bet");
         let mut c = Casino::new();
         let mut gold = 40; // 50 before a 10 bet
         c.bet = 10;

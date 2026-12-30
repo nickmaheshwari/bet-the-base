@@ -19,7 +19,7 @@ const STEPS: [(&str, &str); 17] = [
     ("Speed and pause", "Fast-forward the battle up to 10x, or pause at any time."),
     ("The casino", "Hit the casino to bet your gold on slots, blackjack or roulette. Every bet heats the casino up, and a full heat bar gives everything double damage for 10 seconds. Big wins drop free prizes."),
     ("Expand the casino", "Tap the Expand Casino strip (or press C) between rounds for the big tables: slots with five paylines and a lever, a full roulette board, and blackjack with up to three hands. Tap Troops & Towers to slide back to the shop."),
-    ("VIPs", "Every bet earns VIP Points, win or lose. Spend them here to summon a VIP from history: a powerful hero you send down the road, with a one-time ability. Three stars on the slots bring one free."),
+    ("VIPs", "Every bet earns VIP Points, win or lose. Spend them here to summon a VIP from history: a powerful hero you send down the road, with a one-time ability. Your VIP Points show under your gold."),
     ("Evolve", "Defeating goblins earns XP. When this bar fills, evolve your casino into the next era for new troops and VIPs."),
     ("Prizes and abilities", "Prizes from the casino and your VIPs' abilities will appear here in this corner when unlocked. Tap one to use it when you need it most!"),
     ("How to build", "Watch: tap a tower card and drag it onto the map (or tap the spot) to build it. Tap a built tower to upgrade it, or sell it back for 70% of what you spent. Troops are even simpler: tap a troop card to hire one."),

@@ -622,7 +622,6 @@ pub struct Game {
     legends: [u8; HEROES.len()], // legends won at the casino and not yet sent (index into `HEROES`)
     spell: Option<(HeroKind, f32)>, // a legend's power that is running, and its seconds left
     auto_start: bool,           // player option: waves start themselves after a short break
-    pick_legend: u32,           // legend prizes waiting for the player to choose which legend
     #[serde(skip)]
     ask_deploy: Option<usize>,  // a legend just won: deploy it now, or keep it in the Legends tab?
     #[serde(skip)]
@@ -682,7 +681,7 @@ impl Game {
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
             towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], blasts: vec![], tracers: vec![], next_id: 0, casino: Casino::new(), horde_queue: vec![],
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, fast_forward: false, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
-            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, tour_t: 0., tour_guided: false, art_for: None, drag: None, auto_start: false, new_hero: false, feats: unlocks::Run::default(), unlocked: save.unlocked.clone(), life: save.life, vip_points: 0, summons: 0, toasts: vec![], scroll: 0., scroll_to: 0., swipe: None, tap: None,
+            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, tour_t: 0., tour_guided: false, art_for: None, drag: None, auto_start: false, new_hero: false, feats: unlocks::Run::default(), unlocked: save.unlocked.clone(), life: save.life, vip_points: 0, summons: 0, toasts: vec![], scroll: 0., scroll_to: 0., swipe: None, tap: None,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
             save_timer: 0.,
         }
@@ -864,7 +863,6 @@ impl Game {
         let door = self.track.start() + vec2(60., -60.);
         match p {
             Prize::Squad => (0..3).for_each(|_| self.spawn_troop(self.age, 0)),
-            Prize::Hero(_) => self.unlock_hero(),
             _ if self.prizes.len() >= SHELF => {
                 self.gold += 150 + 20 * self.wave as i32; // shelf full: cash it in
             }
@@ -1772,12 +1770,6 @@ impl Game {
         self.say(pos - vec2(0., 110.), format!("{}!", a.power.split(':').next().unwrap_or(a.name)), GOLD_C, 26.);
     }
 
-    /// A casino prize (three stars, a natural 21, green on roulette, a full heat bar): one legend to send,
-    /// picked from your era or earlier.
-    fn unlock_hero(&mut self) {
-        self.pick_legend += 1; // the player picks which one (`legend_choice`)
-    }
-
     /// The legends on offer: this era's, topped up to three from the eras before it.
     fn legend_options(&self) -> Vec<usize> {
         let mut out = vec![];
@@ -1793,7 +1785,6 @@ impl Game {
     fn take_legend(&mut self, i: usize) {
         self.legends[i] += 1;
         self.feats.add(Life::Summons, 1);
-        self.pick_legend = self.pick_legend.saturating_sub(1);
         self.ask_deploy = Some(i); // now or later? (`deploy_choice`)
         self.sort_legends();
     }
@@ -1841,49 +1832,6 @@ impl Game {
             self.answer_deploy(true);
         } else if button(Rect::new(cx + 10., r.y + 266., 205., 46.), "Wait", true, m, rgb(120, 28, 48), CREAM, 20.) {
             self.answer_deploy(false);
-        }
-    }
-
-    /// The legend picker (the battle waits while it's open).
-    fn legend_choice(&mut self, m: Vec2) {
-        draw_rectangle(0., 0., W, H, Color::new(0.05, 0.02, 0.04, 0.7));
-        let opts = self.legend_options();
-        let (cw, ch, gap) = (190., 340., 16.);
-        let total = opts.len() as f32 * (cw + gap) - gap;
-        title_c(&format!("Choose your VIP ({})", AGES[self.age]), W / 2., 150., 38., GOLD_C);
-        let mut picked = None;
-        for (k, &i) in opts.iter().enumerate() {
-            let a = HEROES[i].about();
-            let r = Rect::new(W / 2. - total / 2. + k as f32 * (cw + gap), 190., cw, ch);
-            let (clicked, lift) = card(r, true, m, CREAM);
-            if clicked {
-                picked = Some(i);
-            }
-            let (cx, y) = (r.x + r.w / 2., r.y + lift);
-            draw_ellipse(cx, y + 128., 34., 9., 0., alpha(INK, 0.25));
-            if !sprites::draw_legend(HEROES[i], cx, y + 132., 110., false, sprites::Pose::Idle, WHITE) {
-                heroes::draw(HEROES[i], vec2(cx, y + 126.), 1., 0., 1.5, false);
-            }
-            title_c(HEROES[i].card_name(), cx, y + 160., 20., DARK);
-            // who they were, then what they do (each block starts under however many lines the last took)
-            let who = wrap(HEROES[i].blurb(), cw - 20., 13.);
-            for (n, line) in who.iter().enumerate() {
-                text_c(line, cx, y + 180. + n as f32 * 15., 13., rgb(110, 80, 90));
-            }
-            let (bonus, power) = (format!("Passive: {}", a.bonus), format!("One-time ability: {}", a.power));
-            let passive = wrap(&bonus, cw - 20., 14.);
-            let top = y + 188. + who.len() as f32 * 15.;
-            for (n, line) in passive.iter().enumerate() {
-                text_c(line, cx, top + n as f32 * 16., 14., rgb(40, 130, 80));
-            }
-            let top = top + 6. + passive.len() as f32 * 16.;
-            for (n, line) in wrap(&power, cw - 20., 13.).iter().take(4).enumerate() {
-                text_c(line, cx, top + n as f32 * 15., 13., rgb(130, 90, 100));
-            }
-        }
-        text_c("Deploy them now or later, then tap their ability (bottom-right) when you need it", W / 2., 556., 16., CREAM);
-        if let Some(i) = picked {
-            self.take_legend(i);
         }
     }
 
@@ -2363,7 +2311,7 @@ impl Game {
         if alive && self.tutorial.is_none() && self.ask_deploy.is_none() {
             self.keys();
         }
-        let live = alive && !self.paused && self.pick_legend == 0 && self.ask_deploy.is_none();
+        let live = alive && !self.paused && self.ask_deploy.is_none();
         if live {
             let total = dt * self.battle_speed();
             let steps = (total / 0.02).ceil().max(1.) as i32;
@@ -2414,8 +2362,6 @@ impl Game {
         if self.over.is_none() && !self.paused {
             if let Some(i) = self.ask_deploy {
                 self.deploy_choice(i, m);
-            } else if self.pick_legend > 0 {
-                self.legend_choice(m);
             }
         }
         if live {
@@ -2509,7 +2455,6 @@ impl Game {
         if self.vip_points >= cost && self.legend_options().contains(&i) {
             self.vip_points -= cost;
             self.summons += 1;
-            self.pick_legend += 1; // `take_legend` takes one off
             self.take_legend(i);
             sfx::play(Sfx::BigWin);
         } else {
@@ -3172,7 +3117,15 @@ impl Game {
         coin(GOLD_ICON.x, GOLD_ICON.y, 15. * pulse);
         // the number hops and flashes instead of growing: every new font size re-uploads the whole glyph
         // texture, and gold changes many times a second in a fight (that caused visible stutters)
-        text_at(&self.gold.to_string(), 52., 514. - self.gold_pulse * 30., 38., if self.gold_pulse > 0. { rgb(255, 230, 140) } else { CREAM });
+        // VIP Points sit right of the gold (user request); a big bank steps the gold down a size so both fit before the tabs
+        let (gold, vip) = (self.gold.to_string(), short_num(self.vip_points.min(i32::MAX as i64) as i32));
+        let vip_w = text_w("VIP pts", 12.).max(text_w(&vip, 18.));
+        let room = shop_tab(0).x - 62. - vip_w;
+        let size = [38., 32., 26.].into_iter().find(|&s| text_w(&gold, s) <= room).unwrap_or(22.);
+        text_at(&gold, 52., 514. - self.gold_pulse * 30., size, if self.gold_pulse > 0. { rgb(255, 230, 140) } else { CREAM });
+        let vx = 52. + text_w(&gold, size) + 10.;
+        text_at("VIP pts", vx, 498., 12., rgb(230, 190, 210));
+        text_at(&vip, vx, 516., 18., GOLD_C);
         for (i, (tab, name)) in [(ShopTab::Troops, "Troops"), (ShopTab::Towers, "Towers"), (ShopTab::Heroes, "VIPs")].into_iter().enumerate() {
             let sel = self.tab == tab;
             let r = shop_tab(i);
@@ -3183,13 +3136,7 @@ impl Game {
                 gloss(r.right() - 4., r.y + 2., 6. + (self.clock * 6.).sin(), RED_C);
             }
         }
-        let r = evolve_rect();
-        if self.tab == ShopTab::Heroes && !(self.age < LAST_AGE && self.xp >= EVOLVE_XP[self.age]) {
-            rrect(r.x, r.y, r.w, r.h, r.h / 2., rgb(95, 30, 70));
-            text_co(&format!("VIP Points: {}", short_num(self.vip_points.min(i32::MAX as i64) as i32)), r.x + r.w / 2., r.y + r.h / 2. + 6., 14., GOLD_C);
-        } else {
-            self.evolve_bar(r, m, live);
-        }
+        self.evolve_bar(evolve_rect(), m, live);
 
         let pressed = is_mouse_button_pressed(MouseButton::Left);
         let mut hover_info = None;
@@ -4384,8 +4331,6 @@ mod tests {
     #[test]
     fn legends_are_won_sent_down_the_road_and_give_bonuses_while_alive() {
         let mut g = Game::new(0, &Save::default());
-        g.unlock_hero();
-        assert_eq!(g.pick_legend, 1, "a prize asks which legend you want");
         let names: Vec<&str> = g.legend_options().iter().map(|&i| HEROES[i].about().name).collect();
         assert_eq!(names, vec!["Otzi", "Gilgamesh"], "a new player has two Stone Age VIPs");
         g.unlocked.insert(Item::Vip(HeroKind::Kubaba).id());
@@ -4397,7 +4342,7 @@ mod tests {
         assert!(HEROES.iter().all(|h| h.blurb().len() <= 85), "every blurb fits in three lines on the picker card");
         let i = g.legend_options()[1];
         g.take_legend(i);
-        assert_eq!((g.pick_legend, g.legends[i]), (0, 1));
+        assert_eq!(g.legends[i], 1);
         g.age = 1;
         assert_eq!(g.legend_options().len(), 5, "each era offers its own five");
         g.age = 0;
@@ -4446,7 +4391,6 @@ mod tests {
     fn a_new_legend_asks_to_deploy_now_or_wait() {
         for now in [true, false] {
             let mut g = Game::new(0, &Save::default());
-            g.unlock_hero();
             g.take_legend(3);
             assert_eq!(g.ask_deploy, Some(3));
             g.answer_deploy(now);

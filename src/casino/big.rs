@@ -26,7 +26,7 @@ pub fn lines_payout(pos: [i64; 3], lines: [bool; 5], bet: i32) -> (i32, Option<P
         let syms = [0, 1, 2].map(|r| reel_symbol(r, pos[r], rows[r]));
         win += bet * slot_payout(syms);
         if let Some(p) = slot_prize(syms) {
-            if prize.is_none() || matches!(p, Prize::Hero(_)) {
+            if prize.is_none() {
                 prize = Some(p);
             }
         }
@@ -130,7 +130,7 @@ impl Casino {
             (format!("{} line{} x {} = {}", played, if played == 1 { "" } else { "s" }, self.bet, stake), GOLD_C, 22.),
             ("Every line you play pays on its own".to_string(), CREAM, 15.),
             ("Pair 1x  ·  Triple 8x  ·  777 pays 25x".to_string(), CREAM, 15.),
-            ("3 stars on a line: free VIP".to_string(), GOLD_C, 15.),
+("Every bet earns VIP Points".to_string(), GOLD_C, 15.),
             (if can_pull { no_keys("Pull the lever (Space)") } else { String::new() }, alpha(CREAM, 0.7), 14.),
         ];
         for (k, (t, c, sz)) in info.iter().enumerate() {
@@ -144,7 +144,7 @@ impl Casino {
             self.pending = prize;
             // which lines paid (the "Every Line" unlock wants all five in a run)
             let paid = (0..5).filter(|&n| self.lines[n] && slot_payout([0, 1, 2].map(|r| reel_symbol(r, pos[r], LINES[n][r]))) > 0);
-            self.note = Bet { game: 0, lines: paid.fold(0, |m, n| m | 1 << n), stars: matches!(prize, Some(Prize::Hero(_))), ..Bet::default() };
+            self.note = Bet { game: 0, lines: paid.fold(0, |m, n| m | 1 << n), stars: (0..5).any(|n| self.lines[n] && [0, 1, 2].map(|r| reel_symbol(r, pos[r], LINES[n][r])) == [STAR; 3]), ..Bet::default() };
             for i in 0..3 {
                 self.reels[i] = STRIPS[i][pos[i] as usize]; // the middle row, as the compact machine shows it
                 let from = self.reel_pos[i];

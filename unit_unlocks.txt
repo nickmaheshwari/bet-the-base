@@ -67,8 +67,7 @@ unlocked, so expect to retune their prices in the rebalance.
 - Each summon in a run costs more. First guess: 500, 1,500, 4,000, then x2.5 each.
 - VIP Points reset every run (they're a per-run currency; unlocks are the permanent part).
 - Anti-farm comes for free: points scale with bet size and the minimum bet is 10% of your gold.
-- Three stars on the slots still gives a free VIP (a lucky bonus, not the main path).
-  Proposed: a natural blackjack and a straight-up roulette win at a 20%+ bet also give one.
+- VIPs come ONLY from VIP Points. Three stars on the slots just return the bet.
 - The three-star pity timer is retired; VIP Points do its job of guaranteeing every player VIPs.
 - After summoning, the Deploy now / Wait prompt and the VIPs tab work as they do today.
 
