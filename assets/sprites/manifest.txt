@@ -201,6 +201,8 @@ heart_cards_9 1
 heart_cards_10 1
 heart_cards_11 1
 heart_cards_12 1
+lock_and_coin_0 1
+lock_and_coin_1 1
 slot_icons_0 1
 slot_icons_1 1
 slot_icons_2 1

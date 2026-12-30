@@ -243,6 +243,9 @@ pub fn shadow(x: f32, y: f32, w: f32, h: f32) {
 }
 
 pub fn coin(x: f32, y: f32, r: f32) {
+    if crate::sprites::draw_icon(crate::sprites::Key::Coin, vec2(x, y), r * 2.2, WHITE) {
+        return; // the painted coin (lock_and_coin.jpeg)
+    }
     blob(x, y, r, rgb(245, 195, 50));
     draw_circle_lines(x, y, r * 0.72, 1.5, rgb(200, 145, 30));
     draw_poly(x, y, 4, r * 0.38, 0., rgb(200, 145, 30));

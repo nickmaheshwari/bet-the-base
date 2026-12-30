@@ -28,6 +28,8 @@ pub enum Key {
     CasinoFloor,
     Chip(u8),     // chips_<i>: 1, 5, 10, 50, 100, then stacks of each
     SlotIcon(u8), // slot_icons_<i>: 7, star, bell, bomb, cherry, coin
+    Lock, // lock_and_coin_0: the padlock on locked shop cards
+    Coin, // lock_and_coin_1: the gold coin (`gfx::coin`)
     Card(u8, u8), // (suit as in gfx::suit, rank - 1): <suit>_cards_<rank - 1>
     Lever,        // the big slot machine lever: up, tilting, level, tilting down, down
 }
@@ -537,6 +539,8 @@ pub fn load() {
         (Key::Chip(3), strip!("chips_3"), 1.),
         (Key::Chip(4), strip!("chips_4"), 1.),
         (Key::Lever, strip!("slot_machine_lever"), 1.),
+        (Key::Lock, strip!("lock_and_coin_0"), 1.),
+        (Key::Coin, strip!("lock_and_coin_1"), 1.),
         (Key::SlotIcon(0), strip!("slot_icons_0"), 1.),
         (Key::SlotIcon(1), strip!("slot_icons_1"), 1.),
         (Key::SlotIcon(2), strip!("slot_icons_2"), 1.),

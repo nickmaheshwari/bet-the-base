@@ -468,8 +468,10 @@ fn troop_desc(look: Look) -> &'static str {
 /// A padlock over a locked card's silhouette, and the unlock's name where the price goes (the (i) says how).
 fn locked_overlay(r: Rect, y: f32, name: &str) {
     let cx = r.x + r.w / 2.;
-    draw_circle_lines(cx, y + 80., 8., 3., CREAM);
-    panel(cx - 11., y + 80., 22., 18., 3., GOLD_C);
+    if !sprites::draw_icon(sprites::Key::Lock, vec2(cx, y + 86.), 40., WHITE) {
+        draw_circle_lines(cx, y + 80., 8., 3., CREAM);
+        panel(cx - 11., y + 80., 22., 18., 3., GOLD_C);
+    }
     text_c("Unlock with", cx, y + 146., 13., DARK);
     text_c(name, cx, y + 164., (15. * ((r.w - 8.) / text_w(name, 15.)).min(1.)).floor(), rgb(150, 30, 50));
 }

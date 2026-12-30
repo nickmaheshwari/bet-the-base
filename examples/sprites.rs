@@ -37,7 +37,7 @@ const FRAME_SCALES: &[(&str, usize, f32)] = &[("dino", 9, 1.6)];
 
 /// Images kept in their original colors (gradients/glows that a small palette would band).
 fn keeps_colors(name: &str) -> bool {
-    name.contains("logo") || name == "goblin_map_assets" || name.starts_with("chips") || name.starts_with("slot_icons") || name.ends_with("_cards") || name == "slot_machine_lever" || name == "modern_age_casino" || name == "future_age_casino"
+    name.contains("logo") || name == "goblin_map_assets" || name.starts_with("chips") || name.starts_with("slot_icons") || name.ends_with("_cards") || name == "slot_machine_lever" || name == "modern_age_casino" || name == "future_age_casino" || name == "lock_and_coin"
 }
 
 fn main() {
@@ -140,9 +140,10 @@ fn main() {
             continue;
         }
         if single == PROP_MAX || single == ICON_MAX {
-            // icon sheets: chips are 5x2 (1, 5, 10, 50, 100; then stacks), slot icons 3x2 (7, star, bell, bomb, cherry, coin)
-            let cols = if name == "slot_icons" { 3 } else if single == ICON_MAX { 5 } else { 4 };
-            for (i, prop) in split_grid(&img, cols).into_iter().enumerate() {
+            // icon sheets: chips are 5x2 (1, 5, 10, 50, 100; then stacks), slot icons 3x2 (7, star, bell, bomb, cherry, coin),
+            // lock_and_coin 2x1 (padlock, gold coin)
+            let (cols, rows) = if name == "slot_icons" { (3, 2) } else if name == "lock_and_coin" { (2, 1) } else if single == ICON_MAX { (5, 2) } else { (4, 2) };
+            for (i, prop) in split_grid(&img, cols, rows).into_iter().enumerate() {
                 let name = format!("{name}_{i}");
                 // the goblins' flowers and mushrooms are drawn tiny; shrinking them here keeps their colors
                 let max = if matches!(name.as_str(), "goblin_map_assets_5" | "goblin_map_assets_6") { 90 } else { single };
@@ -340,9 +341,9 @@ fn split_cards(img: &RgbaImage) -> Vec<RgbaImage> {
 }
 
 /// Cuts a `cols`x2 sheet into its cells (left to right, top row first).
-fn split_grid(img: &RgbaImage, cols: u32) -> Vec<RgbaImage> {
-    let (cw, ch) = (img.width() / cols, img.height() / ROWS);
-    (0..cols * ROWS).map(|i| imageops::crop_imm(img, (i % cols) * cw, (i / cols) * ch, cw, ch).to_image()).collect()
+fn split_grid(img: &RgbaImage, cols: u32, rows: u32) -> Vec<RgbaImage> {
+    let (cw, ch) = (img.width() / cols, img.height() / rows);
+    (0..cols * rows).map(|i| imageops::crop_imm(img, (i % cols) * cw, (i / cols) * ch, cw, ch).to_image()).collect()
 }
 
 /// Loads every image in a pose folder (sorted by file name), crops each to its figure, scales them to one
