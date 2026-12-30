@@ -275,6 +275,13 @@ fn step_line(army: &mut [Fighter], foes: &[Fighter], dir: f32, dt: f32, hold: Op
     for i in 0..army.len() {
         let flies = army[i].kind.look.flies();
         let back_ahead = (0..i).rev().map(|j| &army[j]).find(|a| !a.kind.look.flies() && a.x * dir >= army[i].x * dir).map(|a| a.x - dir * a.size);
+        // a shooter right behind the front unit can always fire past it, however big it is (user request: nobody
+        // behind a Field Artillery or Mech Walker could); smaller bodies already leave enough range
+        let mut ahead = army[..i].iter().filter(|a| !a.kind.look.flies());
+        let past = match (ahead.next(), ahead.next()) {
+            (Some(a), None) => 2. * a.size + GAP + 12.,
+            _ => 0.,
+        };
         let f = &mut army[i];
         let front = f.x + dir * f.size;
         let gap = match back_ahead {
@@ -287,7 +294,7 @@ fn step_line(army: &mut [Fighter], foes: &[Fighter], dir: f32, dt: f32, hold: Op
         } else if f.kind.shot == Shot::Melee {
             foe.filter(|e| reach(e) <= f.kind.range)
         } else {
-            foe.filter(|e| reach(e) <= f.kind.range).or_else(|| foes.iter().find(|e| e.kind.look.flies() && reach(e).abs() <= f.kind.range))
+            foe.filter(|e| reach(e) <= f.kind.range.max(past)).or_else(|| foes.iter().find(|e| e.kind.look.flies() && reach(e).abs() <= f.kind.range))
         }
         .map(|e| (Target::Id(e.id), e.x));
         f.cd -= dt;
@@ -3651,6 +3658,29 @@ mod tests {
             g.towers.push(Tower::new(g.track.pos(front * 0.5), 0, 0));
             assert_eq!(g.hold_line(), front, "{}", MAPS[map].name);
             assert!(front < g.doorway(), "{}: clear of the camp", MAPS[map].name);
+        }
+    }
+
+    #[test]
+    fn the_shooter_behind_any_front_unit_can_fire() {
+        // troops packed at the Divide, a goblin walks up to them: the second in line hits it, whoever stands in front
+        for era in 0..KINDS.len() {
+            for lead in KINDS[era].iter().filter(|k| !k.look.flies()) {
+                for shooter in KINDS[era].iter().filter(|k| !k.look.flies() && k.shot != Shot::Melee) {
+                    let mut army = vec![Fighter::new(1, lead, 600.)];
+                    army.push(Fighter::new(2, shooter, 600. - lead.size - GAP - shooter.size));
+                    let hold: Vec<f32> = army.iter().map(|a| a.x).collect();
+                    let mut foes = vec![Fighter::new(3, &KINDS[era][1], 800.)];
+                    let mut fired = false;
+                    for _ in 0..900 {
+                        let mut out = vec![];
+                        step_line(&mut army, &foes, 1., 1. / 30., Some(&hold), &mut out);
+                        fired |= out.iter().any(|a| a.from < 600. - lead.size);
+                        step_side(&mut foes, &army, -1., 1. / 30., &mut vec![]);
+                    }
+                    assert!(fired, "{} behind {}", shooter.name, lead.name);
+                }
+            }
         }
     }
 
