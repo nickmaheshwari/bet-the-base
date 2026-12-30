@@ -23,6 +23,7 @@ pub enum Key {
     Blight(u8),        // the goblins' half: cell of the goblin prop sheet
     Legend(HeroKind),  // one frame per pose, in sheet order (`legend_frames` says which plays when)
     CriticalMass,
+    Meteor,
     Terrain,
     AutumnGround, // the Autumn style's own painted ground (autumn_ground.png, from autumn_terrain.jpeg)
     Landmarks,
@@ -425,6 +426,7 @@ pub fn load() {
         (Key::Legend(HeroKind::Capone), strip!("al_capone"), 1.15),
         (Key::Legend(HeroKind::Oppenheimer), strip!("oppenheimer"), 1.15),
         (Key::CriticalMass, strip!("critical_mass"), 1.),
+        (Key::Meteor, strip!("meteor_effect"), 1.),
         (Key::Legend(HeroKind::Florence), strip!("florence_nightingale"), 1.15),
         (Key::Legend(HeroKind::Bonnie), strip!("bonnie_parker"), 1.15),
         (Key::Legend(HeroKind::Nova), strip!("nova"), 1.15),
@@ -828,6 +830,17 @@ fn legend_frames(kind: HeroKind, frames: usize) -> (usize, &'static [usize], usi
         (_, 10) => (0, &[1, 2, 3, 4], 5, 6, 8),
         _ => (0, &[0], 0, 0, 0),
     }
+}
+
+/// Draws a flight or impact frame around its shared rock or ground anchor
+pub fn draw_meteor(at: Vec2, height: f32, frame: usize, flying: bool, fade: f32) -> bool {
+    with_sheet(Key::Meteor, |sh, _| {
+        let width = height * sh.tex.width() / sh.frames / sh.tex.height();
+        let anchor = if flying { vec2(0.69, 0.69) } else { vec2(0.5, 0.85) };
+        let x = at.x + (0.5 - anchor.x) * width;
+        let gy = at.y + (1. - anchor.y) * height;
+        blit(sh, frame.min(11) as f32, x, gy, height, false, Color { a: fade, ..WHITE }, 0.);
+    }).is_some()
 }
 
 /// Draws the falling bomb or one of the seven painted blast frames

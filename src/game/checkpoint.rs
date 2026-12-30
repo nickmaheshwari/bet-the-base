@@ -57,6 +57,7 @@ impl Game {
             || g.queue.iter().any(|&(i, _)| (3..THIEF_K).contains(&i) || i > RAM_K)
             || g.training.iter().any(|&(era, i, _)| era > LAST_AGE || i >= KINDS[era].len())
             || g.horde_queue.iter().any(|&(era, delay)| era > LAST_AGE || !delay.is_finite() || delay < 0.)
+            || g.meteors.iter().any(|m| !m.at.is_finite() || !m.t.is_finite() || m.t < 0. || !m.dmg.is_finite() || m.dmg < 0.)
             || g.towers.iter().any(|t| t.def >= TOWERS.len() || t.mode >= MODES.len() || t.tiers.iter().any(|&v| v > 3))
             || !g.casino.valid_checkpoint()
         {
@@ -101,6 +102,48 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meteor_hits_on_contact_once_and_survives_reload() {
+        let mut save = Save::default();
+        let mut g = Game::new(0, &save);
+        g.prizes = vec![Prize::Meteor, Prize::Meteor];
+        g.aiming = true;
+        g.spawn_troop(0, 1);
+        let allied_hp = g.units[0].hp;
+        for x in [300., 320., g.track.len() - 100.] {
+            g.spawn_enemy(0, false);
+            let e = g.enemies.last_mut().unwrap();
+            e.x = x;
+            e.hp = 5000.;
+            e.max_hp = e.hp;
+        }
+        g.meteor(g.track.pos(310.));
+        assert_eq!(g.prizes, vec![Prize::Meteor]);
+        assert!(!g.aiming);
+        g.update_meteors(0.3);
+        assert!(g.enemies.iter().all(|e| e.hp == 5000.));
+        assert!(!g.meteors[0].hit);
+        let dmg = g.meteors[0].dmg;
+        save.run = Some(serde_json::to_string(&g).unwrap());
+        let mut loaded = Game::resume(&save).unwrap();
+        loaded.update_meteors(METEOR_FLIGHT - 0.3 + 0.01);
+        assert!(loaded.meteors[0].hit);
+        assert_eq!(loaded.enemies[0].hp, 5000. - dmg);
+        assert_eq!(loaded.enemies[1].hp, 5000. - dmg);
+        assert_eq!(loaded.enemies[2].hp, 5000.);
+        assert_eq!(loaded.units[0].hp, allied_hp);
+        save.run = Some(serde_json::to_string(&loaded).unwrap());
+        let mut loaded = Game::resume(&save).unwrap();
+        loaded.update_meteors(0.3);
+        assert_eq!(loaded.enemies[0].hp, 5000. - dmg);
+        loaded.update_meteors(METEOR_FLIGHT + METEOR_IMPACT);
+        assert!(loaded.meteors.is_empty());
+        let mut old = serde_json::to_value(&g).unwrap();
+        old.as_object_mut().unwrap().remove("meteors");
+        save.run = Some(old.to_string());
+        assert!(Game::resume(&save).unwrap().meteors.is_empty());
+    }
 
     #[test]
     fn replacement_vips_keep_old_unlocks_units_prizes_and_owned_counts() {
