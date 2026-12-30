@@ -1,7 +1,7 @@
 //! Front end: title screen -> main menu -> map select / Cash In Chips (permanent perks) / Shop (soon).
 use crate::game::Game;
 use crate::gfx::*;
-use crate::leaderboard::{self, Entry};
+use crate::leaderboard::{self, Entry, Period};
 use crate::net::Pending;
 use crate::maps::{draw_prop, tables, Track, MAPS};
 use crate::save::{Save, PERKS};
@@ -48,6 +48,18 @@ fn shelf_maps(shelf: usize) -> Vec<usize> {
     maps
 }
 
+/// The Leaderboard page's maps, in the same order as the map select.
+fn board_maps() -> Vec<usize> {
+    (0..SHELVES.len()).flat_map(shelf_maps).collect()
+}
+
+/// The board the Leaderboard page opens on: the map you've got furthest on, or the first one.
+fn home_board(best: &[u32]) -> usize {
+    let wave = |map: usize| best.get(map).copied().unwrap_or(0);
+    let maps = board_maps();
+    (0..maps.len()).rev().max_by_key(|&i| wave(maps[i])).unwrap_or(0)
+}
+
 pub struct Menu {
     shelf: usize,
     map_page: usize,
@@ -56,7 +68,9 @@ pub struct Menu {
     page: Page,
     next: Option<Page>,
     resume: Option<Box<Game>>,
-    board_map: usize,                                 // the Leaderboard page's map, as an index into `tables()`
+    board_map: usize,                                 // the Leaderboard page's map, as an index into `board_maps()`
+    period: Period,                                   // ... and whether it shows today, this week or all time
+    since: Option<String>,                            // the date the scores asked for start from
     board: Option<Pending>,                           // its scores, on their way
     rows: Option<Result<Vec<Entry>, String>>,         // ... and once they're back
     editing: Option<String>,                          // the player's name while they're changing it
@@ -64,7 +78,7 @@ pub struct Menu {
 
 impl Menu {
     pub fn new(page: Page, save: &Save) -> Self {
-        Menu { shelf: 0, map_page: 0, previews: vec![], time: 0., page, next: None, resume: Game::resume(save), board_map: 0, board: None, rows: None, editing: None }
+        Menu { shelf: 0, map_page: 0, previews: vec![], time: 0., page, next: None, resume: Game::resume(save), board_map: 0, period: Period::AllTime, since: None, board: None, rows: None, editing: None }
     }
 
     pub fn frame(&mut self, save: &mut Save, m: Vec2, dt: f32) -> Option<Box<Game>> {
@@ -255,6 +269,7 @@ impl Menu {
         let half = (w - 12.) / 2.;
         if button(Rect::new(x, y, half, h), "Leaderboard", true, m, TEAL, CREAM, 28.) {
             (self.board, self.rows, self.editing) = (None, None, None);
+            self.board_map = home_board(&save.best);
             self.go(Page::Leaders);
         }
         if button(Rect::new(x + half + 12., y, half, h), "Settings", true, m, rgb(120, 28, 48), CREAM, 28.) {
@@ -343,13 +358,13 @@ impl Menu {
         chosen
     }
 
-    /// The online leaderboard: each player's best run on one map at a time, and the name they post under.
+    /// The online leaderboard: each player's best run on one map at a time, today, this week or ever, and the name they post under.
     fn leaders_page(&mut self, save: &mut Save, m: Vec2) {
         self.header("Leaderboard", save, m);
-        let maps = tables();
+        let maps = board_maps();
         let map = maps[self.board_map % maps.len()];
         // pick the map
-        let y = 112.;
+        let y = 100.;
         for (dx, step, label) in [(-300., maps.len() - 1, "<"), (252., 1, ">")] {
             if button(Rect::new(W / 2. + dx, y, 48., 44.), label, true, m, PILL, CREAM, 26.) {
                 self.board_map = (self.board_map + step) % maps.len();
@@ -357,18 +372,34 @@ impl Menu {
             }
         }
         title_c(MAPS[map].name, W / 2., y + 28., 28., GOLD_C);
-        text_c(MAPS[map].difficulty, W / 2., y + 48., 15., alpha(CREAM, 0.7));
+        text_c(&format!("{}  ·  map {} of {}", MAPS[map].difficulty, self.board_map % maps.len() + 1, maps.len()), W / 2., y + 48., 15., alpha(CREAM, 0.7));
+        // today, this week or all time
+        for (i, p) in Period::ALL.into_iter().enumerate() {
+            let on = p == self.period;
+            let r = Rect::new(W / 2. - 330. + i as f32 * 224., y + 60., 212., 36.);
+            if button(r, p.name(), true, m, if on { GOLD_C } else { PILL }, if on { DARK } else { CREAM }, 20.) && !on {
+                self.period = p;
+                (self.board, self.rows) = (None, None);
+            }
+        }
+        let now = miniquad::date::now();
+        let since = self.period.since(now);
+        if since != self.since {
+            // another board, or midnight passed while this one was open
+            self.since = since;
+            (self.board, self.rows) = (None, None);
+        }
 
         // ask for the scores, and read them once they're back
         if leaderboard::enabled() && self.board.is_none() && self.rows.is_none() {
-            self.board = Some(leaderboard::fetch(map));
+            self.board = Some(leaderboard::fetch(map, self.since.as_deref()));
         }
         if let Some(reply) = self.board.as_mut().and_then(|p| p.poll().cloned()) {
             self.rows = Some(reply.and_then(|json| leaderboard::best_per_player(&json)));
             self.board = None;
         }
 
-        let (tx, ty, tw) = (W / 2. - 330., 178., 660.);
+        let (tx, ty, tw) = (W / 2. - 330., 208., 660.);
         panel(tx, ty, tw, 50. + leaderboard::TOP as f32 * 34., 14., rgb(70, 15, 32));
         for (label, cx, right) in [("#", tx + 34., false), ("Player", tx + 80., false), ("Wave", tx + tw - 150., true), ("Kills", tx + tw - 30., true)] {
             if right { text_r(label, cx, ty + 32., 17., GOLD_C); } else { text_at(label, cx, ty + 32., 17., GOLD_C); }
@@ -383,7 +414,11 @@ impl Menu {
                     self.rows = None;
                 }
             }
-            Some(Ok(rows)) if rows.is_empty() => note("No scores on this map yet. Be the first!"),
+            Some(Ok(rows)) if rows.is_empty() => note(match self.period {
+                Period::Today => "No scores on this map today. Be the first!",
+                Period::Week => "No scores on this map this week. Be the first!",
+                Period::AllTime => "No scores on this map yet. Be the first!",
+            }),
             Some(Ok(rows)) => {
                 for (i, e) in rows.iter().enumerate() {
                     let ry = ty + 50. + i as f32 * 34.;
@@ -434,7 +469,8 @@ impl Menu {
                 }
             }
         }
-        text_c("New names show on your next runs.", W / 2., by + 40., 14., alpha(CREAM, 0.6));
+        let resets = self.period.resets_in(now).map(|t| format!("This board starts over in {t}.  ")).unwrap_or_default();
+        text_c(&format!("{resets}New names show on your next runs."), W / 2., by + 40., 14., alpha(CREAM, 0.6));
     }
 
     fn perks_page(&mut self, save: &mut Save, m: Vec2) {
@@ -471,6 +507,17 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_leaderboard_opens_on_your_best_map() {
+        let maps = board_maps();
+        assert_eq!(maps.len(), tables().len());
+        assert_eq!(MAPS[maps[0]].name, "Coyote Switch", "the map select's order");
+        let mut best = vec![0; MAPS.len()];
+        assert_eq!(home_board(&best), 0, "nothing played yet: the first map");
+        (best[maps[3]], best[maps[9]]) = (12, 30);
+        assert_eq!(home_board(&best), 9);
+    }
 
     #[test]
     fn every_table_is_selectable_once() {
