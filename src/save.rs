@@ -1,5 +1,7 @@
 //! Permanent progress and one versioned run checkpoint in the same save slot
 use crate::maps::MAP_COUNT;
+use crate::unlocks::LIVES;
+use std::collections::BTreeSet;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
@@ -34,6 +36,8 @@ pub struct Save {
     pub tutorial_done: bool, // the first-run tutorial has been seen (Settings can replay it)
     pub player: String, // random leaderboard id (`leaderboard::new_player_id`), set on first launch
     pub name: String,   // leaderboard display name
+    pub unlocked: BTreeSet<String>, // permanent unlocks earned (`unlocks::Item::id`)
+    pub life: [u64; LIVES], // lifetime counts the unlock goals use (`unlocks::Life`)
 }
 
 /// Starting volumes (music, sound effects, battle): the music is meant to sit quietly underneath.
@@ -42,7 +46,7 @@ pub const DEFAULT_VOLUME: [u8; 4] = [25, 80, 70, 100];
 
 impl Default for Save {
     fn default() -> Self {
-        Save { chips: 0, perks: [0; 8], best: [0; MAP_COUNT], runs: 0, run: None, failed: false, volume: DEFAULT_VOLUME, tutorial_done: false, player: String::new(), name: String::new() }
+        Save { chips: 0, perks: [0; 8], best: [0; MAP_COUNT], runs: 0, run: None, failed: false, volume: DEFAULT_VOLUME, tutorial_done: false, player: String::new(), name: String::new(), unlocked: BTreeSet::new(), life: [0; LIVES] }
     }
 }
 
@@ -69,6 +73,12 @@ extern "C" {
 }
 
 impl Save {
+    /// Everything unlocked (the balance bot plays with the full roster).
+    #[cfg(test)]
+    pub fn everything() -> Self {
+        Save { unlocked: crate::unlocks::UNLOCKS.iter().map(|u| u.item.id()).collect(), ..Save::default() }
+    }
+
     pub fn cost(&self, i: usize) -> i64 {
         (PERKS[i].base * 1.6f64.powi(self.perks[i] as i32)).round() as i64
     }
@@ -115,6 +125,12 @@ impl Save {
         for (i, b) in self.best.iter().enumerate() {
             s += &format!("best{i}={b}\n");
         }
+        for u in &self.unlocked {
+            s += &format!("unlock={u}\n");
+        }
+        for (i, n) in self.life.iter().enumerate() {
+            s += &format!("life{i}={n}\n");
+        }
         if let Some(run) = &self.run {
             s.push_str("run_v1=");
             s.push_str(run);
@@ -135,11 +151,14 @@ impl Save {
                 "player" => s.player = v.to_owned(),
                 "name" => s.name = crate::leaderboard::clean_name(v),
                 "run_v1" => s.run = Some(v.to_owned()),
+                "unlock" => _ = s.unlocked.insert(v.to_owned()),
                 _ => {
                     if let Some(i) = idx("volume").filter(|&i| i < s.volume.len()) {
                         s.volume[i] = v.parse::<u8>().unwrap_or(DEFAULT_VOLUME[i]).min(100);
                     } else if let Some(i) = idx("perk").filter(|&i| i < s.perks.len()) {
                         s.perks[i] = v.parse::<u8>().unwrap_or(0).min(PERKS[i].max);
+                    } else if let Some(i) = idx("life").filter(|&i| i < LIVES) {
+                        s.life[i] = v.parse().unwrap_or(0);
                     } else if let Some(i) = idx("best").filter(|&i| i < s.best.len()) {
                         s.best[i] = v.parse().unwrap_or(0);
                     }
@@ -205,6 +224,8 @@ mod tests {
         s.tutorial_done = true;
         assert!(old.best[3..].iter().all(|&b| b == 0));
         s.best = std::array::from_fn(|i| i as u32 + 1);
+        s.unlocked = ["role2".to_owned(), "tower:Cold Deck".to_owned()].into();
+        s.life = [5, 4, 3, 2, 1];
         assert_eq!(Save::from_text(&s.to_text()), s);
         let g = Save::from_text("chips=abc\nperk3=99\nbest999=5\nnonsense\n");
         assert_eq!(g.chips, 0);

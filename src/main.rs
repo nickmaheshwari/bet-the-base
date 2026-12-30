@@ -14,6 +14,7 @@ mod sfx;
 mod sprites;
 mod towers;
 mod units;
+mod unlocks;
 
 use game::{Exit, Game};
 use macroquad::prelude::*;

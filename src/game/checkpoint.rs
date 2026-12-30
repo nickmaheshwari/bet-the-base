@@ -46,7 +46,7 @@ impl Game {
     pub fn resume(save: &Save) -> Option<Box<Self>> {
         let mut g: Box<Game> = serde_json::from_str(save.run.as_deref()?).ok()?;
         let map = MAPS.get(g.map)?;
-        if g.age > LAST_AGE || g.hp <= 0. || ![1, 2, 3, 5].contains(&g.speed)
+        if g.age > LAST_AGE || g.hp <= 0. || ![1, 2, 3, 5, 10].contains(&g.speed)
             || g.queue.iter().any(|&(i, _)| (3..THIEF_K).contains(&i) || i > RAM_K)
             || g.training.iter().any(|&(era, i, _)| era > LAST_AGE || i >= KINDS[era].len())
             || g.horde_queue.iter().any(|&(era, delay)| era > LAST_AGE || !delay.is_finite() || delay < 0.)
@@ -57,6 +57,7 @@ impl Game {
         }
         g.track = Track::new(map, g.map as u64 + 1);
         g.best_before = save.best[g.map];
+        (g.unlocked, g.life) = (save.unlocked.clone(), save.life);
         g.sort_legends();
         g.casino.reopen();
         Some(g)

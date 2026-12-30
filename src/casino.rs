@@ -8,6 +8,7 @@ use std::f32::consts::{PI, TAU};
 
 mod big;
 use big::Spot;
+use crate::unlocks::Bet;
 
 const X0: f32 = 646.;
 const Y0: f32 = 482.;
@@ -33,8 +34,8 @@ impl Prize {
             Prize::Squad => "FREE SQUAD!",
             Prize::Upgrade => "FREE UPGRADE!",
             Prize::Meteor => "METEOR!",
-            Prize::Hero(_) => "NEW LEGEND!",
-            Prize::Power(_) => "LEGEND ABILITY READY!",
+            Prize::Hero(_) => "FREE VIP!",
+            Prize::Power(_) => "VIP ABILITY READY!",
         }
     }
 }
@@ -90,13 +91,7 @@ enum Tab { Slots, Blackjack, Roulette }
 pub enum Pick { Red, Black, Zero }
 
 /// Total return multiplier. Uniform reels -> ~93.6% RTP.
-const STAR: usize = 4; // the slot symbol whose triple unlocks a legend
-
-/// Chance a spin is turned into three stars, growing with spins since the last three stars
-/// so every player gets legends eventually (on top of the natural 1-in-125).
-pub fn star_pity(spins: u32) -> f32 {
-    (spins as f32 * 0.006).min(0.6)
-}
+const STAR: usize = 4; // the slot symbol whose triple brings a free VIP (1 in 125; VIP Points are the sure way)
 
 /// Poker chip denominations, largest first: (value, colour).
 pub const CHIPS: [(i32, Color); 7] = [
@@ -400,7 +395,6 @@ pub struct Casino {
     pub heat: f32, // 0..1, boosts Slot Machine towers and prize odds
     fire_t: f32,   // seconds of double damage left (a full heat bar sets it, then the bar empties)
     pending: Option<Prize>, // what the bet in play can drop if it wins
-    star_spins: u32,        // slot spins since the last three stars (see `star_pity`)
     prizes: Vec<Prize>,     // dropped, waiting for the game to take them
     cold_t: f32,   // seconds since the last bet settled
     #[serde(skip)]
@@ -419,6 +413,10 @@ pub struct Casino {
     pops: Vec<(Vec2, String, f32)>, // "+X" winnings floating up from a splash: (spot, text, seconds left)
     #[serde(skip)]
     flash_warn: f32, // 1 -> 0: the message bar flashes red behind a warning (e.g. SPIN below the minimum)
+    #[serde(skip)]
+    note: Bet, // what the bet in play did, filled in when its result is decided
+    #[serde(skip)]
+    pub settled: Vec<Bet>, // bets finished since the game last looked (it counts them towards unlocks)
 }
 
 /// Where the casino panel's parts go: the compact panel beside the shop, or (enlarged) the whole bottom strip.
@@ -454,10 +452,10 @@ impl Casino {
 
     pub fn new() -> Self {
         Casino {
-            tab: Tab::Slots, bet: 0, star_spins: 0, pick: Pick::Red, clock: 0., spin_t: 0., spin_start: 0., spin_win: 0, spin_bet: 0,
+            tab: Tab::Slots, bet: 0, pick: Pick::Red, clock: 0., spin_t: 0., spin_start: 0., spin_win: 0, spin_bet: 0,
             reel_pos: [0.; 3], reel_from: [0.; 3], reel_to: [0.; 3], reels: [0, 2, 3], rot: 0., ball_rel: 0.5 * TAU / 37.,
             ball_from: 0., ball_target: 0.5 * TAU / 37., wheel: 0, history: vec![], hands: vec![], dealer: vec![], turn: 0,
-            reveal_at: 0., settle: None, msg: "Big wins drop free prizes!".into(), flash: 0., banner: None, coins: vec![], won: false, heat: 0., fire_t: 0., cold_t: 0., pending: None, prizes: vec![], big: false, lines: [false, true, false, false, false], lever_t: 0., board: vec![], grow: 0., seats: 1, splash: vec![], pops: vec![], flash_warn: 0.,
+            reveal_at: 0., settle: None, msg: "Big wins drop free prizes!".into(), flash: 0., banner: None, coins: vec![], won: false, heat: 0., fire_t: 0., cold_t: 0., pending: None, prizes: vec![], big: false, lines: [false, true, false, false, false], lever_t: 0., board: vec![], grow: 0., seats: 1, splash: vec![], pops: vec![], flash_warn: 0., note: Bet::default(), settled: vec![],
         }
     }
 
@@ -517,6 +515,8 @@ impl Casino {
         let dropped = candidate.filter(|c| matches!(c, Prize::Hero(_)) || win > bet && rand::gen_range(0., 1.) < prize_chance(bet, bank, self.heat));
         self.heat = heat_after(self.heat, bet, bank, win);
         self.cold_t = 0.;
+        let note = std::mem::take(&mut self.note);
+        self.settled.push(Bet { stake: bet, ret: win, bank, fire: self.heat >= 1., ..note });
         *gold += win; // the bet stays as it was for the next round (MIN drops it back)
         self.msg = format!("{prefix}{}", result_msg(win, bet));
         self.won = win > bet;
@@ -546,7 +546,7 @@ impl Casino {
         if let Some(p) = dropped {
             self.prizes.push(p);
             self.banner = Some((p.name().into(), 2.2));
-            self.msg = format!("Prize: {}", p.name().trim_end_matches('!').to_lowercase());
+            self.msg = format!("Prize: {}", p.name().trim_end_matches('!').to_lowercase().replace("vip", "VIP"));
         }
         if self.heat >= 1. {
             // a full heat bar sets everything on fire: double damage for a while, then it starts over
@@ -920,13 +920,9 @@ impl Casino {
             tri(vec2(x - d * 6., ly - 7.), vec2(x - d * 6., ly + 7.), vec2(x + d * 4., ly), GOLD_C);
         }
         panel(l.cx, Y0 + 160., l.cw, 20., 10., GOLD_C);
-        text_c("Pair 1x  ·  Triple 8x  ·  777 pays 25x  ·  3 stars: LEGEND", l.cx + l.cw / 2., Y0 + 175.5, 14., DARK);
+        text_c("Pair 1x  ·  Triple 8x  ·  777 pays 25x  ·  3 stars: VIP", l.cx + l.cw / 2., Y0 + 175.5, 14., DARK);
         if big_button(action, "SPIN", "Space bar", can_bet, m, self.clock) || (can_bet && is_key_pressed(KeyCode::Space)) {
             self.reels = [rand::gen_range(0, 5), rand::gen_range(0, 5), rand::gen_range(0, 5)];
-            if rand::gen_range(0., 1.) < star_pity(self.star_spins) {
-                self.reels = [STAR; 3];
-            }
-            self.star_spins = if self.reels == [STAR; 3] { 0 } else { self.star_spins + 1 };
             self.pending = slot_prize(self.reels);
             for i in 0..3 {
                 let from = self.reel_pos[i];
@@ -938,6 +934,7 @@ impl Casino {
                 self.reel_to[i] = to;
             }
             let win = self.bet * slot_payout(self.reels);
+            self.note = Bet { game: 0, lines: if win > 0 { 0b10 } else { 0 }, stars: self.reels == [STAR; 3], ..Bet::default() }; // the middle line
             self.start_spin(gold, self.bet, win, REEL_STOP[2]);
         }
     }
@@ -972,6 +969,7 @@ impl Casino {
             self.ball_target = (slot as f32 + 0.5) * step;
             self.ball_from = self.ball_target + 5. * TAU;
             let win = self.bet * roulette_payout(self.pick, self.wheel);
+            self.note = Bet { game: 2, straight: self.pick == Pick::Zero && self.wheel == 0, ..Bet::default() };
             self.start_spin(gold, self.bet, win, WHEEL_SPIN);
         }
     }
@@ -1249,8 +1247,10 @@ impl Casino {
         let (mut stake, mut win) = (0, 0);
         let (l, (_, hw)) = (self.lay(), self.hand_slots(self.hands.len()));
         self.splash.clear();
+        self.note = Bet { game: 1, ..Bet::default() };
         for (i, h) in self.hands.iter().enumerate() {
             let payout = blackjack_payout(&ranks(&h.cards), &dealer, h.stake, h.split);
+            self.note.hands.push((payout > h.stake, payout < h.stake, natural(h) && payout > h.stake, h.value()));
             if h.stake > self.bet && payout > h.stake {
                 self.pending = Some(Prize::Upgrade);
             }
@@ -1278,7 +1278,6 @@ mod tests {
         assert_eq!(slot_prize([2, 2, 2]), Some(Prize::Squad));
         assert_eq!(slot_prize([4, 4, 4]), Some(Prize::Hero(0)));
         assert_eq!(slot_payout([4, 4, 4]), 1, "stars return the bet, the legend is the prize");
-        assert!(star_pity(0) == 0. && star_pity(100) > star_pity(10), "three stars get likelier with every spin");
         let mut c = Casino::new();
         let mut gold = 40; // 50 before a 10 bet
         c.bet = 10;

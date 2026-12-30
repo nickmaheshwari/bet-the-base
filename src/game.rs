@@ -8,6 +8,7 @@ use crate::maps::{draw_prop, Biome, Prop, PropKind, Track, MAPS, ROAD_W};
 use crate::save::{chips_for, Boosts, Save};
 use crate::sprites;
 use crate::towers::{self, draw_tower, farm_roll, sprite_frame, Fire, Tower, CARD_SHARK, CROUPIER, GUNSLINGER, JESTER, LADY_LUCK, MOBSTER, MODES, ORACLE, PIT_BOSS, POP, ROBO_DEALER, SHOWGIRL, TOWERS};
+use crate::unlocks::{self, Feat, Item, Life, UNLOCKS};
 use crate::units::{draw_fallen, draw_figure, horde_rider_scale, Kind, Look, Shot, BATTERING_RAM, BAT_RIDER, HORDE_RIDER, KINDS, LEGEND, SABOTEUR, THIEF, TROLL, TROLL_BOSS, WARCHIEF};
 use macroquad::camera::Camera;
 use macroquad::prelude::*;
@@ -70,6 +71,15 @@ fn tower_order() -> Vec<usize> {
     let mut order: Vec<usize> = (0..TOWERS.len()).collect();
     order.sort_by_key(|&i| (TOWERS[i].unlock, TOWERS[i].cost));
     order
+}
+
+impl Game {
+    /// The Towers tab's cards: unlocked towers first, each group in shop order.
+    fn tower_cards(&self) -> Vec<usize> {
+        let mut order = tower_order();
+        order.sort_by_key(|&i| !self.has(Item::Tower(i))); // stable
+        order
+    }
 }
 
 /// Compact number for tight labels: 9500, 41k, 175k, 1.1M.
@@ -186,10 +196,60 @@ fn unique_count(u: &(usize, &Kind, u32, u32, usize, &str), w: u32) -> usize {
     if w < u.2 { 0 } else { (1 + ((w - u.2) / u.3) as usize).min(u.4) }
 }
 
+/// Special rounds (user request, like BTD's all-camo rounds): two waves in every ten made almost entirely of one
+/// goblin type, announced in the break before. (round, warning title, what's coming, earliest wave)
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Special { Heist, Sabotage, AirRaid, Stampede, TrollMarch, Siege }
+const SPECIALS: [(Special, &str, &str, u32); 6] = [
+    (Special::Heist, "HEIST", "Next wave is all Thieves. Only troops can stop them!", 13),
+    (Special::Stampede, "STAMPEDE", "Next wave is twice as many goblins at half health.", 13),
+    (Special::Sabotage, "SABOTAGE", "Next wave is mostly Saboteurs. Spread your towers out!", 17),
+    (Special::AirRaid, "AIR RAID", "Next wave is all Bat Riders. Towers and ranged troops hit them.", 17),
+    (Special::TrollMarch, "TROLL MARCH", "Next wave is all Trolls.", 23),
+    (Special::Siege, "SIEGE", "Next wave is Battering Rams and Trolls. Guard the door!", 33),
+];
+
+fn special_wave(w: u32) -> bool {
+    w >= 13 && (w % 10 == 3 || w % 10 == 7) // never a boss wave
+}
+
+/// Wave `w`'s special round, if it is one: the open types take turns, never the same twice in a row.
+pub fn special_round(w: u32) -> Option<Special> {
+    if !special_wave(w) {
+        return None;
+    }
+    let open: Vec<Special> = SPECIALS.iter().filter(|s| s.3 <= w).map(|s| s.0).collect();
+    let n = (13..w).filter(|&p| special_wave(p)).count();
+    let prev = (13..w).rev().find(|&p| special_wave(p)).and_then(special_round);
+    let pick = open[n % open.len()];
+    Some(if Some(pick) == prev { open[(n + 1) % open.len()] } else { pick })
+}
+
+/// A special round's goblins: mostly the one type, with a few basic goblins in the Heist and Sabotage.
+fn special_plan(s: Special, n: usize, mut r: impl FnMut() -> f32) -> Vec<(usize, bool)> {
+    let (main, cover): (Vec<usize>, usize) = match s {
+        Special::Heist => (vec![THIEF_K; n / 3], n / 6),
+        Special::Sabotage => (vec![SABOTEUR_K; n / 3], n / 3),
+        Special::AirRaid => (vec![BAT_K; n / 2], 0),
+        Special::Stampede => (vec![], 2 * n), // `spawn_enemy` halves their health
+        Special::TrollMarch => (vec![TROLL_K; n / 5], 0),
+        Special::Siege => ([vec![RAM_K; n / 10], vec![TROLL_K; n / 6]].concat(), 0),
+    };
+    let mut q: Vec<(usize, bool)> = vec![(0, false); cover];
+    for k in main {
+        let at = (r() * q.len() as f32) as usize;
+        q.insert(at.min(q.len()), (k, false));
+    }
+    q
+}
+
 /// Wave composition as (kind index, boss?), in spawn order. Kind 0-2 = the goblin age's troops,
 /// the `*_K` codes = goblin-only creatures (`UNIQUES`).
 pub fn wave_plan(w: u32, mut r: impl FnMut() -> f32) -> Vec<(usize, bool)> {
     let n = 6 + (w as f32 * 1.4) as usize;
+    if let Some(s) = special_round(w) {
+        return special_plan(s, n, r);
+    }
     let heavy = (w as f32 - 3.).max(0.) * 0.014; // no heavies in the opening waves
     let heavy = heavy.min(0.3);
     let mid = (0.2 + w as f32 * 0.015).min(0.45);
@@ -405,14 +465,14 @@ fn troop_desc(look: Look) -> &'static str {
     }
 }
 
-/// Dark veil + padlock + "Unlocks in <age>" over a shop card that isn't available yet.
-fn locked_overlay(r: Rect, y: f32, age: usize) {
+/// Dark veil + padlock + the unlock's name over a shop card that isn't unlocked yet (the (i) says how).
+fn locked_overlay(r: Rect, y: f32, name: &str) {
     let cx = r.x + r.w / 2.;
     rrect(r.x, y, r.w, r.h, 10., Color::new(0.12, 0.06, 0.1, 0.68));
     draw_circle_lines(cx, y + 80., 8., 3., CREAM);
     panel(cx - 11., y + 80., 22., 18., 3., GOLD_C);
-    text_c("Unlocks in", cx, y + 122., 13., CREAM);
-    text_c(AGES[age], cx, y + 138., 15., GOLD_C);
+    text_c("Unlock with", cx, y + 122., 13., CREAM);
+    text_c(name, cx, y + 138., (15. * ((r.w - 8.) / text_w(name, 15.)).min(1.)).floor(), GOLD_C);
 }
 
 /// Shelf icon for a casino prize.
@@ -563,6 +623,18 @@ pub struct Game {
     #[serde(skip)]
     drag: Option<u32>,          // id of a troop being dragged to a new spot in the line (between rounds)
     new_hero: bool,             // a legend was unlocked since the Legends tab was last opened
+    #[serde(default)]
+    feats: unlocks::Run, // this run's progress towards the permanent unlocks
+    #[serde(skip)]
+    unlocked: std::collections::BTreeSet<String>, // permanent unlocks (a copy of the save's)
+    #[serde(skip)]
+    life: [u64; unlocks::LIVES], // lifetime counts (a copy of the save's)
+    #[serde(default)]
+    vip_points: i64, // earned by betting (the gold wagered), spent summoning VIPs
+    #[serde(default)]
+    summons: u32, // VIPs summoned with points this run (each costs more)
+    #[serde(skip)]
+    toasts: Vec<(String, String, f32)>, // "NEW TOWER UNLOCKED" banners: (title, line, seconds shown)
     #[serde(skip)]
     scroll: f32, // how far the Towers / Legends card row is scrolled, in pixels (it eases towards `scroll_to`)
     #[serde(skip)]
@@ -596,7 +668,7 @@ impl Game {
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
             towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(), horde_queue: vec![],
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, fast_forward: false, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
-            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, tour_t: 0., tour_guided: false, art_for: None, drag: None, auto_start: false, new_hero: false, scroll: 0., scroll_to: 0., swipe: None, tap: None,
+            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, tour_t: 0., tour_guided: false, art_for: None, drag: None, auto_start: false, new_hero: false, feats: unlocks::Run::default(), unlocked: save.unlocked.clone(), life: save.life, vip_points: 0, summons: 0, toasts: vec![], scroll: 0., scroll_to: 0., swipe: None, tap: None,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
             save_timer: 0.,
         }
@@ -674,8 +746,9 @@ impl Game {
     /// Pays for a troop and queues it; it walks out once trained.
     fn buy_troop(&mut self, i: usize) {
         let cost = self.troop_price(KINDS[self.age][i].cost);
-        if self.gold >= cost && self.training.len() < QUEUE_MAX {
+        if self.has(Item::Role(i)) && self.gold >= cost && self.training.len() < QUEUE_MAX {
             self.gold -= cost;
+            self.feats.troops += 1;
             self.training.push((self.age, i, cost));
             sfx::play(Sfx::Buy);
         } else {
@@ -906,7 +979,7 @@ impl Game {
     }
 
     fn choose_tower(&mut self, i: usize) {
-        if TOWERS[i].unlock <= self.age {
+        if self.has(Item::Tower(i)) { // unlocked towers ignore eras (user request)
             self.placing = if self.placing == Some(i) { None } else { Some(i) };
             self.selected = None;
         }
@@ -949,6 +1022,9 @@ impl Game {
 
     fn start_wave(&mut self) {
         self.wave += 1;
+        if self.wave >= 30 && matches!(MAPS[self.map].difficulty, "Hard" | "Expert") {
+            self.feats.feat(Feat::PirateQueen);
+        }
         sfx::play(Sfx::WaveStart);
         // a fresh (or rebuilt) camp, tougher each wave and era
         self.camp_max = CAMP_HP * era_mul(goblin_age(self.wave)) * troop_scale(self.wave);
@@ -994,6 +1070,15 @@ impl Game {
             self.retreat = true; // the round is over: everyone heads home
         }
         self.say(vec2(W / 2., 140.), msg, GOLD_C, 30.);
+        if self.wave % 10 == 0 {
+            self.feats.feat(Feat::BossBeaten);
+        }
+        if special_round(self.wave).is_some() {
+            self.feats.feat(Feat::SpecialRound);
+        }
+        if self.wave == 20 && !self.feats.leaked {
+            self.feats.feat(Feat::Undefeated);
+        }
         let mut payouts = vec![];
         let heat = self.casino.heat; // casino heat: up to 2x Slot Machine payouts and 3x jackpot odds
         let capone = if self.led_by(HeroKind::Capone) { 1.5 } else { 1. };
@@ -1081,6 +1166,9 @@ impl Game {
         let mut f = Fighter::new(self.next_id, k, self.track.len());
         let boss_k = if boss { 1. } else { 0. };
         f.max_hp = k.hp * era * hp_scale(w) * m.hp_mul * (1. + (BOSS_HP - 1.) * boss_k);
+        if ki < 3 && special_round(w) == Some(Special::Stampede) {
+            f.max_hp *= 0.5;
+        }
         f.hp = f.max_hp;
         f.dmg = k.dmg * era.sqrt() * (1. + 0.03 * w as f32) * (1. + (BOSS_DMG - 1.) * boss_k);
         f.speed = k.speed * m.speed_mul * (1. - 0.3 * boss_k);
@@ -1190,6 +1278,7 @@ impl Game {
             leaked = 0.; // Walls of Uruk
         }
         if leaked > 0. {
+            self.feats.leaked = true;
             sfx::play(Sfx::CasinoHit);
             self.hp -= leaked;
             self.shake = self.shake.max(0.3);
@@ -1283,6 +1372,10 @@ impl Game {
             self.corpses.push(Corpse { kind: e.kind, pos: self.track.pos(e.x), enemy: true, left: self.faces_left(e.x, true), boss: e.boss, t: 0., legend: None });
         }
         self.kills += dead.len() as u32;
+        self.feats.add(Life::Kills, dead.len() as u64);
+        let (thieves, bats) = self.enemies.iter().filter(|e| e.hp <= 0.).fold((0, 0), |(t, b), e| (t + std::ptr::eq(e.kind, &THIEF) as u64, b + std::ptr::eq(e.kind, &BAT_RIDER) as u64));
+        self.feats.add(Life::Thieves, thieves);
+        self.feats.add(Life::Bats, bats);
         self.gold += gold;
         self.xp += xp;
         for (p, bounty, boss) in dead {
@@ -1359,6 +1452,7 @@ impl Game {
                 self.spark(camp, 30);
                 self.rings.push(Ring { pos: camp, r: 70., t: 0.5, color: rgb(255, 170, 70) });
                 self.say(camp - vec2(80., 40.), format!("CAMP SMASHED! +{bonus}"), GOLD_C, 30.);
+                self.feats.smashes += 1;
             }
         }
     }
@@ -1637,13 +1731,14 @@ impl Game {
             if out.len() >= 3 {
                 break;
             }
-            out.extend((0..HEROES.len()).filter(|&i| HEROES[i].about().age == era));
+            out.extend((0..HEROES.len()).filter(|&i| HEROES[i].about().age == era && self.has(Item::Vip(HEROES[i]))));
         }
         out
     }
 
     fn take_legend(&mut self, i: usize) {
         self.legends[i] += 1;
+        self.feats.add(Life::Summons, 1);
         self.pick_legend = self.pick_legend.saturating_sub(1);
         self.ask_deploy = Some(i); // now or later? (`deploy_choice`)
         self.sort_legends();
@@ -1667,7 +1762,7 @@ impl Game {
             self.send_legend(i);
         } else {
             self.new_hero = self.tab != ShopTab::Heroes;
-            self.say(vec2(W / 2., 150.), format!("{} is waiting in the Legends tab", HEROES[i].about().name), GOLD_C, 26.);
+            self.say(vec2(W / 2., 150.), format!("{} is waiting in the VIPs tab", HEROES[i].about().name), GOLD_C, 26.);
         }
     }
 
@@ -1684,7 +1779,7 @@ impl Game {
         }
         let now = if self.retreat { "Deploy now: they line up at the casino door for the next wave" } else { "Deploy now: they march down the road right away" };
         text_c(now, cx, r.y + 212., 15., DARK);
-        text_c("Wait: they stay in the Legends tab until you send them", cx, r.y + 232., 15., DARK);
+        text_c("Wait: they stay in the VIPs tab until you send them", cx, r.y + 232., 15., DARK);
         if self.prizes.len() >= SHELF {
             text_c("Your ability shelf is full, so deploying now uses their ability at once", cx, r.y + 252., 14., RED_C);
         }
@@ -1701,7 +1796,7 @@ impl Game {
         let opts = self.legend_options();
         let (cw, ch, gap) = (190., 340., 16.);
         let total = opts.len() as f32 * (cw + gap) - gap;
-        title_c(&format!("Choose your legend ({})", AGES[self.age]), W / 2., 150., 38., GOLD_C);
+        title_c(&format!("Choose your VIP ({})", AGES[self.age]), W / 2., 150., 38., GOLD_C);
         let mut picked = None;
         for (k, &i) in opts.iter().enumerate() {
             let a = HEROES[i].about();
@@ -2143,7 +2238,7 @@ impl Game {
                 match self.tab {
                     ShopTab::Troops => self.buy_troop(troop_order(self.age)[i]),
                     ShopTab::Towers => {
-                        if let Some(&t) = tower_order().get(self.first_card() + i) {
+                        if let Some(&t) = self.tower_cards().get(self.first_card() + i) {
                             self.choose_tower(t); // the card in that slot of the page you're on
                         }
                     }
@@ -2224,6 +2319,7 @@ impl Game {
                 }
             });
         }
+        self.check_unlocks(save);
         if alive && self.hp <= 0. {
             sfx::play(Sfx::CasinoFall);
             self.end_run(save, false);
@@ -2270,8 +2366,96 @@ impl Game {
         if self.over.is_none() && (input || self.save_timer <= 0. || before != (self.wave, self.wave_live, self.casino.busy())) {
             self.checkpoint(save);
         }
+        self.draw_toasts(dt);
         self.tutorial_ui(save, tour_m);
         self.overlay(save, m)
+    }
+
+    /// True if `item` is in the starting kit or has been unlocked.
+    fn has(&self, item: Item) -> bool {
+        unlocks::unlock_for(item).is_none() || self.unlocked.contains(&item.id())
+    }
+
+    fn progress(&self) -> unlocks::Progress<'_> {
+        unlocks::Progress { unlocked: &self.unlocked, life: &self.life, run: &self.feats }
+    }
+
+    /// The goal still to reach for a locked `item` ("Lose 3 blackjack hands in a row (1/3)").
+    fn lock_text(&self, item: Item) -> Option<String> {
+        let u = unlocks::unlock_for(item).filter(|_| !self.has(item))?;
+        Some(format!("{}: {}", u.name, u.goal_text(&self.progress())))
+    }
+
+    /// Counts the bets the casino settled, saves lifetime counts, and unlocks anything whose goal is now met
+    /// (it's buyable straight away, with a banner).
+    fn check_unlocks(&mut self, save: &mut Save) {
+        for b in std::mem::take(&mut self.casino.settled) {
+            self.feats.bet(&b);
+            self.vip_points += b.stake as i64; // every bet earns its stake in VIP Points, win or lose
+        }
+        self.feats.wave = self.feats.wave.max(self.wave as u64);
+        self.feats.gold = self.feats.gold.max(self.gold.max(0) as u64);
+        for (s, n) in save.life.iter_mut().zip(&mut self.feats.life) {
+            *s += std::mem::take(n);
+        }
+        self.life = save.life;
+        let fresh: Vec<&unlocks::Unlock> = UNLOCKS.iter().filter(|u| !self.has(u.item) && u.done(&self.progress())).collect();
+        for u in &fresh {
+            let (title, what) = match u.item {
+                Item::Role(r) => ("NEW TROOPS UNLOCKED!", format!("{} troops", ["Ranged", "Melee", "Cavalry & siege", "Fire", "Flying", "Tank"][r])),
+                Item::Tower(t) => ("NEW TOWER UNLOCKED!", TOWERS[t].name.to_string()),
+                Item::Vip(k) => ("NEW VIP UNLOCKED!", k.about().name.to_string()),
+            };
+            self.toasts.push((title.into(), format!("{what}  ·  {}", u.name), 0.));
+            save.unlocked.insert(u.item.id());
+            self.unlocked.insert(u.item.id());
+        }
+        if !fresh.is_empty() {
+            sfx::play(Sfx::BigWin);
+            save.store();
+        }
+    }
+
+    /// The unlock banners, one at a time near the top of the field.
+    fn draw_toasts(&mut self, dt: f32) {
+        const SHOW: f32 = 3.5;
+        let Some(t) = self.toasts.first_mut() else { return };
+        t.2 += dt;
+        let (title, line, age) = (t.0.clone(), t.1.clone(), t.2);
+        if age > SHOW {
+            self.toasts.remove(0);
+            return;
+        }
+        let a = (age * 4.).min(1.).min((SHOW - age) * 3.);
+        let (bw, bh) = (460., 64.);
+        let (x, y) = (W / 2. - bw / 2., 190. - (1. - a) * 20.);
+        rrect(x - 3., y - 3., bw + 6., bh + 6., 14., alpha(GOLD_C, a));
+        panel(x, y, bw, bh, 12., Color { a, ..rgb(70, 20, 35) });
+        title_c(&title, W / 2., y + 28., 24., alpha(GOLD_C, a));
+        text_c(&line, W / 2., y + 52., 16., alpha(CREAM, a));
+    }
+
+    /// VIP Points the next summon costs: 500, 1,500, 4,000, then 2.5x each (`unit_unlocks.txt`).
+    fn summon_cost(&self) -> i64 {
+        match self.summons {
+            0 => 500,
+            1 => 1500,
+            n => (4000. * 2.5f64.powi(n as i32 - 2)) as i64,
+        }
+    }
+
+    /// Summons VIP `i` with VIP Points (it has to be on offer: unlocked, and this era's or topping it up).
+    fn summon(&mut self, i: usize) {
+        let cost = self.summon_cost();
+        if self.vip_points >= cost && self.legend_options().contains(&i) {
+            self.vip_points -= cost;
+            self.summons += 1;
+            self.pick_legend += 1; // `take_legend` takes one off
+            self.take_legend(i);
+            sfx::play(Sfx::BigWin);
+        } else {
+            sfx::play(Sfx::Deny);
+        }
     }
 
     /// Asks for this era's and the next one's art (ours and the goblins'), so it's decoded before it's
@@ -2388,6 +2572,10 @@ impl Game {
     }
 
     fn end_run(&mut self, save: &mut Save, cashed: bool) {
+        if self.feats.net > 0 {
+            self.feats.feat(Feat::HouseRules); // beat the house over a whole run
+        }
+        self.check_unlocks(save);
         if self.over.is_some() {
             return;
         }
@@ -2835,16 +3023,28 @@ impl Game {
         if self.wave_live && self.banner <= 0. {
             return; // shown through the break and the wave's opening banner, then out of the way
         }
-        // only the first wave a goblin-only creature ever shows up gets a warning
-        let rows: Vec<(&Kind, &str)> = UNIQUES.iter().filter(|u| u.2 == w).map(|u| (u.1, u.5)).collect();
+        // a special round, then the first wave a goblin-only creature ever shows up
+        let mut rows: Vec<(&Kind, String, &str)> = vec![];
+        if let Some(&(s, name, tip, _)) = special_round(w).and_then(|s| SPECIALS.iter().find(|x| x.0 == s)) {
+            let k = match s {
+                Special::Heist => &THIEF,
+                Special::Sabotage => &SABOTEUR,
+                Special::AirRaid => &BAT_RIDER,
+                Special::Stampede => &KINDS[goblin_age(w)][0],
+                Special::TrollMarch => &TROLL,
+                Special::Siege => &BATTERING_RAM,
+            };
+            rows.push((k, format!("{name} ROUND INCOMING!"), tip));
+        }
+        rows.extend(UNIQUES.iter().filter(|u| u.2 == w).map(|u| (u.1, format!("NEW ENEMY: {}!", u.1.name), u.5)));
         let pulse = 0.5 + 0.5 * (self.clock * 5.).sin();
-        for (i, (k, tip)) in rows.into_iter().enumerate() {
+        for (i, (k, title, tip)) in rows.into_iter().enumerate() {
             let (bw, bh) = (430., 46.);
             let (x, y) = (W / 2. - bw / 2., y + i as f32 * (bh + 6.));
             rrect(x - 2., y - 2., bw + 4., bh + 4., 12., mix(rgb(255, 210, 80), rgb(255, 120, 60), pulse));
             panel(x, y, bw, bh, 11., rgb(70, 20, 35));
             draw_figure(k, x + 26., y + bh - 4., 0.62, true, true, 0., 0., false, false);
-            title_at(&format!("NEW ENEMY: {}!", k.name), x + 52., y + 20., 18., GOLD_C);
+            title_at(&title, x + 52., y + 20., 18., GOLD_C);
             text_at(tip, x + 52., y + 38., 14., rgb(240, 200, 190));
         }
     }
@@ -2857,7 +3057,7 @@ impl Game {
         // the number hops and flashes instead of growing: every new font size re-uploads the whole glyph
         // texture, and gold changes many times a second in a fight (that caused visible stutters)
         text_at(&self.gold.to_string(), 52., 514. - self.gold_pulse * 30., 38., if self.gold_pulse > 0. { rgb(255, 230, 140) } else { CREAM });
-        for (i, (tab, name)) in [(ShopTab::Troops, "Troops"), (ShopTab::Towers, "Towers"), (ShopTab::Heroes, "Legends")].into_iter().enumerate() {
+        for (i, (tab, name)) in [(ShopTab::Troops, "Troops"), (ShopTab::Towers, "Towers"), (ShopTab::Heroes, "VIPs")].into_iter().enumerate() {
             let sel = self.tab == tab;
             let r = shop_tab(i);
             if button(r, name, true, m, if sel { GOLD_C } else { rgb(120, 28, 48) }, if sel { DARK } else { CREAM }, 16.) {
@@ -2867,7 +3067,13 @@ impl Game {
                 gloss(r.right() - 4., r.y + 2., 6. + (self.clock * 6.).sin(), RED_C);
             }
         }
-        self.evolve_bar(evolve_rect(), m, live);
+        let r = evolve_rect();
+        if self.tab == ShopTab::Heroes && !(self.age < LAST_AGE && self.xp >= EVOLVE_XP[self.age]) {
+            rrect(r.x, r.y, r.w, r.h, r.h / 2., rgb(95, 30, 70));
+            text_co(&format!("VIP Points: {}", short_num(self.vip_points.min(i32::MAX as i64) as i32)), r.x + r.w / 2., r.y + r.h / 2. + 6., 14., GOLD_C);
+        } else {
+            self.evolve_bar(r, m, live);
+        }
 
         let pressed = is_mouse_button_pressed(MouseButton::Left);
         let mut hover_info = None;
@@ -2879,8 +3085,8 @@ impl Game {
                     let (k, slot) = (&KINDS[self.age][i], i);
                     let cost = self.troop_price(k.cost);
                     let r = card_rect(pos, -1.);
-                    let unlocked = true;
-                    let on = live && self.gold >= cost;
+                    let unlocked = self.has(Item::Role(i));
+                    let on = live && unlocked && self.gold >= cost;
                     let badge = vec2(r.x + 14., r.y + 38.);
                     let over_badge = badge.distance(m) < 14.;
                     let (clicked, lift) = card(r, live && unlocked, m, if on { CREAM } else { rgb(165, 150, 142) });
@@ -2897,6 +3103,9 @@ impl Game {
                     draw_figure(k, cx, y + 124., fig, false, false, 0., 0., false, false);
                     coin(r.x + 20., y + 155., 9.);
                     text_at(&cost.to_string(), r.x + 34., y + 163., 21., tc);
+                    if let Some(u) = unlocks::unlock_for(Item::Role(i)).filter(|_| !unlocked) {
+                        locked_overlay(r, y, u.name);
+                    }
                     info_badge(badge + vec2(0., lift), over_badge || self.info == Some((ShopTab::Troops, i)));
                     if over_badge {
                         hover_info = Some((ShopTab::Troops, i));
@@ -2911,14 +3120,14 @@ impl Game {
                 let page_m = m;
                 let m = self.scroll_row(m, TOWERS.len());
                 clip(Some(card_row()));
-                for (slot, &i) in tower_order().iter().enumerate() {
+                for (slot, &i) in self.tower_cards().iter().enumerate() {
                     let d = &TOWERS[i];
                     let cost = self.tower_price(d.cost);
                     let r = card_rect(slot, self.scroll);
                     if r.right() < card_row().x || r.x > card_row().right() {
                         continue;
                     }
-                    let unlocked = d.unlock <= self.age;
+                    let unlocked = self.has(Item::Tower(i));
                     let on = live && unlocked && self.gold >= cost;
                     let fill = if self.placing == Some(i) { rgb(250, 215, 110) } else if on { CREAM } else { rgb(165, 150, 142) };
                     let badge = vec2(r.x + 14., r.y + 38.);
@@ -2936,8 +3145,8 @@ impl Game {
                     text_c(d.blurb, cx, y + 140., 13., tc);
                     coin(r.x + 20., y + 155., 9.);
                     text_at(&cost.to_string(), r.x + 34., y + 163., 21., tc);
-                    if !unlocked {
-                        locked_overlay(r, y, d.unlock);
+                    if let Some(u) = unlocks::unlock_for(Item::Tower(i)).filter(|_| !unlocked) {
+                        locked_overlay(r, y, u.name);
                     }
                     info_badge(badge + vec2(0., lift), over_badge || self.info == Some((ShopTab::Towers, i)));
                     if over_badge {
@@ -2954,6 +3163,7 @@ impl Game {
                 let page_m = m;
                 let m = self.scroll_row(m, HEROES.len());
                 clip(Some(card_row()));
+                let (offers, cost) = (self.legend_options(), self.summon_cost());
                 for (slot, i) in self.legend_order.clone().into_iter().enumerate() {
                     let kind = HEROES[i];
                     let a = kind.about();
@@ -2966,8 +3176,10 @@ impl Game {
                     }
                     let badge = vec2(r.x + 14., r.y + 38.);
                     let over_badge = badge.distance(m) < 14.;
-                    let fill = if open { CREAM } else { rgb(120, 105, 110) };
-                    let (clicked, lift) = card(r, live && open, m, fill);
+                    let offered = !open && !here && offers.contains(&i);
+                    let afford = self.vip_points >= cost;
+                    let fill = if open || offered && afford { CREAM } else if offered { rgb(200, 185, 170) } else { rgb(120, 105, 110) };
+                    let (clicked, lift) = card(r, live && (open || offered && afford), m, fill);
                     if clicked && !over_badge {
                         self.tap = Some(i); // sent on release, so swiping the row never sends one by accident
                     }
@@ -2976,14 +3188,27 @@ impl Game {
                     text_c(a.name, cx, y + 20., size, if open { DARK } else { CREAM });
                     // the legend's own sprite (black silhouette until you have one), or its figure if it has no strip
                     draw_ellipse(cx, y + 121., 24., 7., 0., alpha(INK, 0.25));
-                    if !sprites::draw_legend(kind, cx, y + 124., if phone() { 96. } else { 82. }, false, sprites::Pose::Idle, if open { WHITE } else { Color::new(0.1, 0.05, 0.08, 1.) }) {
-                        heroes::draw(kind, vec2(cx, y + 118.), 1., 0., 0.95, !open);
+                    let lit = open || offered;
+                    if !sprites::draw_legend(kind, cx, y + 124., if phone() { 96. } else { 82. }, false, sprites::Pose::Idle, if lit { WHITE } else { Color::new(0.1, 0.05, 0.08, 1.) }) {
+                        heroes::draw(kind, vec2(cx, y + 118.), 1., 0., 0.95, !lit);
                     }
-                    let (line, c) = if open { ("Tap to send", DARK) } else if here { ("Fighting!", rgb(255, 220, 120)) } else { ("3 stars on", CREAM) };
-                    text_c(line, cx, y + 146., 13., c);
-                    let count = format!("x{have}");
-                    let last = if open { count.as_str() } else if here { "" } else { "the slots" };
-                    text_c(last, cx, y + 164., if open { 17. } else { 15. }, if open { rgb(40, 130, 80) } else { GOLD_C });
+                    let lock = unlocks::unlock_for(Item::Vip(kind)).filter(|_| !self.has(Item::Vip(kind)));
+                    let era = AGES[a.age];
+                    let (line, last) = if open {
+                        ("Tap to send".to_string(), format!("x{have}"))
+                    } else if here {
+                        ("Fighting!".to_string(), String::new())
+                    } else if offered {
+                        ("Summon for".to_string(), format!("{} pts", short_num(cost.min(i32::MAX as i64) as i32)))
+                    } else if let Some(u) = lock {
+                        ("Unlock with".to_string(), u.name.to_string())
+                    } else {
+                        ("From the".to_string(), era.to_string())
+                    };
+                    let c = if open || offered { DARK } else if here { rgb(255, 220, 120) } else { CREAM };
+                    text_c(&line, cx, y + 146., 13., c);
+                    let size = (15. * ((r.w - 8.) / text_w(&last, 15.)).min(1.)).floor();
+                    text_c(&last, cx, y + 164., if open { 17. } else { size }, if open { rgb(40, 130, 80) } else if offered && !afford { RED_C } else if offered { DARK } else { GOLD_C });
                     info_badge(badge + vec2(0., lift), over_badge || self.info == Some((ShopTab::Heroes, i)));
                     if over_badge {
                         hover_info = Some((ShopTab::Heroes, i));
@@ -3060,7 +3285,7 @@ impl Game {
                 if moved {
                     self.scroll_to = (self.scroll / card_step()).round() * card_step();
                 } else if let Some(i) = self.tap.take() {
-                    self.send_legend(i);
+                    if self.legends[i] > 0 { self.send_legend(i) } else { self.summon(i) }
                 }
                 self.swipe = None;
             }
@@ -3125,7 +3350,8 @@ impl Game {
                 } else {
                     "Ranged"
                 };
-                (k.name.to_string(), troop_desc(k.look).to_string(), format!("{} dmg/s  ·  {} hp  ·  {kind}", (dmg / k.cooldown).round(), hp.round()))
+                let stats = self.lock_text(Item::Role(i)).unwrap_or_else(|| format!("{} dmg/s  ·  {} hp  ·  {kind}", (dmg / k.cooldown).round(), hp.round()));
+                (k.name.to_string(), troop_desc(k.look).to_string(), stats)
             }
             ShopTab::Towers => {
                 let d = &TOWERS[i];
@@ -3135,11 +3361,12 @@ impl Game {
                     Fire::Pulse | Fire::Frost => format!("{} dmg/s to all in range  ·  range {}", (st.dmg / st.cooldown).round(), st.range.round()),
                     _ => format!("{} dmg/s  ·  range {}", (st.dmg * st.multi as f32 / st.cooldown).round(), st.range.round()),
                 };
-                (d.name.to_string(), tower_desc(i).to_string(), stats)
+                (d.name.to_string(), tower_desc(i).to_string(), self.lock_text(Item::Tower(i)).unwrap_or(stats))
             }
             ShopTab::Heroes => {
                 let a = HEROES[i].about();
-                (format!("{}, {}", a.name, a.who), format!("{}  One-time ability: {}", HEROES[i].blurb(), a.power), format!("Passive: {}", a.bonus))
+                let stats = self.lock_text(Item::Vip(HEROES[i])).unwrap_or_else(|| format!("Passive: {}", a.bonus));
+                (format!("{}, {}", a.name, a.who), format!("{}  One-time ability: {}", HEROES[i].blurb(), a.power), stats)
             }
         }
     }
@@ -3905,12 +4132,41 @@ mod tests {
     }
 
     #[test]
+    fn special_rounds_take_turns_and_skip_boss_waves() {
+        let waves: Vec<(u32, Special)> = (1..120).filter_map(|w| special_round(w).map(|s| (w, s))).collect();
+        assert_eq!(waves[..4].iter().map(|x| x.0).collect::<Vec<_>>(), vec![13, 17, 23, 27]);
+        assert!(waves.iter().all(|(w, _)| w % 10 != 0), "never a boss wave");
+        assert!(waves.windows(2).all(|p| p[0].1 != p[1].1), "never the same round twice in a row");
+        assert!(waves.iter().all(|&(w, s)| SPECIALS.iter().any(|x| x.0 == s && x.3 <= w)), "only rounds already open");
+        let heist = wave_plan(13, || 0.5);
+        assert!(heist.iter().filter(|k| k.0 == THIEF_K).count() * 2 > heist.len(), "a Heist is mostly Thieves");
+    }
+
+    #[test]
+    fn a_casino_feat_unlocks_its_tower_for_good() {
+        let mut save = Save { player: "x".into(), ..Save::default() };
+        let mut g = Game::new(0, &save);
+        g.choose_tower(4);
+        assert_eq!(g.placing, None, "the High Roller starts locked");
+        g.casino.settled.push(unlocks::Bet { game: 2, stake: 1200, ret: 2400, bank: 2000, ..Default::default() });
+        std::env::set_var("BTB_SAVE", std::env::temp_dir().join("btb_unlock_test.txt"));
+        g.check_unlocks(&mut save);
+        assert!(save.unlocked.contains(&Item::Tower(4).id()) && !g.toasts.is_empty(), "Big Spender unlocks the High Roller");
+        assert_eq!(g.vip_points, 1200, "the stake becomes VIP Points");
+        g.choose_tower(4);
+        assert_eq!(g.placing, Some(4), "and it can be placed straight away");
+        assert!(Game::new(0, &save).has(Item::Tower(4)), "in every later run too");
+    }
+
+    #[test]
     fn legends_are_won_sent_down_the_road_and_give_bonuses_while_alive() {
         let mut g = Game::new(0, &Save::default());
         g.unlock_hero();
         assert_eq!(g.pick_legend, 1, "a prize asks which legend you want");
         let names: Vec<&str> = g.legend_options().iter().map(|&i| HEROES[i].about().name).collect();
-        assert_eq!(names, vec!["Otzi", "Gilgamesh", "Kubaba", "Yu the Great", "Cleopatra"], "Stone Age legends");
+        assert_eq!(names, vec!["Otzi", "Gilgamesh"], "a new player has two Stone Age VIPs");
+        g.unlocked.insert(Item::Vip(HeroKind::Kubaba).id());
+        assert_eq!(g.legend_options().len(), 3, "unlocking one adds her to the picker");
         for era in 0..=LAST_AGE {
             assert_eq!(HEROES.iter().filter(|h| h.about().age == era).count(), 5, "five legends in era {era}");
         }

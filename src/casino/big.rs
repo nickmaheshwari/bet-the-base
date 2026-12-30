@@ -130,7 +130,7 @@ impl Casino {
             (format!("{} line{} x {} = {}", played, if played == 1 { "" } else { "s" }, self.bet, stake), GOLD_C, 22.),
             ("Every line you play pays on its own".to_string(), CREAM, 15.),
             ("Pair 1x  ·  Triple 8x  ·  777 pays 25x".to_string(), CREAM, 15.),
-            ("3 stars on a line: LEGEND".to_string(), GOLD_C, 15.),
+            ("3 stars on a line: free VIP".to_string(), GOLD_C, 15.),
             (if can_pull { no_keys("Pull the lever (Space)") } else { String::new() }, alpha(CREAM, 0.7), 14.),
         ];
         for (k, (t, c, sz)) in info.iter().enumerate() {
@@ -139,17 +139,12 @@ impl Casino {
         if pulled {
             self.lever_t = 0.5;
             // each reel stops anywhere on its strip; the star pity lines three stars up on a line being played
-            let mut pos: [i64; 3] = [0, 1, 2].map(|_| rand::gen_range(0, 5) as i64);
-            if rand::gen_range(0., 1.) < star_pity(self.star_spins) {
-                let on: Vec<usize> = (0..5).filter(|&n| self.lines[n]).collect();
-                let rows = LINES[on[rand::gen_range(0, on.len())]];
-                for r in 0..3 {
-                    pos[r] = (0..5).find(|&p| reel_symbol(r, p, rows[r]) == STAR).unwrap();
-                }
-            }
+            let pos: [i64; 3] = [0, 1, 2].map(|_| rand::gen_range(0, 5) as i64);
             let (win, prize) = lines_payout(pos, self.lines, self.bet);
-            self.star_spins = if matches!(prize, Some(Prize::Hero(_))) { 0 } else { self.star_spins + 1 };
             self.pending = prize;
+            // which lines paid (the "Every Line" unlock wants all five in a run)
+            let paid = (0..5).filter(|&n| self.lines[n] && slot_payout([0, 1, 2].map(|r| reel_symbol(r, pos[r], LINES[n][r]))) > 0);
+            self.note = Bet { game: 0, lines: paid.fold(0, |m, n| m | 1 << n), stars: matches!(prize, Some(Prize::Hero(_))), ..Bet::default() };
             for i in 0..3 {
                 self.reels[i] = STRIPS[i][pos[i] as usize]; // the middle row, as the compact machine shows it
                 let from = self.reel_pos[i];
@@ -242,6 +237,7 @@ impl Casino {
             self.ball_target = (slot as f32 + 0.5) * TAU / 37.;
             self.ball_from = self.ball_target + 5. * TAU;
             let win = self.board.iter().map(|&(s, chips)| chips * spot_payout(s, self.wheel)).sum();
+            self.note = Bet { game: 2, straight: self.board.iter().any(|&(s, _)| s == Spot::Num(self.wheel)), ..Bet::default() };
             self.start_spin(gold, total, win, WHEEL_SPIN);
         }
         if button(Rect::new(action.x, action.y + 60., action.w, 24.), "Clear the table", idle && total > 0, m, MAROON, CREAM, 14.) {

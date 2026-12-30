@@ -8,7 +8,7 @@ use super::*;
 /// (title, explanation) per step; `Game::tutorial_spot` says what each one highlights and `tour_script`
 /// what the demo pointer does.
 const STEPS: [(&str, &str); 17] = [
-    ("Welcome to Bet the Base!", "Goblins hoards are marching to your casino, aiming to loot and destroy it. Hold them off for as many waves as you can, and play casino games to earn extra gold and unlock Legends that will aid in your defense."),
+    ("Welcome to Bet the Base!", "Goblins hoards are marching to your casino, aiming to loot and destroy it. Hold them off for as many waves as you can, and play casino games to earn extra gold and summon VIPs that will aid in your defense. Casino feats also unlock new troops, towers and VIPs for good."),
     ("Protect your casino", "This is the casino. Goblins that make it to the door damage it, and when its health runs out, the slots stop spinning, game over!"),
     ("The goblin camp", "Goblins march out of their camp on the right. When you defeat a wave your troops can storm the camp for bonus gold. Be careful though, because the goblins will fight back!"),
     ("Your gold", "Defeating goblins and clearing waves earns gold. Spend it on towers and troops, or bet it at the casino to try and run up your winnings."),
@@ -19,9 +19,9 @@ const STEPS: [(&str, &str); 17] = [
     ("Speed and pause", "Fast-forward the battle up to 10x, or pause at any time."),
     ("The casino", "Hit the casino to bet your gold on slots, blackjack or roulette. Every bet heats the casino up, and a full heat bar gives everything double damage for 10 seconds. Big wins drop free prizes."),
     ("Expand the casino", "Tap the Expand Casino strip (or press C) between rounds for the big tables: slots with five paylines and a lever, a full roulette board, and blackjack with up to three hands. Tap Troops & Towers to slide back to the shop."),
-    ("Legends", "Three stars on the slots win a legend from history: a powerful hero you send down the road from the Legends tab, with a one-time ability."),
-    ("Evolve", "Defeating goblins earns XP. When this bar fills, evolve your casino into the next era for new troops, towers and legends."),
-    ("Prizes and abilities", "Prizes from the casino and your legends' abilities will appear here in this corner when unlocked. Tap one to use it when you need it most!"),
+    ("VIPs", "Every bet earns VIP Points, win or lose. Spend them here to summon a VIP from history: a powerful hero you send down the road, with a one-time ability. Three stars on the slots bring one free."),
+    ("Evolve", "Defeating goblins earns XP. When this bar fills, evolve your casino into the next era for new troops and VIPs."),
+    ("Prizes and abilities", "Prizes from the casino and your VIPs' abilities will appear here in this corner when unlocked. Tap one to use it when you need it most!"),
     ("How to build", "Watch: tap a tower card and drag it onto the map (or tap the spot) to build it. Tap a built tower to upgrade it, or sell it back for 70% of what you spent. Troops are even simpler: tap a troop card to hire one."),
     ("Your turn!", "Now buy your first defense: hire a troop or build a tower. Spending your starting gold on defense before hitting the tables is the best bet in the house."),
     ("You're ready!", "Press Start wave when you're ready. Keep enough gold for your defenses before you try your luck at the casino. Good luck, and remember: the house doesn't always win!"),

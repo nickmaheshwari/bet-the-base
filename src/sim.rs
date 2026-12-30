@@ -171,7 +171,7 @@ fn play(map: usize, style: Style, seed: u64) -> Run {
 /// `legend`: a legend (index into `HEROES`) joins at waves 10 and 20, its ability fired straight away.
 fn play_with(map: usize, style: Style, seed: u64, legend: Option<usize>) -> Run {
     rand::srand(seed);
-    let mut g = Game::new(map, &Save::default());
+    let mut g = Game::new(map, &Save::everything());
     let mut bot = Bot::new(&g, style);
     let mut run = Run { wave: 0, age: 0, gold_at: [0; 4], towers_at: [0; 4] };
     let checkpoints = [5, 10, 15, 20];
@@ -230,7 +230,7 @@ fn balance() {
 fn trace() {
     let map: usize = std::env::var("MAP").ok().and_then(|s| s.parse().ok()).unwrap_or(2);
     rand::srand(1000);
-    let mut g = Game::new(map, &Save::default());
+    let mut g = Game::new(map, &Save::everything());
     let mut bot = Bot::new(&g, Style::Saver);
     let mut seen = 0;
     while g.hp > 0. && g.wave < 20 {
@@ -293,7 +293,7 @@ fn lab_wave(era: usize) -> u32 {
 
 fn troop_trial(era: usize, role: usize, seed: u64) -> (f32, f32) {
     rand::srand(seed);
-    let mut g = Game::new(0, &Save::default());
+    let mut g = Game::new(0, &Save::everything());
     g.age = era;
     goblin_stream(&mut g, lab_wave(era));
     let k = &KINDS[era][role];
@@ -315,7 +315,7 @@ fn troop_trial(era: usize, role: usize, seed: u64) -> (f32, f32) {
 /// Each tower placed greedily where it covers the most road; `path` upgrades every copy to tier 2 there.
 fn tower_trial(def: usize, path: Option<usize>, era: usize, seed: u64) -> f32 {
     rand::srand(seed);
-    let mut g = Game::new(0, &Save::default());
+    let mut g = Game::new(0, &Save::everything());
     g.age = era;
     goblin_stream(&mut g, lab_wave(era));
     let ups: i32 = path.map_or(0, |p| TOWERS[def].paths[p][..2].iter().map(|u| u.cost).sum());
