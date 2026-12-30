@@ -440,9 +440,9 @@ pub struct Casino {
     pops: Vec<(Vec2, String, f32)>, // "+X" winnings floating up from a splash: (spot, text, seconds left)
     #[serde(skip)]
     flash_warn: f32, // 1 -> 0: the message bar flashes red behind a warning (e.g. SPIN below the minimum)
-    #[serde(skip)]
+    #[serde(default)]
     note: Bet, // what the bet in play did, filled in when its result is decided
-    #[serde(skip)]
+    #[serde(default)]
     pub settled: Vec<Bet>, // bets finished since the game last looked (it counts them towards unlocks)
 }
 
@@ -498,6 +498,13 @@ impl Casino {
         } else if self.hands.len() > 2 {
             (self.hands, self.dealer, self.turn) = (vec![], vec![], 0);
         }
+    }
+
+    /// Recover a winning natural still on a completed saved table without paying it again
+    pub fn completed_natural_win(&self) -> bool {
+        !self.busy() && self.hands.iter().any(|h| {
+            h.natural_at().is_some() && blackjack_payout(&ranks(&h.cards), &ranks(&self.dealer), h.stake, h.split) > h.stake
+        })
     }
 
     pub fn valid_checkpoint(&self) -> bool {
@@ -1504,6 +1511,25 @@ mod tests {
         natural.advance(false, 0.8);
         assert_eq!(natural.turn, 1);
         assert_eq!(natural.settle.unwrap().1, 25);
+    }
+
+    #[test]
+    fn completed_natural_win_recovers_only_settled_unsplit_winners() {
+        let mut c = table([1, 11], [10, 9]);
+        assert!(!c.completed_natural_win());
+        c.turn = c.hands.len();
+        assert!(c.completed_natural_win());
+        c.settle = Some((1., 25, 10, "Blackjack! ".into()));
+        assert!(!c.completed_natural_win(), "wait for the payout");
+        c.settle = None;
+        c.hands[0].split = true;
+        assert!(!c.completed_natural_win());
+        c.hands[0].split = false;
+        c.dealer = vec![card(1), card(13)];
+        assert!(!c.completed_natural_win(), "a push is not a win");
+        c.dealer = vec![card(10), card(9)];
+        c.hands[0].cards = vec![card(1), card(5), card(5)];
+        assert!(!c.completed_natural_win(), "a three-card 21 is not a natural");
     }
 
     fn card(rank: u8) -> Card {

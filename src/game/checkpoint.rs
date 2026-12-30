@@ -70,6 +70,9 @@ impl Game {
             u.kind = &BOMB_LEGEND;
         }
         g.sort_legends();
+        if g.casino.completed_natural_win() {
+            g.feats.feat(Feat::Natural);
+        }
         g.casino.reopen();
         Some(g)
     }

@@ -12,7 +12,8 @@ Last updated 2026-12-30
 - Locked cards stay in the shop, greyed, with the goal and progress in the (i) tooltip
   (e.g. "Lose 3 hands in a row: 1/3").
 - Anti-farm: a bet only counts toward a feat if it's at least 20% of your gold when placed
-  (minimum bet is 10%). Lifetime totals count every bet.
+  (minimum bet is 10%). Lifetime totals, World Tour game wins, heat and a winning natural
+  blackjack count every bet.
 - Troops unlock by ROLE, not one by one: unlocking Flyers gives every era's flyer.
 - Unlocks and feat progress are saved next to Casino Perks.
 

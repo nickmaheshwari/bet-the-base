@@ -101,7 +101,8 @@ pub fn unlock_for(item: Item) -> Option<&'static Unlock> {
 }
 
 /// What one settled bet did (`casino::Casino::settled`): the game turns these into feat progress.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Bet {
     pub game: usize, // 0 slots, 1 blackjack, 2 roulette
     pub stake: i32,
@@ -166,8 +167,8 @@ impl Run {
         self.life[l as usize] += n;
     }
 
-    /// Counts a settled bet. Totals count every bet; everything else only counts bets of at least 20% of your
-    /// gold (the minimum is 10%), so feats can't be farmed with tiny bets.
+    /// Totals, game wins, heat and a winning natural blackjack count every bet
+    /// Other feats require at least 20% of the bank so tiny bets cannot farm streaks
     pub fn bet(&mut self, b: &Bet) {
         self.staked += b.stake as u64;
         self.bets += 1;
@@ -175,17 +176,20 @@ impl Run {
         let (won, lost) = (b.ret > b.stake, b.ret < b.stake);
         if won {
             self.casino_won += (b.ret - b.stake) as u64;
+            self.games |= 1 << b.game;
         }
         self.net += (b.ret - b.stake) as i64;
         if b.fire {
             self.feat(Feat::EnFuego);
+        }
+        if b.game == 1 && b.hands.iter().any(|&(won, _, natural, _)| won && natural) {
+            self.feat(Feat::Natural);
         }
         if b.stake * 5 < b.bank {
             return;
         }
         let all_in = b.stake >= b.bank;
         if won {
-            self.games |= 1 << b.game;
             self.win_streak += 1;
             if self.loss_streak >= 5 {
                 self.feat(Feat::Bulletproof);
@@ -214,15 +218,12 @@ impl Run {
                 self.feat(Feat::CalledIt);
             }
         }
-        for &(won, lost, natural, value) in &b.hands {
+        for &(won, lost, _, value) in &b.hands {
             if won {
                 self.hands_won += 1;
                 self.hand_losses = 0;
             } else if lost {
                 self.hand_losses += 1;
-            }
-            if natural {
-                self.feat(Feat::Natural);
             }
             if won && value == 12 && all_in {
                 self.feat(Feat::HighNoon);
@@ -299,12 +300,48 @@ mod tests {
         let mut r = Run::default();
         let tiny = Bet { game: 2, stake: 10, ret: 20, bank: 1000, ..Bet::default() };
         r.bet(&tiny);
-        assert_eq!((r.win_streak, r.games, r.bets, r.staked), (0, 0, 1, 10));
+        assert_eq!((r.win_streak, r.games, r.bets, r.staked), (0, 0b100, 1, 10));
         let big = Bet { stake: 300, ret: 600, bank: 1000, ..tiny };
         for _ in 0..3 {
             r.bet(&big);
         }
         assert_eq!((r.win_streak, r.wheel_streak, r.games), (3, 3, 0b100));
+    }
+
+    #[test]
+    fn natural_blackjack_unlocks_the_shark_at_the_minimum_bet() {
+        let mut run = Run::default();
+        run.bet(&Bet { game: 1, stake: 1851, ret: 4627, bank: 18510, hands: vec![(true, false, true, 21)], ..Bet::default() });
+        let unlocked = std::collections::BTreeSet::new();
+        let life = [0; LIVES];
+        let shark = unlock_for(Item::Tower(CARD_SHARK)).unwrap();
+        assert!(shark.done(&Progress { unlocked: &unlocked, life: &life, run: &run }));
+        assert_eq!((run.win_streak, run.hands_won), (0, 0), "other counters still require qualifying stakes");
+        for hand in [(true, false, false, 21), (false, false, false, 21)] {
+            let mut run = Run::default();
+            run.bet(&Bet { game: 1, stake: 100, ret: 200, bank: 1000, hands: vec![hand], ..Bet::default() });
+            assert!(!shark.done(&Progress { unlocked: &unlocked, life: &life, run: &run }));
+        }
+    }
+
+    #[test]
+    fn world_tour_counts_minimum_bet_wins_in_each_game_and_keeps_reload_progress() {
+        let mut run = Run::default();
+        let bet = Bet { stake: 100, ret: 200, bank: 1000, ..Bet::default() };
+        run.bet(&Bet { game: 0, ..bet.clone() });
+        run.bet(&Bet { game: 1, ..bet.clone() });
+        run = serde_json::from_str(&serde_json::to_string(&run).unwrap()).unwrap();
+        let unlocked = std::collections::BTreeSet::new();
+        let life = [0; LIVES];
+        let flyers = unlock_for(Item::Role(4)).unwrap();
+        assert!(!flyers.done(&Progress { unlocked: &unlocked, life: &life, run: &run }));
+        run.bet(&Bet { game: 2, ret: 0, ..bet.clone() });
+        run.bet(&Bet { game: 2, ret: 100, ..bet.clone() });
+        assert!(!flyers.done(&Progress { unlocked: &unlocked, life: &life, run: &run }));
+        run.bet(&Bet { game: 2, ..bet });
+        assert!(flyers.done(&Progress { unlocked: &unlocked, life: &life, run: &run }));
+        assert_eq!(run.games, 0b111);
+        assert_eq!(run.win_streak, 0);
     }
 
     #[test]

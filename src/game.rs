@@ -2515,6 +2515,9 @@ impl Game {
     /// Counts the bets the casino settled, saves lifetime counts, and unlocks anything whose goal is now met
     /// (it's buyable straight away, with a banner).
     fn check_unlocks(&mut self, save: &mut Save) {
+        if !self.has(Item::Tower(CARD_SHARK)) && self.casino.completed_natural_win() {
+            self.feats.feat(Feat::Natural);
+        }
         for b in std::mem::take(&mut self.casino.settled) {
             self.feats.bet(&b);
             self.vip_points += b.stake as i64; // every bet earns its stake in VIP Points, win or lose
