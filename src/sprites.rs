@@ -354,6 +354,24 @@ const WHALE_UPGRADES: [([usize; 2], (&str, &[u8])); 14] = [
     ([3, 2], strip!("upgrades/whale/whale_tower_3_2")),
 ];
 
+#[rustfmt::skip]
+const ROBO_DEALER_UPGRADES: [([usize; 2], (&str, &[u8])); 14] = [
+    ([0, 1], strip!("upgrades/robo_dealer/robo_dealer_tower_0_1")),
+    ([0, 2], strip!("upgrades/robo_dealer/robo_dealer_tower_0_2")),
+    ([0, 3], strip!("upgrades/robo_dealer/robo_dealer_tower_0_3")),
+    ([1, 0], strip!("upgrades/robo_dealer/robo_dealer_tower_1_0")),
+    ([1, 1], strip!("upgrades/robo_dealer/robo_dealer_tower_1_1")),
+    ([1, 2], strip!("upgrades/robo_dealer/robo_dealer_tower_1_2")),
+    ([1, 3], strip!("upgrades/robo_dealer/robo_dealer_tower_1_3")),
+    ([2, 0], strip!("upgrades/robo_dealer/robo_dealer_tower_2_0")),
+    ([2, 1], strip!("upgrades/robo_dealer/robo_dealer_tower_2_1")),
+    ([2, 2], strip!("upgrades/robo_dealer/robo_dealer_tower_2_2")),
+    ([2, 3], strip!("upgrades/robo_dealer/robo_dealer_tower_2_3")),
+    ([3, 0], strip!("upgrades/robo_dealer/robo_dealer_tower_3_0")),
+    ([3, 1], strip!("upgrades/robo_dealer/robo_dealer_tower_3_1")),
+    ([3, 2], strip!("upgrades/robo_dealer/robo_dealer_tower_3_2")),
+];
+
 pub fn load() {
     for (slot, png) in [(&TITLE, &include_bytes!("../assets/sprites/title_art.png")[..]), (&MENU, &include_bytes!("../assets/sprites/menu_art.png")[..])] {
         let tex = Texture2D::from_file_with_format(png, None);
@@ -614,6 +632,7 @@ pub fn load() {
             (crate::towers::MOBSTER, 1., MOBSTER_UPGRADES),
             (crate::towers::SHOWGIRL, 1., SHOWGIRL_UPGRADES),
             (crate::towers::WHALE, 1.1, WHALE_UPGRADES),
+            (crate::towers::ROBO_DEALER, 1.05, ROBO_DEALER_UPGRADES),
         ] {
             for (tiers, (_, png)) in upgrades {
                 s.push(Slot { key: Key::TowerUpgrade(def, tiers), png, frames: 8., scale, sheet: None });

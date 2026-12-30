@@ -23,7 +23,8 @@ const sets = [
  ['Gunslinger', 'gunslinger', 'gunslinger'],
  ['Mobster', 'mobster_tower', 'mobster'],
  ['Showgirl', 'showgirl_tower', 'showgirl'],
- ['Whale', 'whale_tower', 'whale']
+ ['Whale', 'whale_tower', 'whale'],
+ ['Robo-Dealer', 'robo_dealer_tower', 'robo_dealer']
 ].filter(([, , folder]) => !process.env.PALETTE_ONLY || folder === process.env.PALETTE_ONLY)
 const out = process.env.PALETTE_OUT
 if (!out) throw Error('Set PALETTE_OUT to a local backup and review folder')
@@ -52,6 +53,13 @@ function palette(im) {
 }
 function match(c,p,folder) {
  let src=lab(c),[L,a,b]=src,C=Math.hypot(a,b),h=Math.atan2(b,a)
+ // Match the robot's dark display to its original screen rather than its bright cards
+ if(folder==='robo_dealer'&&p.faceTone&&c[2]>c[0]+8&&c[2]>c[1]&&L>.18&&L<.5) {
+  const t=p.faceTone,angle=Math.atan2(t[2],t[1])-h
+  h+=Math.atan2(Math.sin(angle),Math.cos(angle))*.85
+  C+=(Math.hypot(t[1],t[2])-C)*.8
+  src=[L,Math.cos(h)*C,Math.sin(h)*C]
+ }
  // Keep distinct tier hues, but bring shared greens back to the original olive cloth
  if((folder==='lady_luck'||folder==='card_dealer_v2')&&h>1.75&&h<2.85&&C>.045) {
   h+=(1.95-h)*.7
@@ -86,6 +94,14 @@ function match(c,p,folder) {
  const manifest={bases:{},files:[]}
  for(const [name,prefix,folder] of sets){
   const basePath='assets/sprites/'+prefix+'.png',baseBytes=fs.readFileSync(basePath),base=PNG.sync.read(baseBytes),p=palette(base)
+  if(folder==='robo_dealer') {
+   const tones=[]
+   for(let y=38;y<67;y++)for(let x=44;x<90;x++) {
+    const i=(y*base.width+x)*4,c=[...base.data.subarray(i,i+3)]
+    if(base.data[i+3]>220&&c[0]<105&&c[1]<130&&c[2]<150&&c[2]>c[0]+2)tones.push(lab(c))
+   }
+   p.faceTone=[0,1,2].map(j=>tones.reduce((sum,t)=>sum+t[j],0)/tones.length)
+  }
   manifest.bases[basePath]=hash(baseBytes)
   const dest=path.join(out,'originals',folder);fs.mkdirSync(dest,{recursive:true})
   const cache=new Map()
