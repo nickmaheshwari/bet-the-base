@@ -1,0 +1,9 @@
+Tool: built-in ImageGen
+Edit target: Card Shark 3-2 runtime strip arranged as a 4 by 2 review grid
+Style reference: original Card Shark eye
+Only generated eye regions were composited into the eleven affected upgrade strips, eight frames each
+Local skin tones and the dark eye color were matched to the existing sprites
+All pixels outside the eye regions, alpha, dimensions and frame positions remain unchanged
+The original base and the three 0-x upgrades already use the matching eye style and remain unchanged
+
+Edit the FIRST image, a transparent 4-column by 2-row sprite sheet of the SAME upgraded Card Shark in eight animation poses. The SECOND image is a STYLE REFERENCE ONLY for the eye. Make one tightly localized correction in each of the eight poses: replace the gold/yellow slitted eye and heavy angry eyebrow with the base game's small, simple vertical dark oval cartoon eye with one tiny white upper-left highlight, as in the second image. The eye must be about the base eye's proportional size, not huge, no white sclera, no iris, no gold glow, no angry brow. In the existing eye area, smoothly restore the surrounding blue-gray shark skin; match each pose's current local skin shade and lighting. Keep the eye centered at the old eye location and below the hat. IMPORTANT keep the entire first sheet's exact grid, pose placement, per-pose character scale, hats, hat ornaments, shark fins, scars, three gold teeth, mouths, cards, water, outlines and all other colors completely unchanged. The shark still has the same huge biting and firing poses. Do not borrow the base character body or hat. Do not reframe or recenter. Retouch ONLY the eye and eyebrow area. Preserve transparent background. All eight panels must remain in the same order, no missing or new panels, no labels or text.
