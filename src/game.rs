@@ -636,6 +636,8 @@ pub struct Game {
     #[serde(default)]
     summons: u32, // VIPs summoned with points this run (each costs more)
     #[serde(skip)]
+    tip: Option<(Rect, String, String, String)>, // a shop card's (i) tooltip, drawn last
+    #[serde(skip)]
     toasts: Vec<(String, String, f32)>, // "NEW TOWER UNLOCKED" banners: (title, line, seconds shown)
     #[serde(skip)]
     scroll: f32, // how far the Towers / Legends card row is scrolled, in pixels (it eases towards `scroll_to`)
@@ -670,7 +672,7 @@ impl Game {
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
             towers: vec![], projs: vec![], pops: vec![], texts: vec![], rings: vec![], tracers: vec![], next_id: 0, casino: Casino::new(), horde_queue: vec![],
             tab: ShopTab::Towers, placing: None, selected: None, speed: 1, fast_forward: false, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
-            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, tour_t: 0., tour_guided: false, art_for: None, drag: None, auto_start: false, new_hero: false, feats: unlocks::Run::default(), unlocked: save.unlocked.clone(), life: save.life, vip_points: 0, summons: 0, toasts: vec![], scroll: 0., scroll_to: 0., swipe: None, tap: None,
+            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, pick_legend: 0, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, tour_t: 0., tour_guided: false, art_for: None, drag: None, auto_start: false, new_hero: false, feats: unlocks::Run::default(), unlocked: save.unlocked.clone(), life: save.life, vip_points: 0, summons: 0, tip: None, toasts: vec![], scroll: 0., scroll_to: 0., swipe: None, tap: None,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
             save_timer: 0.,
         }
@@ -2353,6 +2355,9 @@ impl Game {
         if let Some(p) = self.casino.take_prize() {
             self.award(p);
         }
+        if let Some((r, title, desc, stats)) = self.tip.take() {
+            info_tooltip(r, &title, &desc, &stats);
+        }
         self.draw_fly_coins();
         if self.over.is_none() && !self.paused {
             if let Some(i) = self.ask_deploy {
@@ -3286,7 +3291,7 @@ impl Game {
         let shown = hover_info.or(self.info.filter(|i| i.0 == self.tab));
         if let (Some((tab, i)), Some(r)) = (shown, info_rect) {
             let (title, desc, stats) = self.card_info(tab, i);
-            info_tooltip(r, &title, &desc, &stats);
+            self.tip = Some((r, title, desc, stats)); // drawn after the casino panel, so it sits on top
         }
     }
 
