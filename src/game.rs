@@ -3203,7 +3203,7 @@ impl Game {
                     if lock.is_some() {
                         sprites::draw_icon(sprites::Key::Lock, vec2(cx, y + 86.), 40., WHITE);
                     }
-                    let era = AGES[a.age];
+                    let era = if AGES[a.age].ends_with("Age") { AGES[a.age].to_string() } else { format!("{} Age", AGES[a.age]) }; // "Medieval Age"
                     let (line, last) = if open {
                         ("Tap to send".to_string(), format!("x{have}"))
                     } else if here {
@@ -3213,7 +3213,7 @@ impl Game {
                     } else if let Some(u) = lock {
                         ("Unlock with".to_string(), u.name.to_string())
                     } else {
-                        ("From the".to_string(), era.to_string())
+                        ("From the".to_string(), era)
                     };
                     let c = if open || offered { DARK } else if here { rgb(255, 220, 120) } else { CREAM };
                     text_c(&line, cx, y + 146., 13., c);
