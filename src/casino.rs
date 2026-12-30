@@ -189,6 +189,11 @@ pub fn hand_value(cards: &[u8]) -> i32 {
     v
 }
 
+/// Two cards that can be split: the same rank, or any two face cards (jack, queen, king).
+fn splittable(a: u8, b: u8) -> bool {
+    a == b || (a > 10 && b > 10)
+}
+
 /// Total return for a finished hand (dealer already drew). Natural pays 3:2.
 fn blackjack_payout(player: &[u8], dealer: &[u8], bet: i32, split: bool) -> i32 {
     let (p, d) = (hand_value(player), hand_value(dealer));
@@ -461,8 +466,17 @@ impl Casino {
         self.spin_t > 0. || self.turn < self.hands.len() || self.settle.is_some()
     }
 
+    /// A run saved in the middle of a hand with more hands than the compact table fits reopens enlarged.
+    pub fn reopen(&mut self) {
+        if self.busy() && self.hands.len() > 2 {
+            (self.big, self.grow) = (true, 1.);
+        } else if self.hands.len() > 2 {
+            (self.hands, self.dealer, self.turn) = (vec![], vec![], 0);
+        }
+    }
+
     pub fn valid_checkpoint(&self) -> bool {
-        self.turn <= self.hands.len() && self.hands.len() <= 3 && (1..=3).contains(&self.seats)
+        self.turn <= self.hands.len() && self.hands.len() <= 6 && (1..=3).contains(&self.seats)
             && (self.hands.is_empty() || self.dealer.len() >= 2)
             && self.hands.iter().all(|h| h.cards.len() >= 2 && h.stake > 0)
             && self.hands.get(self.turn).is_none_or(|h| h.value() < 21 && self.settle.is_none())
@@ -632,6 +646,9 @@ impl Casino {
         let toggle = self.strip();
         if button(toggle, "", idle, m, MAROON, CREAM, 0.) || (idle && is_key_pressed(KeyCode::C)) {
             self.big = !self.big;
+            if !self.big && self.hands.len() > 2 {
+                (self.hands, self.dealer, self.turn) = (vec![], vec![], 0); // last round's hands don't fit the compact table
+            }
         }
         // a phone's folded casino still shows its heat: the strip fills up from the bottom
         let folded = phone() && self.grow < 1.;
@@ -1135,7 +1152,7 @@ impl Casino {
     /// Where the dealer's hand starts and how wide each of the player's `n` hands' slots is.
     fn hand_slots(&self, n: usize) -> (f32, f32) {
         let l = self.lay();
-        let dealer_x = if self.big { l.cx + l.cw * 0.7 } else { l.cx + if n >= 2 { 256. } else { 200. } };
+        let dealer_x = if self.big { l.cx + l.cw * if n > 3 { 0.78 } else { 0.7 } } else { l.cx + if n >= 2 { 256. } else { 200. } };
         (dealer_x, (dealer_x - l.cx - 10.) / n.max(1) as f32)
     }
 
@@ -1158,10 +1175,15 @@ impl Casino {
         self.advance(false, born(2, 0) - c + 0.2);
     }
 
-    /// A pair can be split while the table has room: one hand compact, up to three enlarged.
+    /// A pair can be split once on the compact table. Enlarged, every hand dealt can split once (so up to six
+    /// hands), and a split hand can split again while the table holds fewer than three.
     fn can_split(&self, gold: i32) -> bool {
-        let room = if self.big { 3 } else { 2 };
-        self.can_double(gold) && self.hands.len() < room && self.hands[self.turn].cards[0].rank == self.hands[self.turn].cards[1].rank
+        if !self.can_double(gold) {
+            return false;
+        }
+        let hand = &self.hands[self.turn];
+        let room = if self.big { self.hands.len() < 3 || !hand.split } else { self.hands.len() < 2 };
+        room && splittable(hand.cards[0].rank, hand.cards[1].rank)
     }
 
     fn split(&mut self, gold: &mut i32, left: Card, right: Card) {
@@ -1344,6 +1366,48 @@ mod tests {
     }
 
     #[test]
+    fn any_two_face_cards_can_split() {
+        for a in 1..=13 {
+            for b in 1..=13 {
+                let faces = a >= 11 && b >= 11;
+                assert_eq!(table([a, b], [10, 8]).can_split(100), a == b || faces, "{a} and {b}");
+            }
+        }
+        // enlarged: the second of two hands splits, and its new hand can split again only while there's room
+        let mut c = table([10, 8], [10, 8]);
+        c.big = true;
+        c.hands.push(Hand { cards: vec![card(11), card(13)], stake: 10, split: false });
+        let mut gold = 100;
+        assert!(!c.can_split(gold));
+        c.advance(true, 0.);
+        c.split(&mut gold, card(12), card(6));
+        assert_eq!((gold, c.hands.len(), c.turn), (90, 3, 1));
+        assert_eq!((ranks(&c.hands[1].cards), ranks(&c.hands[2].cards)), (vec![11, 12], vec![13, 6]));
+        assert!(!c.can_split(gold), "a split hand can't split again with three on the table");
+
+        // three hands dealt: each splits once, for six
+        let mut c = table([11, 12], [10, 8]);
+        c.big = true;
+        for _ in 0..2 {
+            c.hands.push(Hand { cards: vec![card(12), card(13)], stake: 10, split: false });
+        }
+        let mut gold = 100;
+        for hand in 0..3 {
+            assert_eq!(c.turn, hand * 2);
+            assert!(c.can_split(gold));
+            c.split(&mut gold, card(11), card(12));
+            assert!(!c.can_split(gold), "once each");
+            c.advance(true, 0.);
+            assert!(!c.can_split(gold), "nor the hand it made");
+            assert!(c.valid_checkpoint());
+            c.advance(true, 0.);
+        }
+        assert_eq!((c.hands.len(), gold), (6, 70));
+        let &(_, win, stake, _) = c.settle.as_ref().unwrap();
+        assert_eq!((win, stake), (120, 60), "six 20s beat an 18");
+    }
+
+    #[test]
     fn split_requires_an_affordable_pair_and_pays_once_after_reload() {
         assert!(!table([10, 11], [10, 8]).can_split(100));
         let mut c = table([8, 8], [10, 8]);
@@ -1398,7 +1462,7 @@ mod tests {
         assert_eq!(c.turn, 1, "the natural is done");
         c.advance(true, 0.);
         assert!(c.valid_checkpoint());
-        assert!(!c.can_split(100), "three hands already fill the table");
+        assert!(c.can_split(100), "each hand dealt can split once");
         c.advance(true, 0.);
         let &(_, win, stake, _) = c.settle.as_ref().unwrap();
         assert_eq!((win, stake), (25, 30), "only the natural wins, at 3:2");
