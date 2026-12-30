@@ -3347,7 +3347,7 @@ impl Game {
                     let (cx, y) = (r.x + r.w / 2., r.y + lift);
                     let name = kind.card_name();
                     let size = (14. * ((r.w - 10.) / text_w(name, 14.)).min(1.)).floor(); // long names shrink to fit the card
-                    text_c(name, cx, y + 20., size, if open { DARK } else { CREAM });
+                    text_c(name, cx, y + 20., size, if open || offered { DARK } else { CREAM });
                     // the legend's own sprite (black silhouette until you have one), or its figure if it has no strip
                     draw_ellipse(cx, y + 121., 24., 7., 0., alpha(INK, 0.25));
                     let lit = open || offered;
