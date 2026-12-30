@@ -3200,6 +3200,9 @@ impl Game {
                         heroes::draw(kind, vec2(cx, y + 118.), 1., 0., 0.95, !lit);
                     }
                     let lock = unlocks::unlock_for(Item::Vip(kind)).filter(|_| !self.has(Item::Vip(kind)));
+                    if lock.is_some() {
+                        sprites::draw_icon(sprites::Key::Lock, vec2(cx, y + 86.), 40., WHITE);
+                    }
                     let era = AGES[a.age];
                     let (line, last) = if open {
                         ("Tap to send".to_string(), format!("x{have}"))
