@@ -63,6 +63,21 @@ impl Game {
         {
             return None;
         }
+        if !g.health_rebalanced {
+            // Preserve health fractions and convert each old checkpoint only once
+            g.hp *= HEALTH_MUL;
+            g.camp_hp *= HEALTH_MUL;
+            g.camp_max *= HEALTH_MUL;
+            for f in g.units.iter_mut().chain(&mut g.enemies) {
+                f.hp *= HEALTH_MUL;
+                f.max_hp *= HEALTH_MUL;
+            }
+            g.health_rebalanced = true;
+        }
+        if g.fast_forward || g.speed == 10 {
+            g.speed = 5;
+            g.fast_forward = false;
+        }
         g.track = Track::new(map, g.map as u64 + 1);
         g.best_before = save.best[g.map];
         (g.unlocked, g.life) = (save.unlocked.clone(), save.life);
@@ -272,19 +287,72 @@ mod tests {
     }
 
     #[test]
-    fn speed_cycles_through_ten_and_wraps_after_reload() {
+    fn old_health_is_reduced_once_without_healing_or_hurting_health_percentages() {
         let mut save = Save::default();
         let mut g = Game::new(0, &save);
-        assert_eq!(g.battle_speed(), 1.);
-        for speed in [2., 3., 5., 10.] {
+        g.spawn_troop(0, 0);
+        g.spawn_enemy(0, true);
+        g.hp *= 0.5;
+        g.camp_hp *= 0.25;
+        g.units[0].hp *= 0.4;
+        g.enemies[0].hp *= 0.6;
+        let expected = (g.hp, g.camp_hp, g.camp_max, g.units[0].hp, g.units[0].max_hp, g.enemies[0].hp, g.enemies[0].max_hp);
+        g.hp /= HEALTH_MUL;
+        g.camp_hp /= HEALTH_MUL;
+        g.camp_max /= HEALTH_MUL;
+        for f in g.units.iter_mut().chain(&mut g.enemies) {
+            f.hp /= HEALTH_MUL;
+            f.max_hp /= HEALTH_MUL;
+        }
+        let mut old = serde_json::to_value(&g).unwrap();
+        old.as_object_mut().unwrap().remove("health_rebalanced");
+        save.run = Some(old.to_string());
+        for _ in 0..2 {
+            let g = Game::resume(&save).unwrap();
+            let actual = (g.hp, g.camp_hp, g.camp_max, g.units[0].hp, g.units[0].max_hp, g.enemies[0].hp, g.enemies[0].max_hp);
+            for (have, want) in [actual.0, actual.1, actual.2, actual.3, actual.4, actual.5, actual.6].into_iter()
+                .zip([expected.0, expected.1, expected.2, expected.3, expected.4, expected.5, expected.6])
+            {
+                assert!((have - want).abs() < 0.001, "{have} != {want}");
+            }
+            assert!(g.health_rebalanced);
+            save.run = Some(serde_json::to_string(&g).unwrap());
+        }
+    }
+
+    #[test]
+    fn speed_cycles_to_five_with_double_base_pace_and_wraps_after_reload() {
+        let mut save = Save::default();
+        let mut g = Game::new(0, &save);
+        assert_eq!((g.selected_speed(), g.battle_speed()), (1, 2.));
+        for (label, pace) in [(2, 4.), (3, 6.), (5, 10.)] {
             g.cycle_speed();
-            assert_eq!(g.battle_speed(), speed);
+            assert_eq!((g.selected_speed(), g.battle_speed()), (label, pace));
         }
         save.run = Some(serde_json::to_string(&g).unwrap());
         let mut loaded = Game::resume(&save).unwrap();
         assert_eq!(loaded.battle_speed(), 10.);
         loaded.cycle_speed();
-        assert_eq!(loaded.battle_speed(), 1.);
+        assert_eq!((loaded.selected_speed(), loaded.battle_speed()), (1, 2.));
+    }
+
+    #[test]
+    fn old_ten_times_saves_reopen_at_five_and_gambling_keeps_its_relative_slowdown() {
+        let mut save = Save::default();
+        for (speed, fast) in [(5, true), (10, false)] {
+            let mut g = Game::new(0, &save);
+            g.speed = speed;
+            g.fast_forward = fast;
+            save.run = Some(serde_json::to_string(&g).unwrap());
+            let mut loaded = Game::resume(&save).unwrap();
+            assert_eq!((loaded.selected_speed(), loaded.battle_speed()), (5, 10.));
+            loaded.cycle_speed();
+            assert_eq!((loaded.selected_speed(), loaded.battle_speed()), (1, 2.));
+            let casino: Casino = serde_json::from_value(serde_json::json!({"spin_t": 1.})).unwrap();
+            loaded.casino = casino;
+            assert_eq!(loaded.battle_speed(), 1.5);
+            assert_eq!(loaded.battle_speed() / BATTLE_PACE, 0.75);
+        }
     }
 
     #[test]
@@ -298,7 +366,7 @@ mod tests {
         save.run = Some(data.to_string());
         let loaded = Game::resume(&save).unwrap();
         assert!(!loaded.auto_start);
-        assert_eq!(loaded.battle_speed(), 1.);
+        assert_eq!(loaded.battle_speed(), 2.);
         for bad in ["{", "{}", r#"{"map":999}"#, r#"{"map":0,"age":99}"#, r#"{"map":0,"training":[[0,99,10]]}"#] {
             save.run = Some(bad.into());
             let s = Save::from_text(&save.to_text());

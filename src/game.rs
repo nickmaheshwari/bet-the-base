@@ -41,6 +41,8 @@ pub const AGES: [&str; 6] = ["Stone Age", "Bronze Age", "Medieval", "Gunpowder",
 const LAST_AGE: usize = AGES.len() - 1;
 // total XP per era, tuned so a typical run evolves around waves 10, 20, 30-35, 50 and 75 (XP ~ bounty earned)
 const EVOLVE_XP: [i32; 5] = [1_200, 9_000, 40_000, 175_000, 1_100_000];
+const HEALTH_MUL: f32 = 0.7; // both armies and their bases have 30% less health
+const BATTLE_PACE: f32 = 2.; // the new 1x matches the old 2x pace
 const CASINO_HP: [f32; 6] = [600., 900., 1300., 1900., 2700., 4000.];
 const GAP: f32 = 4.;
 const FIG: f32 = 1.05; // battlefield figure scale (troops read well next to towers)
@@ -624,8 +626,10 @@ pub struct Game {
     placing: Option<usize>,
     #[serde(skip)]
     selected: Option<usize>,
+    #[serde(default)]
+    health_rebalanced: bool, // saved health already uses HEALTH_MUL
     speed: u8,
-    fast_forward: bool, // 10x stays separate in saves for compatibility with older runs
+    fast_forward: bool, // legacy 10x saves reopen at the new 5x maximum
     #[serde(skip)]
     paused: bool,
     #[serde(skip)]
@@ -705,11 +709,11 @@ impl Game {
     pub fn new(map: usize, save: &Save) -> Self {
         let b = save.boosts();
         Game {
-            map, track: Track::new(&MAPS[map], map as u64 + 1), b, gold: b.start_gold, xp: 0, age: 0, hp: CASINO_HP[0] * b.hp_mul, time: 0.,
+            map, track: Track::new(&MAPS[map], map as u64 + 1), b, gold: b.start_gold, xp: 0, age: 0, hp: CASINO_HP[0] * b.hp_mul * HEALTH_MUL, time: 0.,
             kills: 0, wave: 0, wave_live: false, queue: vec![], spawn_t: 0., spawn_gap: 1., break_t: FIRST_BREAK, units: vec![], enemies: vec![],
             towers: vec![], projs: vec![], meteors: vec![], pops: vec![], texts: vec![], rings: vec![], blasts: vec![], tracers: vec![], next_id: 0, casino: Casino::new(), horde_queue: vec![],
-            tab: ShopTab::Towers, placing: None, selected: None, speed: 1, fast_forward: false, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
-            training: vec![], train_t: 0., camp_hp: CAMP_HP, camp_max: CAMP_HP, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, tour_t: 0., tour_guided: false, art_for: None, drag: None, auto_start: false, new_hero: false, feats: unlocks::Run::default(), unlocked: save.unlocked.clone(), life: save.life, vip_points: 0, summons: 0, toasts: vec![], scroll: 0., scroll_to: 0., swipe: None, tap: None,
+            tab: ShopTab::Towers, placing: None, selected: None, health_rebalanced: true, speed: 1, fast_forward: false, paused: false, over: None, best_before: save.best[map], info: None, prizes: vec![], aiming: false,
+            training: vec![], train_t: 0., camp_hp: CAMP_HP * HEALTH_MUL, camp_max: CAMP_HP * HEALTH_MUL, camp_cd: 0., camp_anim: 0., siege: None, retreat: true, legends: [0; HEROES.len()], spell: None, ask_deploy: None, legend_order: (0..HEROES.len()).collect(), tutorial: None, tour_t: 0., tour_guided: false, art_for: None, drag: None, auto_start: false, new_hero: false, feats: unlocks::Run::default(), unlocked: save.unlocked.clone(), life: save.life, vip_points: 0, summons: 0, toasts: vec![], scroll: 0., scroll_to: 0., swipe: None, tap: None,
             clock: 0., coins: vec![], sparks: vec![], motes: vec![], corpses: vec![], shake: 0., hurt: 0., gold_pulse: 0., banner: 0.,
             save_timer: 0.,
         }
@@ -765,7 +769,7 @@ impl Game {
     }
 
     fn max_hp(&self) -> f32 {
-        CASINO_HP[self.age] * self.b.hp_mul * if self.led_by(HeroKind::Nova) { 1.25 } else { 1. }
+        CASINO_HP[self.age] * self.b.hp_mul * HEALTH_MUL * if self.led_by(HeroKind::Nova) { 1.25 } else { 1. }
     }
 
     fn price(&self, cost: i32) -> i32 {
@@ -855,7 +859,7 @@ impl Game {
                     (hp_k, dmg_k, speed_k) = (hp_k * hp, dmg_k * dmg, speed_k * speed);
                 }
             }
-            f.max_hp *= self.b.troop_mul * TROOP_BUFF.0 * vet * hp_k * hp_ratio;
+            f.max_hp *= self.b.troop_mul * TROOP_BUFF.0 * vet * hp_k * hp_ratio * HEALTH_MUL;
             f.hp = f.max_hp;
             f.dmg *= self.b.troop_mul * TROOP_BUFF.1 * vet * dmg_k * dmg_ratio;
             f.speed *= speed_k;
@@ -1087,7 +1091,7 @@ impl Game {
         }
         sfx::play(Sfx::WaveStart);
         // a fresh (or rebuilt) camp, tougher each wave and era
-        self.camp_max = CAMP_HP * era_mul(goblin_age(self.wave)) * troop_scale(self.wave);
+        self.camp_max = CAMP_HP * era_mul(goblin_age(self.wave)) * troop_scale(self.wave) * HEALTH_MUL;
         self.camp_hp = self.camp_max;
         // troops still out storming the camp come home first (user request): every wave starts at the casino door
         if !self.retreat {
@@ -1228,7 +1232,7 @@ impl Game {
         self.next_id += 1;
         let mut f = Fighter::new(self.next_id, k, self.track.len());
         let boss_k = if boss { 1. } else { 0. };
-        f.max_hp = k.hp * era * hp_scale(w) * m.hp_mul * (1. + (BOSS_HP - 1.) * boss_k);
+        f.max_hp = k.hp * era * hp_scale(w) * m.hp_mul * (1. + (BOSS_HP - 1.) * boss_k) * HEALTH_MUL;
         if ki < 3 && special_round(w) == Some(Special::Stampede) {
             f.max_hp *= 0.5;
         }
@@ -2115,7 +2119,7 @@ impl Game {
         let vet = troop_scale(self.wave) * self.b.troop_mul;
         self.next_id += 1;
         let mut f = Fighter::new(self.next_id, if kind == HeroKind::Oppenheimer { &BOMB_LEGEND } else { &LEGEND }, 0.);
-        f.max_hp = heavy.hp * TROOP_BUFF.0 * vet * LEGEND_BOOST.0;
+        f.max_hp = heavy.hp * TROOP_BUFF.0 * vet * LEGEND_BOOST.0 * HEALTH_MUL;
         f.hp = f.max_hp;
         f.dmg = heavy.dmg * TROOP_BUFF.1 * vet * LEGEND_BOOST.1;
         f.legend = Some(kind);
@@ -2295,22 +2299,16 @@ impl Game {
     // ---------- input ----------
 
     fn cycle_speed(&mut self) {
-        if self.fast_forward {
-            self.fast_forward = false;
-            self.speed = 1;
-        } else if self.speed == 5 {
-            self.fast_forward = true;
-        } else {
-            self.speed = if self.speed == 3 { 5 } else { self.speed + 1 }; // 1, 2, 3, 5, then 10
-        }
+        self.speed = match self.selected_speed() { 1 => 2, 2 => 3, 3 => 5, _ => 1 };
+        self.fast_forward = false;
     }
 
     fn selected_speed(&self) -> u8 {
-        if self.fast_forward { 10 } else { self.speed }
+        if self.fast_forward || self.speed == 10 { 5 } else { self.speed }
     }
 
     fn battle_speed(&self) -> f32 {
-        let speed = self.selected_speed() as f32;
+        let speed = self.selected_speed() as f32 * BATTLE_PACE;
         if self.casino.busy() { speed * GAMBLE_SLOW } else { speed }
     }
 
@@ -2658,7 +2656,7 @@ impl Game {
         if frame == 0 {
             self.age = 2;
             self.wave = std::env::var("BTB_WAVE").ok().and_then(|v| v.parse().ok()).unwrap_or(14);
-            self.fast_forward = std::env::var("BTB_FAST").is_ok(); // 10x
+            self.fast_forward = std::env::var("BTB_FAST").is_ok(); // new 5x, matching the old 10x pace
             let mut placed = 0;
             for x in (40..1240).step_by(60) {
                 for y in (100..460).step_by(50) {
@@ -3166,7 +3164,7 @@ impl Game {
             draw_rectangle(c.x - 7. * k, c.y - 8. * k, 5. * k, 16. * k, CREAM);
             draw_rectangle(c.x + 2. * k, c.y - 8. * k, 5. * k, 16. * k, CREAM);
         }
-        let (fill, ink) = if self.fast_forward { (GOLD_C, DARK) } else { (PILL, CREAM) };
+        let (fill, ink) = if self.selected_speed() == 5 { (GOLD_C, DARK) } else { (PILL, CREAM) };
         if button(speed, "", on, m, fill, ink, 16.) {
             self.cycle_speed();
         }
@@ -3203,7 +3201,7 @@ impl Game {
         }
         if live && self.casino.busy() {
             panel(W / 2. - 150., y, 300., 22., 11., rgb(240, 175, 70));
-            text_c(&format!("Gambling: battle slowed to {}x", self.battle_speed()), W / 2., y + 16., 15., DARK);
+            text_c(&format!("Gambling: battle slowed to {}x", self.battle_speed() / BATTLE_PACE), W / 2., y + 16., 15., DARK);
             y += 30.;
         }
         if self.aiming {
@@ -3548,7 +3546,7 @@ impl Game {
             ShopTab::Troops => {
                 let k = &KINDS[self.age][i];
                 let vet = troop_scale(self.wave);
-                let (dmg, hp) = (k.dmg * self.b.troop_mul * TROOP_BUFF.1 * vet, k.hp * self.b.troop_mul * TROOP_BUFF.0 * vet);
+                let (dmg, hp) = (k.dmg * self.b.troop_mul * TROOP_BUFF.1 * vet, k.hp * self.b.troop_mul * TROOP_BUFF.0 * vet * HEALTH_MUL);
                 let kind = if k.look.flies() {
                     "Flying"
                 } else if k.look.is_tank() {
@@ -4393,6 +4391,35 @@ mod tests {
         g.enemies[1].ability = 0.;
         g.sabotage(1. / 30.);
         assert!(g.towers[0].stun > 0., "saboteur knocks the tower out");
+    }
+
+    #[test]
+    fn both_armies_vips_horde_and_bases_have_thirty_percent_less_health() {
+        let mut g = Game::new(0, &Save::default());
+        assert_eq!(g.hp, 420.);
+        assert_eq!(g.max_hp(), 420.);
+        assert_eq!((g.camp_hp, g.camp_max), (280., 280.));
+        for era in 0..=LAST_AGE {
+            for slot in 0..KINDS[era].len() {
+                g.spawn_troop(era, slot);
+                let unit = g.units.last().unwrap();
+                let old = KINDS[era][slot].hp * TROOP_BUFF.0;
+                assert!((unit.max_hp / old - 0.7).abs() < 0.0001);
+                assert_eq!(unit.hp, unit.max_hp);
+                assert_eq!(unit.dmg, KINDS[era][slot].dmg * TROOP_BUFF.1);
+            }
+        }
+        g.spawn_kind(&HORDE_RIDER, 1., 1.);
+        assert!((g.units.last().unwrap().max_hp - 346.5).abs() < 0.001);
+        g.spawn_enemy(0, false);
+        assert!((g.enemies[0].max_hp - 38.5 * MAPS[0].hp_mul).abs() < 0.001);
+        g.spawn_enemy(0, true);
+        assert!((g.enemies[1].max_hp / g.enemies[0].max_hp - BOSS_HP).abs() < 0.0001);
+        g.legends[0] = 1;
+        g.send_legend(0);
+        assert!((g.units.last().unwrap().max_hp - 708.75).abs() < 0.001);
+        g.start_wave();
+        assert!((g.camp_max - 280.).abs() < 0.001);
     }
 
     #[test]

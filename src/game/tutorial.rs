@@ -16,7 +16,7 @@ const STEPS: [(&str, &str); 17] = [
     ("Troops", "The Casino can hire Troops, who wait at the casino door and march down the road to fight when a new wave starts. However unlike towers, they can be lost in battle if their health falls to zero."),
     ("The Divide", "See the flag on the bridge over the lava? That's the Divide. During a wave your troops march up to it and stand their ground there, so build towers close enough to back them up. Once the wave is cleared, they can charge the goblin camp."),
     ("Start the wave", "Press Start when you're ready for the next wave. You can take breaks between waves for building up your defenses and hitting the casino. Click the 'Auto' button to start each wave for you automatically after a short break."),
-    ("Speed and pause", "Fast-forward the battle up to 10x, or pause at any time."),
+    ("Speed and pause", "Fast-forward the battle up to 5x, or pause at any time."),
     ("The casino", "Hit the casino to bet your gold on slots, blackjack or roulette. Every bet heats the casino up, and a full heat bar gives everything double damage for 10 seconds. Big wins drop free prizes."),
     ("Expand the casino", "Tap the Expand Casino strip (or press C) between rounds for the big tables: slots with five paylines and a lever, a full roulette board, and blackjack with up to three hands. Tap Troops & Towers to slide back to the shop."),
     ("VIPs", "Every bet earns VIP Points, win or lose. Spend them here to summon a VIP from history: a powerful hero you send down the road, with a one-time ability. Your VIP Points show under your gold."),

@@ -55,3 +55,7 @@ Pushing to `main` rebuilds and redeploys the web version via GitHub Actions.
 - Balance is a first pass.
 
 Font: [Lilita One](https://fonts.google.com/specimen/Lilita+One) (SIL Open Font License, see `assets/fonts/LilitaOne-OFL.txt`).
+
+The dev balance pass reduces health by 30% for both armies, VIPs and both bases
+Normal 1x now runs at the previous 2x pace; the new 5x maximum matches the previous 10x pace
+Existing dev saves preserve their health percentages when converted
