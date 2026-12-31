@@ -21,7 +21,7 @@ On 22 routes, rivers, lakes, oasis pools and icy inlets shape your defenses. Bui
 | 1–6 | The card in that spot on the open tab: train a troop, pick a tower (click the map to place; Shift keeps placing) or send a legend |
 | Click a tower | Upgrade, change target, sell |
 | E | Evolve your casino |
-| N / A / F / P | Start the next wave / auto-start waves / cycle speed 1x → 2x → 3x → 10x → 1x / pause |
+| N / A / F / P | Start the next wave / auto-start waves / cycle speed 1x → 2x → 3x → 5x → 1x / pause |
 | Space | Spin or deal |
 | H / S / D / X | Blackjack hit / stand / double / split |
 | B | All in |
