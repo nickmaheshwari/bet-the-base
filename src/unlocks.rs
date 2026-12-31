@@ -55,43 +55,43 @@ use crate::towers::*;
 pub static UNLOCKS: [Unlock; 37] = [
     // troop roles (0 ranged and 1 melee are the starting kit)
     u(Role(2), "Saddle Up", "Reach wave 10 on any map", Run(Stat::Wave, 10)),
-    u(Role(3), "En Fuego", "Fill the heat bar (go ON FIRE)", Feat(Feat::EnFuego)),
-    u(Role(4), "World Tour", "Win a bet in all three casino games in one run", Run(Stat::Games, 3)),
-    u(Role(5), "Bulletproof", "Lose 5 bets in a row, then win the next one", Feat(Feat::Bulletproof)),
+    u(Role(3), "En Fuego", "Fill the heat bar (all bet sizes give full heat)", Feat(Feat::EnFuego)),
+    u(Role(4), "World Tour", "Make a net profit in each casino game in one run", Run(Stat::Games, 3)),
+    u(Role(5), "Bulletproof", "Lose 5 casino rounds in a row, then win (pushes break streaks)", Feat(Feat::Bulletproof)),
     // towers (Card Dealer and Dice Cannon are the starting kit)
-    u(Tower(2), "Every Line", "Win on all five slot paylines in one run (enlarged machine)", Run(Stat::Lines, 5)),
-    u(Tower(CARD_SHARK), "Natural Born Shark", "Get a natural blackjack", Feat(Feat::Natural)),
-    u(Tower(LADY_LUCK), "Lucky Streak", "Win 5 bets in a row", Run(Stat::WinStreak, 5)),
-    u(Tower(3), "Ice Cold", "Lose 3 blackjack hands in a row", Run(Stat::HandLosses, 3)),
-    u(Tower(5), "Wheel of Fortune", "Win 3 roulette spins in a row", Run(Stat::WheelStreak, 3)),
-    u(Tower(4), "Big Spender", "Win a single bet of 1,000+ gold", Feat(Feat::BigSpender)),
+    u(Tower(2), "Every Line", "Get a payout on all 5 slot paylines in one run (enlarged; pushes count)", Run(Stat::Lines, 5)),
+    u(Tower(CARD_SHARK), "Natural Born Shark", "Win with a natural blackjack (unsplit ace + 10-value card)", Feat(Feat::Natural)),
+    u(Tower(LADY_LUCK), "Lucky Streak", "Win 5 casino rounds in a row (pushes break streaks)", Run(Stat::WinStreak, 5)),
+    u(Tower(3), "Ice Cold", "Lose 3 blackjack hands in a row (pushes break streaks)", Run(Stat::HandLosses, 3)),
+    u(Tower(5), "Wheel of Fortune", "Win 3 roulette spins in a row (pushes break streaks)", Run(Stat::WheelStreak, 3)),
+    u(Tower(4), "Big Spender", "Make a net profit on a casino round wagering 1,000+ gold", Feat(Feat::BigSpender)),
     u(Tower(PIT_BOSS), "House Rules", "Finish a run having won more from the casino than you lost", Feat(Feat::HouseRules)),
-    u(Tower(ORACLE), "Called It", "Win a straight-up number on roulette", Feat(Feat::CalledIt)),
+    u(Tower(ORACLE), "Called It", "Hit a roulette number you bet on (including green 0; other bets may lose)", Feat(Feat::CalledIt)),
     u(Tower(CROUPIER), "Big Night Out", "Bet 10,000 gold in total in one run", Run(Stat::Staked, 10_000)),
     u(Tower(JESTER), "Fool's Gold", "Go all in with 5,000+ gold and lose", Feat(Feat::FoolsGold)),
     u(Tower(WHALE), "Making Waves", "Go all in with 5,000+ gold and win", Feat(Feat::MakingWaves)),
     u(Tower(GUNSLINGER), "High Noon", "Go all in on blackjack and win a hand you stood on 12", Feat(Feat::HighNoon)),
-    u(Tower(MOBSTER), "Clean Sweep", "Win all three hands at a three-hand blackjack table", Feat(Feat::CleanSweep)),
+    u(Tower(MOBSTER), "Clean Sweep", "Win every hand in a blackjack round with 3+ hands (splits count)", Feat(Feat::CleanSweep)),
     u(Tower(SHOWGIRL), "Star of the Show", "Hit three stars on the slots", Feat(Feat::Stars)),
-    u(Tower(ROBO_DEALER), "Machine Learning", "Play 100 bets in one run", Run(Stat::Bets, 100)),
+    u(Tower(ROBO_DEALER), "Machine Learning", "Complete 100 casino rounds in one run (all bet sizes count)", Run(Stat::Bets, 100)),
     // VIPs: the first two of each era are the starting kit; the rest get harder by era and by order
-    u(Vip(HeroKind::Kubaba), "Open for Business", "Kill 100 goblins", Life(Life::Kills, 100)),
+    u(Vip(HeroKind::Kubaba), "Open for Business", "Kill 100 goblins across all runs", Life(Life::Kills, 100)),
     u(Vip(HeroKind::Yu), "Taming the Flood", "Unlock 2 towers with casino feats", Towers(2)),
-    u(Vip(HeroKind::Cleopatra), "Royal Court", "Summon 3 VIPs", Life(Life::Summons, 3)),
+    u(Vip(HeroKind::Cleopatra), "Royal Court", "Acquire 3 VIPs across all runs (deployment not required)", Life(Life::Summons, 3)),
     u(Vip(HeroKind::Hammurabi), "Law of the Land", "Beat a boss wave", Feat(Feat::BossBeaten)),
     u(Vip(HeroKind::SunTzu), "The Art of War", "Survive a special round", Feat(Feat::SpecialRound)),
-    u(Vip(HeroKind::Amanirenas), "Warrior Queen", "Buy 50 troops in one run", Run(Stat::TroopsBought, 50)),
+    u(Vip(HeroKind::Amanirenas), "Warrior Queen", "Finish training 50 purchased troops in one run", Run(Stat::TroopsBought, 50)),
     u(Vip(HeroKind::MansaMusa), "Richest Man Alive", "Hold 5,000 gold at once", Run(Stat::Gold, 5_000)),
-    u(Vip(HeroKind::RobinHood), "Steal from the Thieves", "Kill 50 Thieves", Life(Life::Thieves, 50)),
+    u(Vip(HeroKind::RobinHood), "Steal from the Thieves", "Kill 50 Thieves across all runs", Life(Life::Thieves, 50)),
     u(Vip(HeroKind::Genghis), "Conqueror", "Smash the goblin camp 10 times in one run", Run(Stat::Smashes, 10)),
     u(Vip(HeroKind::DocHolliday), "Card Sharp", "Win 25 blackjack hands in one run", Run(Stat::HandsWon, 25)),
     u(Vip(HeroKind::ChingShih), "Pirate Queen", "Reach wave 30 on a Hard or Expert map", Feat(Feat::PirateQueen)),
-    u(Vip(HeroKind::Musashi), "Undefeated", "Clear waves 1-20 without a goblin reaching the casino", Feat(Feat::Undefeated)),
-    u(Vip(HeroKind::Bonnie), "The Big Score", "Win 10,000 gold from the casino in one run", Run(Stat::CasinoWon, 10_000)),
-    u(Vip(HeroKind::Florence), "Lady with the Lamp", "Summon 25 VIPs", Life(Life::Summons, 25)),
-    u(Vip(HeroKind::Oppenheimer), "Breakthrough", "Unlock every tower", Towers(15)),
-    u(Vip(HeroKind::Dealer9), "Million Hands", "Play 1,000 bets", Life(Life::Bets, 1_000)),
-    u(Vip(HeroKind::Luna), "Moonshot", "Win a single bet of 50,000+ gold", Feat(Feat::Moonshot)),
+    u(Vip(HeroKind::Musashi), "Undefeated", "Clear waves 1-20 without taking casino damage", Feat(Feat::Undefeated)),
+    u(Vip(HeroKind::Bonnie), "The Big Score", "Accumulate 10,000 gold of profits from winning rounds in one run (losses do not subtract)", Run(Stat::CasinoWon, 10_000)),
+    u(Vip(HeroKind::Florence), "Lady with the Lamp", "Acquire 25 VIPs across all runs (deployment not required)", Life(Life::Summons, 25)),
+    u(Vip(HeroKind::Oppenheimer), "Breakthrough", "Earn all 15 tower unlocks (the 2 starters do not count)", Towers(15)),
+    u(Vip(HeroKind::Dealer9), "Million Hands", "Complete 1,000 casino rounds across all runs (all bet sizes count)", Life(Life::Bets, 1_000)),
+    u(Vip(HeroKind::Luna), "Moonshot", "Make a net profit on a casino round wagering 50,000+ gold", Feat(Feat::Moonshot)),
     u(Vip(HeroKind::Raman), "Endgame", "Reach wave 75 on any map", Run(Stat::Wave, 75)),
 ];
 
@@ -108,7 +108,8 @@ pub struct Bet {
     pub stake: i32,
     pub ret: i32, // total paid back (stake included)
     pub bank: i32, // gold before the stake
-    pub hands: Vec<(bool, bool, bool, i32)>, // blackjack: (won, lost, natural win, value stood on)
+    pub hands: Vec<(bool, bool, bool, i32)>, // blackjack: (won, lost, natural win, final value)
+    pub stood_twelve_win: bool, // explicitly chose Stand on 12 and that hand won
     pub lines: u8,  // slot paylines that paid (bit per `casino::big::LINES` row)
     pub stars: bool,
     pub straight: bool, // a straight-up roulette number won
@@ -167,8 +168,7 @@ impl Run {
         self.life[l as usize] += n;
     }
 
-    /// Totals, game wins, heat and a winning natural blackjack count every bet
-    /// Other feats require at least 20% of the bank so tiny bets cannot farm streaks
+    /// Every settled wager counts, with stake requirements only for the explicitly sized and all-in goals
     pub fn bet(&mut self, b: &Bet) {
         self.staked += b.stake as u64;
         self.bets += 1;
@@ -185,10 +185,7 @@ impl Run {
         if b.game == 1 && b.hands.iter().any(|&(won, _, natural, _)| won && natural) {
             self.feat(Feat::Natural);
         }
-        if b.stake * 5 < b.bank {
-            return;
-        }
-        let all_in = b.stake >= b.bank;
+        let all_in = b.bank > 0 && b.stake >= b.bank;
         if won {
             self.win_streak += 1;
             if self.loss_streak >= 5 {
@@ -204,9 +201,16 @@ impl Run {
         } else if lost {
             self.win_streak = 0;
             self.loss_streak += 1;
+        } else {
+            self.win_streak = 0;
+            self.loss_streak = 0;
         }
         if all_in && b.bank >= 5_000 {
-            self.feat(if won { Feat::MakingWaves } else { Feat::FoolsGold });
+            if won {
+                self.feat(Feat::MakingWaves);
+            } else if lost {
+                self.feat(Feat::FoolsGold);
+            }
         }
         self.lines |= b.lines;
         if b.stars {
@@ -218,16 +222,18 @@ impl Run {
                 self.feat(Feat::CalledIt);
             }
         }
-        for &(won, lost, _, value) in &b.hands {
+        for &(won, lost, _, _) in &b.hands {
             if won {
                 self.hands_won += 1;
                 self.hand_losses = 0;
             } else if lost {
                 self.hand_losses += 1;
+            } else {
+                self.hand_losses = 0;
             }
-            if won && value == 12 && all_in {
-                self.feat(Feat::HighNoon);
-            }
+        }
+        if b.stood_twelve_win && all_in {
+            self.feat(Feat::HighNoon);
         }
         if b.hands.len() >= 3 && b.hands.iter().all(|h| h.0) {
             self.feat(Feat::CleanSweep);
@@ -296,16 +302,16 @@ mod tests {
     }
 
     #[test]
-    fn small_bets_dont_count_but_totals_do() {
+    fn all_bet_sizes_count_toward_streaks_and_totals() {
         let mut r = Run::default();
         let tiny = Bet { game: 2, stake: 10, ret: 20, bank: 1000, ..Bet::default() };
         r.bet(&tiny);
-        assert_eq!((r.win_streak, r.games, r.bets, r.staked), (0, 0b100, 1, 10));
+        assert_eq!((r.win_streak, r.games, r.bets, r.staked), (1, 0b100, 1, 10));
         let big = Bet { stake: 300, ret: 600, bank: 1000, ..tiny };
         for _ in 0..3 {
             r.bet(&big);
         }
-        assert_eq!((r.win_streak, r.wheel_streak, r.games), (3, 3, 0b100));
+        assert_eq!((r.win_streak, r.wheel_streak, r.games), (4, 4, 0b100));
     }
 
     #[test]
@@ -316,7 +322,7 @@ mod tests {
         let life = [0; LIVES];
         let shark = unlock_for(Item::Tower(CARD_SHARK)).unwrap();
         assert!(shark.done(&Progress { unlocked: &unlocked, life: &life, run: &run }));
-        assert_eq!((run.win_streak, run.hands_won), (0, 0), "other counters still require qualifying stakes");
+        assert_eq!((run.win_streak, run.hands_won), (1, 1));
         for hand in [(true, false, false, 21), (false, false, false, 21)] {
             let mut run = Run::default();
             run.bet(&Bet { game: 1, stake: 100, ret: 200, bank: 1000, hands: vec![hand], ..Bet::default() });
@@ -341,7 +347,83 @@ mod tests {
         run.bet(&Bet { game: 2, ..bet });
         assert!(flyers.done(&Progress { unlocked: &unlocked, life: &life, run: &run }));
         assert_eq!(run.games, 0b111);
-        assert_eq!(run.win_streak, 0);
+        assert_eq!(run.win_streak, 1);
+    }
+
+    #[test]
+    fn minimum_bets_earn_the_previously_gated_unlocks() {
+        let bet = Bet { stake: 100, ret: 200, bank: 1000, ..Bet::default() };
+        let mut run = Run::default();
+        for _ in 0..5 {
+            run.bet(&bet);
+        }
+        assert_eq!(run.win_streak, 5);
+        for _ in 0..5 {
+            run.bet(&Bet { ret: 0, ..bet.clone() });
+        }
+        run.bet(&bet);
+        assert!(run.feats & (1 << Feat::Bulletproof as u32) != 0);
+        run.bet(&Bet { lines: 0b11111, stars: true, ret: 100, ..bet.clone() });
+        assert_eq!(run.lines, 0b11111);
+        assert!(run.feats & (1 << Feat::Stars as u32) != 0);
+        for _ in 0..3 {
+            run.bet(&Bet { game: 2, straight: true, ..bet.clone() });
+        }
+        assert_eq!(run.wheel_streak, 3);
+        assert!(run.feats & (1 << Feat::CalledIt as u32) != 0);
+        for _ in 0..25 {
+            run.bet(&Bet { game: 1, hands: vec![(true, false, false, 20)], ..bet.clone() });
+        }
+        assert_eq!(run.hands_won, 25);
+        for _ in 0..3 {
+            run.bet(&Bet { game: 1, ret: 0, hands: vec![(false, true, false, 18)], ..bet.clone() });
+        }
+        assert_eq!(run.hand_losses, 3);
+        run.bet(&Bet { game: 1, hands: vec![(true, false, false, 20); 3], ..bet.clone() });
+        assert!(run.feats & (1 << Feat::CleanSweep as u32) != 0);
+        run.bet(&Bet { stake: 1000, ret: 2000, bank: 10_000, ..Bet::default() });
+        assert!(run.feats & (1 << Feat::BigSpender as u32) != 0);
+        run.bet(&Bet { stake: 50_000, ret: 100_000, bank: 500_000, ..Bet::default() });
+        assert!(run.feats & (1 << Feat::Moonshot as u32) != 0);
+    }
+
+    #[test]
+    fn small_results_and_pushes_break_streaks_and_pushes_are_not_losses() {
+        let bet = Bet { game: 2, stake: 100, ret: 200, bank: 1000, ..Bet::default() };
+        let mut run = Run::default();
+        for _ in 0..4 {
+            run.bet(&bet);
+        }
+        run.bet(&Bet { ret: 0, ..bet.clone() });
+        assert_eq!((run.win_streak, run.wheel_streak), (0, 0));
+        run.bet(&bet);
+        run.bet(&Bet { ret: 100, ..bet.clone() });
+        assert_eq!((run.win_streak, run.loss_streak, run.wheel_streak), (0, 0, 0));
+        for _ in 0..5 {
+            run.bet(&Bet { ret: 0, ..bet.clone() });
+        }
+        run.bet(&Bet { ret: 100, ..bet.clone() });
+        run.bet(&bet);
+        assert_eq!(run.feats & (1 << Feat::Bulletproof as u32), 0);
+        for _ in 0..2 {
+            run.bet(&Bet { game: 1, ret: 0, hands: vec![(false, true, false, 18)], ..bet.clone() });
+        }
+        run.bet(&Bet { game: 1, ret: 100, hands: vec![(false, false, false, 18)], ..bet });
+        assert_eq!(run.hand_losses, 0);
+        run.bet(&Bet { stake: 5000, ret: 5000, bank: 5000, ..Bet::default() });
+        assert_eq!(run.feats & ((1 << Feat::FoolsGold as u32) | (1 << Feat::MakingWaves as u32)), 0);
+    }
+
+    #[test]
+    fn explicit_amounts_and_stand_action_are_still_required() {
+        let mut run = Run::default();
+        run.bet(&Bet { stake: 999, ret: 50_000, bank: 999, ..Bet::default() });
+        assert_eq!(run.feats & ((1 << Feat::BigSpender as u32) | (1 << Feat::Moonshot as u32)), 0);
+        let bet = Bet { game: 1, stake: 5000, ret: 10_000, bank: 5000, hands: vec![(true, false, false, 12)], ..Bet::default() };
+        run.bet(&bet);
+        assert_eq!(run.feats & (1 << Feat::HighNoon as u32), 0, "doubling to 12 is not standing on 12");
+        run.bet(&Bet { stood_twelve_win: true, ..bet });
+        assert!(run.feats & (1 << Feat::HighNoon as u32) != 0);
     }
 
     #[test]
@@ -353,7 +435,7 @@ mod tests {
         }
         r.bet(&Bet { ret: 1000, ..lose.clone() });
         assert!(r.feats >> Feat::Bulletproof as u32 & 1 == 1);
-        r.bet(&Bet { game: 1, stake: 6000, ret: 12000, bank: 6000, hands: vec![(true, false, false, 12)], ..Bet::default() });
+        r.bet(&Bet { game: 1, stake: 6000, ret: 12000, bank: 6000, stood_twelve_win: true, hands: vec![(true, false, false, 12)], ..Bet::default() });
         assert!(r.feats >> Feat::HighNoon as u32 & 1 == 1 && r.feats >> Feat::MakingWaves as u32 & 1 == 1 && r.feats >> Feat::BigSpender as u32 & 1 == 1);
     }
 }

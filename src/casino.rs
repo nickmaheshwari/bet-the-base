@@ -61,11 +61,9 @@ pub const FIRE_TIME: f32 = 10.; // seconds of double damage when the heat bar fi
 pub const HEAT_IDLE: f32 = 10.; // seconds without a bet before heat starts cooling
 const HEAT_DECAY: f32 = 0.02; // heat lost per second while cooling (a full bar lasts ~50s)
 
-/// Heat after a settled bet: every bet warms it a little (about 30 straight losses fill it), a win adds a
-/// big chunk, and losing costs nothing. Bets below the minimum share of the bank count for less.
-pub fn heat_after(heat: f32, bet: i32, bank: i32, win: i32) -> f32 {
-    let weight = (bet as f32 / (bank as f32 * 0.2).max(20.)).clamp(0.25, 1.);
-    let gain = weight * if win > bet { 0.12 } else { 0.035 };
+/// Every settled round gives full heat regardless of wager size; winning rounds give more
+pub fn heat_after(heat: f32, bet: i32, win: i32) -> f32 {
+    let gain = if win > bet { 0.12 } else { 0.035 };
     (heat + gain).min(1.)
 }
 
@@ -205,6 +203,8 @@ struct Hand {
     split: bool, // came from a split, so 21 on two cards pays even money
     #[serde(default)]
     seat: usize, // which dealt hand it is: both halves of a split share it, and stand together
+    #[serde(default)]
+    stood: bool, // explicitly chose Stand rather than finishing by doubling or hitting 21
 }
 
 /// Whose move it is, for a hand on the table: this one's, another's, or nobody's in particular.
@@ -398,6 +398,7 @@ pub struct Casino {
     spin_start: f32,
     spin_win: i32,
     spin_bet: i32,
+    round_bank: Option<i32>, // bankroll when the wager started, preserved through income, spending and reloads
     reel_pos: [f32; 3],
     reel_from: [f32; 3],
     reel_to: [f32; 3],
@@ -479,7 +480,7 @@ impl Casino {
 
     pub fn new() -> Self {
         Casino {
-            tab: Tab::Slots, bet: 0, pick: Pick::Red, clock: 0., spin_t: 0., spin_start: 0., spin_win: 0, spin_bet: 0,
+            tab: Tab::Slots, bet: 0, pick: Pick::Red, clock: 0., spin_t: 0., spin_start: 0., spin_win: 0, spin_bet: 0, round_bank: None,
             reel_pos: [0.; 3], reel_from: [0.; 3], reel_to: [0.; 3], reels: [0, 2, 3], rot: 0., ball_rel: 0.5 * TAU / 37.,
             ball_from: 0., ball_target: 0.5 * TAU / 37., wheel: 0, history: vec![], hands: vec![], dealer: vec![], turn: 0,
             reveal_at: 0., settle: None, msg: "Big wins drop free prizes!".into(), flash: 0., banner: None, coins: vec![], won: false, heat: 0., fire_t: 0., cold_t: 0., pending: None, prizes: vec![], big: false, lines: [false, true, false, false, false], lever_t: 0., board: vec![], grow: 0., seats: 1, splash: vec![], pops: vec![], flash_warn: 0., note: Bet::default(), settled: vec![],
@@ -518,6 +519,7 @@ impl Casino {
 
     /// Takes `stake` (the bet, times the lines played or the chips on the roulette table) and starts the animation.
     fn start_spin(&mut self, gold: &mut i32, stake: i32, win: i32, t: f32) {
+        self.round_bank = Some(*gold);
         *gold -= stake;
         self.spin_t = t;
         self.spin_start = self.clock;
@@ -542,11 +544,12 @@ impl Casino {
         let l = self.lay();
         // coins for a win, bells for a big one or a legend, a soft "aww" for a loss (a push stays quiet)
         sfx::play(if win >= bet * 5 { Sfx::BigWin } else if win > bet { Sfx::Win } else if win < bet { Sfx::Lose } else { Sfx::Chip });
-        let bank = *gold + bet; // bank as it was before the stake
+        // Old saves lack a snapshot for their already-running round
+        let bank = self.round_bank.take().unwrap_or(*gold + bet);
         let candidate = self.pending.take();
         // prizes need a win and some luck
         let dropped = candidate.filter(|_| win > bet && rand::gen_range(0., 1.) < prize_chance(bet, bank, self.heat));
-        self.heat = heat_after(self.heat, bet, bank, win);
+        self.heat = heat_after(self.heat, bet, win);
         self.cold_t = 0.;
         let note = std::mem::take(&mut self.note);
         self.settled.push(Bet { stake: bet, ret: win, bank, fire: self.heat >= 1., ..note });
@@ -1224,7 +1227,7 @@ impl Casino {
         } else if open && (hit || is_key_pressed(KeyCode::H)) {
             self.draw_one(gold, deal(self.clock), false);
         } else if open && (stand || is_key_pressed(KeyCode::S)) {
-            self.advance(true, 0.1);
+            self.stand(0.1);
         }
     }
 
@@ -1325,12 +1328,13 @@ impl Casino {
 
     /// Takes the bet for each of `seats` hands and deals them, round by round like a real dealer.
     fn deal_hands(&mut self, gold: &mut i32, seats: usize) {
+        self.round_bank = Some(*gold);
         *gold -= self.bet * seats as i32;
         self.pending = None;
         self.turn = 0;
         let (c, gap) = (self.clock, 0.15);
         let born = |round: usize, seat: usize| c + (round * (seats + 1) + seat) as f32 * gap; // the dealer is the last seat
-        self.hands = (0..seats).map(|s| Hand { cards: vec![deal(born(0, s)), deal(born(1, s))], stake: self.bet, split: false, seat: s }).collect();
+        self.hands = (0..seats).map(|s| Hand { cards: vec![deal(born(0, s)), deal(born(1, s))], stake: self.bet, split: false, seat: s, stood: false }).collect();
         self.dealer = vec![deal(born(0, seats)), deal(born(1, seats))];
         self.msg = "Your move".into();
         self.won = false;
@@ -1358,7 +1362,7 @@ impl Casino {
         self.hands[t].cards.push(left);
         self.hands[t].split = true;
         let (stake, seat) = (self.hands[t].stake, self.hands[t].seat);
-        self.hands.insert(t + 1, Hand { cards: vec![pair, right], stake, split: true, seat });
+        self.hands.insert(t + 1, Hand { cards: vec![pair, right], stake, split: true, seat, stood: false });
         if pair.rank == 1 {
             self.turn += 2; // one card each on split aces
         }
@@ -1379,6 +1383,13 @@ impl Casino {
         }
         hand.cards.push(card);
         self.advance(double, 0.4);
+    }
+
+    fn stand(&mut self, delay: f32) {
+        if let Some(hand) = self.hands.get_mut(self.turn) {
+            hand.stood = true;
+            self.advance(true, delay);
+        }
     }
 
     // Skip finished hands, including a 21 on either side of a split
@@ -1415,6 +1426,7 @@ impl Casino {
         for (i, h) in self.hands.iter().enumerate() {
             let payout = blackjack_payout(&ranks(&h.cards), &dealer, h.stake, h.split);
             self.note.hands.push((payout > h.stake, payout < h.stake, natural(h) && payout > h.stake, h.value()));
+            self.note.stood_twelve_win |= payout > h.stake && h.stood && h.value() == 12;
             if h.stake > self.bet && payout > h.stake {
                 self.pending = Some(Prize::Upgrade);
             }
@@ -1462,20 +1474,20 @@ mod tests {
 
     #[test]
     fn heat_rises_with_play_and_wins() {
-        let played = heat_after(0.5, 100, 500, 100);
-        let won = heat_after(0.5, 100, 500, 200);
+        let played = heat_after(0.5, 100, 100);
+        let won = heat_after(0.5, 100, 200);
         assert!(won > played && played > 0.5, "{won} {played}");
-        assert!(heat_after(0.5, 100, 500, 0) > 0.5, "losing never cools the bar");
+        assert!(heat_after(0.5, 100, 0) > 0.5, "losing never cools the bar");
         let mut h = 0.;
         for _ in 0..12 {
-            h = heat_after(h, 200, 1000, 0); // minimum bets, all lost
+            h = heat_after(h, 200, 0); // minimum bets, all lost
         }
         assert!(h < 0.5, "a dozen losing bets don't come close: {h}");
         for _ in 0..20 {
-            h = heat_after(h, 200, 1000, 0);
+            h = heat_after(h, 200, 0);
         }
         assert_eq!(h, 1., "steady betting fills it eventually");
-        assert!(heat_after(0.5, 5, 5000, 10) - 0.5 < won - 0.5, "tiny bets heat less");
+        assert_eq!(heat_after(0.5, 5, 10), won, "all wager sizes give full heat");
     }
 
     #[test]
@@ -1540,9 +1552,74 @@ mod tests {
         let mut c = Casino::new();
         c.tab = Tab::Blackjack;
         c.bet = 10;
-        c.hands.push(Hand { cards: player.map(card).to_vec(), stake: 10, split: false, seat: 0 });
+        c.hands.push(Hand { cards: player.map(card).to_vec(), stake: 10, split: false, seat: 0, stood: false });
         c.dealer = dealer.map(card).to_vec();
         c
+    }
+
+    #[test]
+    fn bankroll_snapshot_survives_battle_income_spending_and_reload() {
+        for (bank, stake, change) in [(10_000, 2000, 1000), (5000, 5000, 100), (10_000, 8000, -2000)] {
+            let mut c = Casino::new();
+            let mut gold = bank;
+            c.start_spin(&mut gold, stake, 2 * stake, 1.);
+            gold += change;
+            let mut c: Casino = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+            c.pay(&mut gold, 2 * stake, stake, "");
+            let result = c.settled.last().unwrap();
+            assert_eq!(result.bank, bank, "changes to battle gold must not alter the wager's bankroll");
+            assert_eq!(result.stake >= result.bank, stake == bank);
+            assert_eq!(gold, bank + stake + change);
+            assert!(c.round_bank.is_none());
+        }
+    }
+
+    #[test]
+    fn blackjack_keeps_its_original_bank_through_multiple_seats_splits_and_doubles() {
+        let mut c = Casino::new();
+        c.big = true;
+        c.bet = 100;
+        let mut gold = 1000;
+        c.deal_hands(&mut gold, 3);
+        for h in &mut c.hands {
+            h.cards = vec![card(8), card(8)];
+        }
+        c.dealer = vec![card(10), card(6), card(10)];
+        c.turn = 0;
+        c.settle = None;
+        c.split(&mut gold, card(3), card(10));
+        c.draw_one(&mut gold, card(10), true);
+        gold += 1000;
+        let mut c: Casino = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        while c.turn < c.hands.len() {
+            c.stand(0.);
+        }
+        let (_, win, stake, _) = c.settle.clone().unwrap();
+        assert_eq!(stake, 500);
+        c.pay(&mut gold, win, stake, "");
+        assert_eq!(c.settled[0].bank, 1000);
+        assert_eq!(c.settled[0].stake, 500);
+    }
+
+    #[test]
+    fn high_noon_requires_an_explicit_stand_and_survives_reload() {
+        let mut stood = table([10, 2], [10, 6]);
+        stood.dealer.push(card(10));
+        stood.stand(0.);
+        let stood: Casino = serde_json::from_str(&serde_json::to_string(&stood).unwrap()).unwrap();
+        assert!(stood.note.stood_twelve_win);
+        let mut doubled = table([2, 3], [10, 6]);
+        doubled.dealer.push(card(10));
+        doubled.draw_one(&mut 100, card(7), true);
+        assert_eq!(doubled.hands[0].value(), 12);
+        assert!(!doubled.note.stood_twelve_win);
+        let mut old = serde_json::to_value(&stood).unwrap();
+        old.as_object_mut().unwrap().remove("round_bank");
+        old["hands"][0].as_object_mut().unwrap().remove("stood");
+        old["note"].as_object_mut().unwrap().remove("stood_twelve_win");
+        let old: Casino = serde_json::from_value(old).unwrap();
+        assert!(!old.hands[0].stood && !old.note.stood_twelve_win);
+        assert!(old.round_bank.is_none(), "older saves remain readable");
     }
 
     #[test]
@@ -1550,7 +1627,7 @@ mod tests {
         let mut c = table([11, 12], [10, 8]);
         (c.big, c.grow, c.clock) = (true, 1., 9.);
         for seat in 1..3 {
-            c.hands.push(Hand { cards: vec![card(12), card(13)], stake: 10, split: false, seat });
+            c.hands.push(Hand { cards: vec![card(12), card(13)], stake: 10, split: false, seat, stood: false });
         }
         let two = c.fan_step();
         c.hands[1].cards.push(card(1));
@@ -1609,7 +1686,7 @@ mod tests {
         // enlarged: the second of two hands splits, and can split again
         let mut c = table([10, 8], [10, 8]);
         c.big = true;
-        c.hands.push(Hand { cards: vec![card(11), card(13)], stake: 10, split: false, seat: 1 });
+        c.hands.push(Hand { cards: vec![card(11), card(13)], stake: 10, split: false, seat: 1, stood: false });
         let mut gold = 100;
         assert!(!c.can_split(gold));
         c.advance(true, 0.);
@@ -1623,7 +1700,7 @@ mod tests {
         let mut c = table([11, 12], [10, 8]);
         c.big = true;
         for seat in 1..3 {
-            c.hands.push(Hand { cards: vec![card(12), card(13)], stake: 10, split: false, seat });
+            c.hands.push(Hand { cards: vec![card(12), card(13)], stake: 10, split: false, seat, stood: false });
         }
         let mut gold = 200;
         for hand in 0..3 {
@@ -1708,8 +1785,8 @@ mod tests {
     fn three_hands_settle_each_on_their_own() {
         let mut c = table([1, 13], [10, 9]); // a natural, then 18 and a pair of 8s against the dealer's 19
         c.big = true;
-        c.hands.push(Hand { cards: vec![card(10), card(8)], stake: 10, split: false, seat: 1 });
-        c.hands.push(Hand { cards: vec![card(8), card(8)], stake: 10, split: false, seat: 2 });
+        c.hands.push(Hand { cards: vec![card(10), card(8)], stake: 10, split: false, seat: 1, stood: false });
+        c.hands.push(Hand { cards: vec![card(8), card(8)], stake: 10, split: false, seat: 2, stood: false });
         c.advance(false, 0.);
         assert_eq!(c.turn, 1, "the natural is done");
         c.advance(true, 0.);

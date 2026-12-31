@@ -3,7 +3,7 @@ Last updated 2026-12-30
 
 == HOW UNLOCKS WORK ==
 - Permanent: earn an unlock once and it stays unlocked on every map and in every future run.
-- Almost every unlock is a casino feat; Saddle Up (wave 10) is the only one earned by playing.
+- Challenges include casino results, battle milestones, troop training and lifetime totals.
 - Unlocked towers ignore eras: once unlocked, a tower is buyable from wave 1 of every run.
   (Troops and VIPs still belong to their era.)
 - Naming: "Legends" are renamed "VIPs" everywhere in the game (shop tab, picker, tooltips,
@@ -11,9 +11,13 @@ Last updated 2026-12-30
 - Unlocks land mid-run: a "NEW TOWER UNLOCKED" banner shows and the card is buyable straight away.
 - Locked cards stay in the shop, greyed, with the goal and progress in the (i) tooltip
   (e.g. "Lose 3 hands in a row: 1/3").
-- Anti-farm: a bet only counts toward a feat if it's at least 20% of your gold when placed
-  (minimum bet is 10%). Lifetime totals, World Tour game wins, heat and a winning natural
-  blackjack count every bet.
+- Every legal wager counts toward unlocks, including the 10% minimum bet
+- Only goals that explicitly name an amount or all-in require a larger wager
+- All-in uses the bankroll when the round starts, including stakes later added by splitting or doubling
+- A win means net profit, a loss means net loss, and a push breaks a streak
+  Blackjack hand streaks use individual hands; general bet streaks use whole casino rounds
+- Every settled round gives full heat regardless of wager size
+- VIP acquisition counters count receiving a VIP, not deploying one
 - Troops unlock by ROLE, not one by one: unlocking Flyers gives every era's flyer.
 - Unlocks and feat progress are saved next to Casino Perks.
 
@@ -28,12 +32,12 @@ Last updated 2026-12-30
 Role            | Troops (Stone -> Future)                                                  | Source   | Unlock
 Ranged          | Rock Slinger, Spear Thrower, Archer, Musketeer, Gunner, Laser Trooper    | Starter  | -
 Melee           | Club Caveman, Hoplite, Knight, Swashbuckler, Riot Guard, Cyber Knight    | Starter  | -
-Cavalry/siege   | Dino Rider, Chariot, Catapult, Cannon, Field Artillery, Mech Walker      | Progress | Saddle Up: reach wave 10 on any map
-Fire            | Firestarter, Naphtha Slinger, Fire Wizard, Fire Lancer, Flamethrower,    | Casino   | En Fuego: fill the heat bar (go ON FIRE) once
+Cavalry/siege   | Dino Rider, Chariot, Catapult, Cannon, Field Artillery, Mech Walker      | Progress | Saddle Up: Reach wave 10 on any map
+Fire            | Firestarter, Naphtha Slinger, Fire Wizard, Fire Lancer, Flamethrower,    | Casino   | En Fuego: Fill the heat bar (all bet sizes give full heat)
                 | Plasma Trooper                                                            |          |
-Flyer           | Pterodactyl Rider, Griffin Rider, Kite Rider, Balloon Bomber,            | Casino   | World Tour: win at least one bet in each of the three games in a single run
+Flyer           | Pterodactyl Rider, Griffin Rider, Kite Rider, Balloon Bomber,            | Casino   | World Tour: Make a net profit in each casino game in one run
                 | Jet Fighter, Jetpack Trooper                                              |          |
-Tank            | Woolly Mammoth, War Elephant, Armoured War Horse, War Wagon, Tank,       | Casino   | Bulletproof: lose 5 bets in a row, then win the next one
+Tank            | Woolly Mammoth, War Elephant, Armoured War Horse, War Wagon, Tank,       | Casino   | Bulletproof: Lose 5 casino rounds in a row, then win (pushes break streaks)
                 | Titan Walker                                                              |          |
 
 == TOWERS ==
@@ -42,21 +46,21 @@ All 15 are casino feats.)
 Tower        | Source   | Unlock
 Card Dealer  | Starter  | -
 Dice Cannon  | Starter  | -
-Slot Machine | Casino   | Win at the slots in every line pattern in a single run
-Card Shark   | Casino   | Natural Born Shark: get a natural blackjack
-Lady Luck    | Casino   | Lucky Streak: win 5 bets in a row (any game)
-Cold Deck    | Casino   | Ice Cold: lose 3 blackjack hands in a row
-Roulette Wheel | Casino | Wheel of Fortune: win 3 roulette spins in a row
-High Roller  | Casino   | Big Spender: win a single bet of 1,000+ gold
-Pit Boss     | Casino   | House Rules: finish a run with more gold won from the casino than lost
-Oracle       | Casino   | Called It: win a straight-up number on roulette
-Croupier     | Casino   | Big Night Out: bet 10,000 gold in total in one run
-Jester       | Casino   | Fool's Gold: go all in with 5,000+ gold and lose 
-Whale        | Casino   | Making Waves: go all in with 5,000+ gold and win
-Gunslinger   | Casino   | High Noon: go all in with exactly 12 on a blackjack hand and win
-Mobster      | Casino   | Clean Sweep: win all three hands at a three-hand blackjack table
-Showgirl     | Casino   | Star of the Show: hit triple stars on the slots
-Robo-Dealer  | Casino   | Machine Learning: play 100 bets in a single run
+Slot Machine | Casino   | Every Line: get a payout on all 5 slot paylines in one run (enlarged; pushes count)
+Card Shark   | Casino   | Natural Born Shark: Win with a natural blackjack (unsplit ace + 10-value card)
+Lady Luck    | Casino   | Lucky Streak: Win 5 casino rounds in a row (pushes break streaks)
+Cold Deck    | Casino   | Ice Cold: Lose 3 blackjack hands in a row (pushes break streaks)
+Roulette Wheel | Casino | Wheel of Fortune: Win 3 roulette spins in a row (pushes break streaks)
+High Roller  | Casino   | Big Spender: Make a net profit on a casino round wagering 1,000+ gold
+Pit Boss     | Casino   | House Rules: Finish a run having won more from the casino than you lost
+Oracle       | Casino   | Called It: Hit a roulette number you bet on (including green 0; other bets may lose)
+Croupier     | Casino   | Big Night Out: Bet 10,000 gold in total in one run
+Jester       | Casino   | Fool's Gold: Go all in with 5,000+ gold and lose
+Whale        | Casino   | Making Waves: Go all in with 5,000+ gold and win
+Gunslinger   | Casino   | High Noon: Go all in on blackjack and win a hand you stood on 12
+Mobster      | Casino   | Clean Sweep: Win every hand in a blackjack round with 3+ hands (splits count)
+Showgirl     | Casino   | Star of the Show: Hit three stars on the slots
+Robo-Dealer  | Casino   | Machine Learning: Complete 100 casino rounds in one run (all bet sizes count)
 Note: the late towers (Mobster, Showgirl, Robo-Dealer...) will be usable from wave 1 once
 unlocked, so expect to retune their prices in the rebalance.
 
@@ -79,41 +83,41 @@ both by era and by their order within the era. Challenges count lifetime unless 
 
 Stone (starts: Otzi, Gilgamesh)
 VIP           | Challenge
-Kubaba        | Open for Business: kill 100 goblins
-Yu the Great  | Taming the Flood: unlock 2 towers with casino feats
-Cleopatra     | Royal Court: summon 3 VIPs
+Kubaba        | Open for Business: Kill 100 goblins across all runs
+Yu the Great  | Taming the Flood: Unlock 2 towers with casino feats
+Cleopatra     | Royal Court: Acquire 3 VIPs across all runs (deployment not required)
 
 Bronze (starts: Leonidas, Ramesses II)
 VIP           | Challenge
-Hammurabi     | Law of the Land: beat a boss wave (wave 10)
-Sun Tzu       | The Art of War: survive a special round
-Amanirenas    | Warrior Queen: buy 50 troops in one run
+Hammurabi     | Law of the Land: Beat a boss wave
+Sun Tzu       | The Art of War: Survive a special round
+Amanirenas    | Warrior Queen: Finish training 50 purchased troops in one run
 
 Medieval (starts: Joan of Arc, Da Vinci)
 VIP           | Challenge
-Mansa Musa    | Richest Man Alive: hold 5,000 gold at once
-Robin Hood    | Steal from the Thieves: kill 50 Thieves
-Genghis Khan  | Conqueror: smash the goblin camp 10 times in one run
+Mansa Musa    | Richest Man Alive: Hold 5,000 gold at once
+Robin Hood    | Steal from the Thieves: Kill 50 Thieves across all runs
+Genghis Khan  | Conqueror: Smash the goblin camp 10 times in one run
 
 Gunpowder (starts: Napoleon, Lincoln)
 VIP           | Challenge
-Doc Holliday  | Card Sharp: win 25 blackjack hands in one run
-Ching Shih    | Pirate Queen: reach wave 30 on a Hard map
-Musashi       | Undefeated: clear waves 1-20 without a goblin reaching the casino
+Doc Holliday  | Card Sharp: Win 25 blackjack hands in one run
+Ching Shih    | Pirate Queen: Reach wave 30 on a Hard or Expert map
+Musashi       | Undefeated: Clear waves 1-20 without taking casino damage
 
 Modern (starts: Teddy Roosevelt, Al Capone)
 VIP           | Challenge
-Bonnie Parker | The Big Score: win 10,000 gold from the casino in one run
-Florence Nightingale | Lady with the Lamp: summon 25 VIPs across all runs
-Oppenheimer   | Breakthrough: unlock every tower
+Bonnie Parker | The Big Score: Accumulate 10,000 gold of profits from winning rounds in one run (losses do not subtract)
+Florence Nightingale | Lady with the Lamp: Acquire 25 VIPs across all runs (deployment not required)
+Oppenheimer   | Breakthrough: Earn all 15 tower unlocks (the 2 starters do not count)
 
 Future (starts: Nova Okafor, Lucky Sato)
 VIP           | Challenge
-DEALER-9      | Million Hands: play 1,000 bets
-Luna Reyes    | Moonshot: win a single bet of 50,000+ gold
-Dr. Raman     | Endgame: reach wave 75 on any map
+DEALER-9      | Million Hands: Complete 1,000 casino rounds across all runs (all bet sizes count)
+Luna Reyes    | Moonshot: Make a net profit on a casino round wagering 50,000+ gold
+Dr. Raman     | Endgame: Reach wave 75 on any map
 
-- The VIP Lounge and the three-star picker only offer unlocked VIPs.
+- The VIP Lounge only offers unlocked VIPs from the current era, topped up from earlier eras until at least three options are offered.
 - A locked VIP shows in the VIP Lounge, greyed, with its challenge and progress.
 
 == SPECIAL ROUNDS ==

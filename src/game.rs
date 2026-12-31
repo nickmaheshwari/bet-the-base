@@ -789,7 +789,6 @@ impl Game {
         let cost = self.troop_price(KINDS[self.age][i].cost);
         if self.has(Item::Role(i)) && self.gold >= cost && self.training.len() < QUEUE_MAX {
             self.gold -= cost;
-            self.feats.troops += 1;
             self.training.push((self.age, i, cost));
             sfx::play(Sfx::Buy);
         } else {
@@ -817,6 +816,7 @@ impl Game {
         if self.train_t >= train_time(era, slot) {
             self.train_t = 0.;
             self.training.remove(0);
+            self.feats.troops += 1;
             self.spawn_troop(era, slot);
             sfx::play(sfx::troop_voice(KINDS[era][slot].look)); // a troop speaks up when it finishes training
         }
@@ -4403,11 +4403,13 @@ mod tests {
         assert!(g.units.is_empty(), "troops train first");
         g.buy_troop(0);
         g.cancel_order(1);
+        assert_eq!(g.feats.troops, 0, "queued or cancelled orders do not count as trained troops");
         assert_eq!(g.gold, gold - 15 - 15 + 12, "80% back on cancel");
         for _ in 0..40 {
             g.update(1. / 30.);
         }
         assert_eq!(g.units.len(), 1, "the first order trained and walked out");
+        assert_eq!(g.feats.troops, 1, "only the completed purchase counts toward Warrior Queen");
     }
 
     #[test]
