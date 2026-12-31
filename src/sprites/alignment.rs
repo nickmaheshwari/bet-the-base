@@ -334,10 +334,35 @@ pub fn tower_alignment(def: usize, tiers: [usize; 2]) -> (f32, f32, f32) {
     builds[tiers[0] * 4 + tiers[1]]
 }
 
-/// Keeps Whale poses on their placement anchor while allowing a small swimming bob
+/// Keeps animated tower poses on their placement anchor
 #[rustfmt::skip]
 pub fn tower_frame_alignment(def: usize, tiers: [usize; 2], frame: usize) -> (f32, f32) {
-    if def != crate::towers::WHALE || tiers[0] > 3 || tiers[1] > 3 {
+    if tiers[0] > 3 || tiers[1] > 3 {
+        return (0., 0.);
+    }
+    if def == crate::towers::ORACLE {
+        // Source-pixel offsets measured at the footing, independent of smoke and floating cards
+        let builds = [
+            [(0., 0.), (0., 0.), (2.5, 0.), (-0.5, 0.), (-4.5, 0.), (17.5, 1.), (-4., 1.), (-1.5, -1.)], // 0-0
+            [(0., 0.), (1.5, -1.), (-6.5, 0.), (1., -1.), (0., -1.), (3.5, -1.), (-0.5, 0.), (2.5, -1.)], // 0-1
+            [(0., 0.), (0.5, 1.), (-9., 0.), (0.5, 1.), (-0.5, 1.), (2., 0.), (-2., 0.), (-1., 0.)], // 0-2
+            [(0., 0.), (0., 1.), (-8.5, 0.), (0., 1.), (0., 1.), (3., 0.), (0., 0.), (0.5, 0.)], // 0-3
+            [(0., 0.), (-0.5, 0.), (-8., 0.), (-1., 1.), (-1., 0.), (2., 0.), (-3., 1.), (2.5, 0.)], // 1-0
+            [(0., 0.), (-1., 0.), (-9.5, 0.), (-1., 0.), (-1.5, 0.), (2., 1.), (-1., 0.), (0.5, 0.)], // 1-1
+            [(0., 0.), (0.5, 1.), (-12.5, 0.), (0., 1.), (-3.5, 1.), (-1., 0.), (-6.5, 0.), (3., 0.)], // 1-2
+            [(0., 0.), (0., 0.), (-7.5, -1.), (0., -1.), (-2., 0.), (1.5, 0.), (-2., -1.), (0.5, -1.)], // 1-3
+            [(0., 0.), (-1.5, 1.), (-10.5, 1.), (-3., 0.), (-4., 0.), (-4., 0.), (-3.5, 0.), (-2., 0.)], // 2-0
+            [(0., 0.), (-0.5, 0.), (-9., -1.), (-2., 0.), (-2., -1.), (3.5, -1.), (-2.5, -1.), (0., -1.)], // 2-1
+            [(0., 0.), (-0.5, 0.), (-10.5, -1.), (-0.5, 0.), (-2.5, -1.), (0., -1.), (-6.5, -1.), (1., -1.)], // 2-2
+            [(0., 0.), (2.5, 0.), (-5.5, 0.), (3., 0.), (1., 0.), (5.5, 1.), (-0.5, 1.), (1.5, 0.)], // 2-3
+            [(0., 0.), (0.5, 0.), (-7., 0.), (0.5, 0.), (0., 0.), (0.5, 1.), (0.5, 1.), (-2., 0.)], // 3-0
+            [(0., 0.), (0., 0.), (-10., 0.), (-2.5, 0.), (-2., 1.), (-2., 1.), (1.5, 1.), (-0.5, 0.)], // 3-1
+            [(0., 0.), (2., 0.), (-9.5, 0.), (3.5, 0.), (-6., 0.), (1.5, 0.), (-8., 0.), (-3.5, 0.)], // 3-2
+            [(0., 0.); 8], // 3-3
+        ];
+        return builds[tiers[0] * 4 + tiers[1]][frame.min(7)];
+    }
+    if def != crate::towers::WHALE {
         return (0., 0.);
     }
     // Source-pixel offsets measured at the monocle, independent of bags and coin effects
@@ -360,4 +385,37 @@ pub fn tower_frame_alignment(def: usize, tiers: [usize; 2], frame: usize) -> (f3
         [(0., 0.); 8], // 3-3
     ];
     builds[tiers[0] * 4 + tiers[1]][frame.min(7)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn footing(image: &image::RgbaImage, frame: usize) -> (f32, f32) {
+        let width = image.width() / 8;
+        let start = frame as u32 * width;
+        let bottom = (100..image.height()).rev().find(|&y| (0..width).any(|x| image.get_pixel(start + x, y)[3] > 160)).unwrap();
+        let xs: Vec<u32> = (bottom - 7..=bottom).flat_map(|y| (0..width).filter(move |&x| image.get_pixel(start + x, y)[3] > 160)).collect();
+        ((*xs.iter().min().unwrap() + *xs.iter().max().unwrap()) as f32 / 2., bottom as f32)
+    }
+
+    #[test]
+    fn oracle_footing_stays_fixed_across_every_pose_and_upgrade() {
+        for tiers in [[0, 0], [0, 1], [0, 2], [0, 3], [1, 0], [1, 1], [1, 2], [1, 3], [2, 0], [2, 1], [2, 2], [2, 3], [3, 0], [3, 1], [3, 2]] {
+            let name = if tiers == [0, 0] { "oracle_tower.png".to_owned() } else { format!("upgrades/oracle/oracle_tower_{}_{}.png", tiers[0], tiers[1]) };
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/sprites").join(name);
+            let image = image::open(path).unwrap().to_rgba8();
+            let anchor = footing(&image, 0);
+            for frame in 0..8 {
+                let source = footing(&image, frame);
+                let offset = tower_frame_alignment(crate::towers::ORACLE, tiers, frame);
+                assert!((source.0 + offset.0 - anchor.0).abs() < 0.01, "{tiers:?} frame {frame}: horizontal drift");
+                assert!((source.1 + offset.1 - anchor.1).abs() < 0.01, "{tiers:?} frame {frame}: ground drift");
+            }
+        }
+        assert_eq!(tower_frame_alignment(crate::towers::ORACLE, [4, 0], 0), (0., 0.));
+        assert_eq!(tower_frame_alignment(crate::towers::ORACLE, [3, 3], 0), (0., 0.));
+        assert_eq!(tower_frame_alignment(0, [0, 0], 5), (0., 0.), "Card Dealer is unchanged");
+        assert_eq!(tower_frame_alignment(crate::towers::WHALE, [0, 0], 5), (29.5, 4.5));
+    }
 }
